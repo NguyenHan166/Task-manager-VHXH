@@ -367,7 +367,9 @@ export function isTaskOverdue(task: Task, now: Date = new Date()): boolean {
 }
 
 export function canSeeTask(task: Task, viewer: User, participants: TaskParticipant[]): boolean {
-  if (task.archivedAt) return false;
+  if (task.archivedAt) {
+    return viewer.role === "MANAGER" && task.type === "OFFICIAL" && task.status === "DONE" && Boolean(task.approvedAt && task.approvedById);
+  }
   if (task.status === "DRAFT" && task.createdById !== viewer.id) return false;
   if (task.type === "PERSONAL") return task.createdById === viewer.id;
   if (task.type === "OFFICIAL" && (viewer.role === "MANAGER" || viewer.role === "DEPUTY_MANAGER")) return true;

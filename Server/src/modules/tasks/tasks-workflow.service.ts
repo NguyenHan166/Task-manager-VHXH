@@ -298,7 +298,7 @@ export class TasksWorkflowService {
   ): Promise<Page<Record<string, unknown>>> {
     return this.prisma.$transaction(
       async (tx) => {
-        const task = await this.commandTask(tx, actor, taskId);
+        const task = await this.readTask(tx, actor, taskId);
         const [items, total] = await Promise.all([
           tx.taskSubmission.findMany({
             where: { taskId },
@@ -545,7 +545,7 @@ export class TasksWorkflowService {
   ): Promise<Page<unknown>> {
     return this.prisma.$transaction(
       async (tx) => {
-        const task = await this.commandTask(tx, actor, taskId);
+        const task = await this.readTask(tx, actor, taskId);
         this.requireOfficial(task);
         const [items, total] = await Promise.all([
           tx.taskApproval.findMany({
@@ -796,9 +796,6 @@ export class TasksWorkflowService {
   }
 
   async archiveCompleted(actor: AuthenticatedUser, taskId: string) {
-    if (actor.role !== UserRole.MANAGER) {
-      throw forbidden('Only the manager can archive a completed task');
-    }
     return this.archiveTask(actor, taskId, 'finish');
   }
 
@@ -812,6 +809,12 @@ export class TasksWorkflowService {
         throw forbidden('Personal tasks can only be removed by their owner');
       }
       if (mode === 'finish') {
+        if (
+          actor.role !== UserRole.MANAGER &&
+          !(actor.role === UserRole.DEPUTY_MANAGER && task.createdById === actor.id)
+        ) {
+          throw forbidden('Only the task assigner or manager can archive a completed task');
+        }
         if (task.type !== TaskType.OFFICIAL || task.status !== TaskStatus.DONE || !task.approvedAt || !task.approvedById) {
           throw conflict('Only an approved, completed assignment can be archived');
         }
@@ -945,7 +948,7 @@ export class TasksWorkflowService {
             type: NotificationType.TASK_UPDATED,
             title: mode === 'finish' ? 'Công việc đã được lưu trữ' : 'Công việc đã được thu hồi',
             body: mode === 'finish'
-              ? `[${task.code}] ${task.title} đã được Trưởng phòng lưu trữ sau khi duyệt hoàn thành.`
+              ? `[${task.code}] ${task.title} đã được lưu trữ sau khi hoàn thành.`
               : `[${task.code}] ${task.title} đã được thu hồi theo xác nhận của lãnh đạo.`,
             businessEventId: event.id,
             createdAt: now,
@@ -1224,6 +1227,21 @@ export class TasksWorkflowService {
   ): Promise<Task> {
     const task = await tx.task.findFirst({
       where: { id: taskId, AND: [this.access.readableTaskWhere(actor)] },
+    });
+    if (!task) throw notFound();
+    return task;
+  }
+
+  private async readTask(
+    tx: Prisma.TransactionClient,
+    actor: AuthenticatedUser,
+    taskId: string,
+  ): Promise<Task> {
+    const task = await tx.task.findFirst({
+      where: {
+        id: taskId,
+        AND: [this.access.readableTaskWhere(actor, true)],
+      },
     });
     if (!task) throw notFound();
     return task;

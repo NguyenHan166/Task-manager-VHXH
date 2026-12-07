@@ -348,7 +348,7 @@ export class FilesService {
       where: { id: fileId, status: FileStatus.READY },
     });
     if (!file) throw notFound();
-    await this.assertFileTaskAccess(actor, file.id, false);
+    await this.assertFileTaskAccess(actor, file.id, false, false, true);
     const downloadUrl = await this.storage.createDownloadUrl({
       objectKey: file.objectKey,
       originalName: file.originalName,
@@ -365,7 +365,7 @@ export class FilesService {
       where: { id: fileId, status: FileStatus.READY },
     });
     if (!file) throw notFound();
-    await this.assertFileTaskAccess(actor, file.id, false);
+    await this.assertFileTaskAccess(actor, file.id, false, false, true);
     const previewUrl = await this.storage.createPreviewUrl({
       objectKey: file.objectKey,
       originalName: file.originalName,
@@ -630,6 +630,7 @@ export class FilesService {
     fileId: string,
     requireUploadWrite: boolean,
     includeRemovedLinks = false,
+    includeArchivedCompleted = false,
   ): Promise<
     Pick<Task, 'id' | 'type' | 'status' | 'createdById' | 'primaryAssigneeId'>
     | null
@@ -656,7 +657,7 @@ export class FilesService {
       const task = await this.prisma.task.findFirst({
         where: {
           id: taskId,
-          AND: [this.access.readableTaskWhere(actor)],
+          AND: [this.access.readableTaskWhere(actor, includeArchivedCompleted)],
         },
         select: {
           id: true,
@@ -752,6 +753,7 @@ export class FilesService {
         actor,
         query.entityType,
         query.entityId,
+        true,
       );
       if (query.entityType === FileEntityType.TASK) {
         return { taskId: query.entityId };
@@ -765,7 +767,7 @@ export class FilesService {
       if (query.entityType === FileEntityType.MESSAGE) return { messageId: query.entityId };
       throw invalid('Unsupported file entity');
     }
-    const readable = this.access.readableTaskWhere(actor);
+    const readable = this.access.readableTaskWhere(actor, true);
     return {
       OR: [
         { task: { is: { AND: [readable] } } },
@@ -781,6 +783,7 @@ export class FilesService {
     actor: AuthenticatedUser,
     entityType: FileEntityType,
     entityId: string,
+    includeArchivedCompleted = false,
   ): Promise<string> {
     if (entityType === FileEntityType.MESSAGE) {
       const message = await prisma.chatMessage.findFirst({ where: { id: entityId, room: { is: { members: { some: { userId: actor.id } } } } }, select: { roomId: true } });
@@ -809,7 +812,7 @@ export class FilesService {
     }
     if (!taskId) throw notFound();
     const task = await prisma.task.findFirst({
-      where: { id: taskId, AND: [this.access.readableTaskWhere(actor)] },
+      where: { id: taskId, AND: [this.access.readableTaskWhere(actor, includeArchivedCompleted)] },
       select: { id: true },
     });
     if (!task) throw notFound();

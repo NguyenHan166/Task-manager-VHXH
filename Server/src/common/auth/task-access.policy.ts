@@ -35,7 +35,10 @@ export class TaskAccessPolicy {
     return isCreator || isAssignee || isAcceptedParticipant;
   }
 
-  readableTaskWhere(actor: AuthenticatedUser): Prisma.TaskWhereInput {
+  readableTaskWhere(
+    actor: AuthenticatedUser,
+    includeArchivedCompleted = false,
+  ): Prisma.TaskWhereInput {
     const personal: Prisma.TaskWhereInput = {
       type: 'PERSONAL',
       createdById: actor.id,
@@ -90,7 +93,25 @@ export class TaskAccessPolicy {
               },
             ],
           };
-    return { archivedAt: null, OR: [official, team, personal] };
+    const activeTasks: Prisma.TaskWhereInput = {
+      archivedAt: null,
+      OR: [official, team, personal],
+    };
+    if (!includeArchivedCompleted || actor.role !== 'MANAGER') {
+      return activeTasks;
+    }
+    return {
+      OR: [
+        activeTasks,
+        {
+          archivedAt: { not: null },
+          type: 'OFFICIAL',
+          status: 'DONE',
+          approvedAt: { not: null },
+          approvedById: { not: null },
+        },
+      ],
+    };
   }
 
   canOperateOfficial(

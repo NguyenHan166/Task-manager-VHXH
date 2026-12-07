@@ -567,7 +567,7 @@ export class MockRepository {
         await this.delay();
         this.checkFailure();
         const task = this.getDb().tasks.find((t) => t.id === id);
-        return task && !task.archivedAt ? { ...task } : null;
+        return task ? { ...task } : null;
     }
 
     public async createTask(
@@ -1024,10 +1024,14 @@ export class MockRepository {
 
         const task = db.tasks[taskIdx];
         const actor = db.users.find((user) => user.id === _actorId);
-        if (mode === "finish" && actor?.role !== "MANAGER") {
+        if (
+            mode === "finish" &&
+            actor?.role !== "MANAGER" &&
+            !(actor?.role === "DEPUTY_MANAGER" && task.createdById === _actorId)
+        ) {
             throw new DomainError(
                 "FORBIDDEN",
-                "Chỉ Trưởng phòng mới có quyền lưu trữ công việc",
+                "Chỉ người giao việc hoặc Trưởng phòng mới có quyền lưu trữ công việc",
             );
         }
         if (
@@ -1156,7 +1160,7 @@ export class MockRepository {
                             : "Công việc đã được thu hồi",
                     body:
                         mode === "finish"
-                            ? `[${task.code}] ${task.title} đã được Trưởng phòng lưu trữ sau khi duyệt hoàn thành.`
+                            ? `[${task.code}] ${task.title} đã được lưu trữ sau khi hoàn thành.`
                             : `[${task.code}] ${task.title} đã được thu hồi theo xác nhận của lãnh đạo.`,
                     entityType: "TASK",
                     entityId: "",

@@ -154,7 +154,7 @@ export class TasksService {
     return this.prisma.$transaction(
       async (tx) => {
         const task = await tx.task.findFirst({
-          where: this.visibleTaskWhere(actor, taskId),
+          where: this.visibleTaskWhere(actor, taskId, true),
           include: {
             participants: {
               orderBy: [{ invitedAt: 'asc' }, { id: 'asc' }],
@@ -494,7 +494,7 @@ export class TasksService {
   ): Promise<Page<TaskComment>> {
     return this.prisma.$transaction(
       async (tx) => {
-        await this.assertVisible(tx, actor, taskId);
+        await this.assertVisible(tx, actor, taskId, true);
         const [items, total] = await Promise.all([
           tx.taskComment.findMany({
             where: { taskId },
@@ -517,7 +517,7 @@ export class TasksService {
   ): Promise<Page<Omit<TaskEvent, 'requestId'>>> {
     return this.prisma.$transaction(
       async (tx) => {
-        await this.assertVisible(tx, actor, taskId);
+        await this.assertVisible(tx, actor, taskId, true);
         const [items, total] = await Promise.all([
           tx.taskEvent.findMany({
             where: { taskId },
@@ -646,17 +646,22 @@ export class TasksService {
   private visibleTaskWhere(
     actor: AuthenticatedUser,
     taskId: string,
+    includeArchivedCompleted = false,
   ): Prisma.TaskWhereInput {
-    return { id: taskId, AND: [this.access.readableTaskWhere(actor)] };
+    return {
+      id: taskId,
+      AND: [this.access.readableTaskWhere(actor, includeArchivedCompleted)],
+    };
   }
 
   private async assertVisible(
     tx: Prisma.TransactionClient,
     actor: AuthenticatedUser,
     taskId: string,
+    includeArchivedCompleted = false,
   ): Promise<void> {
     const task = await tx.task.findFirst({
-      where: this.visibleTaskWhere(actor, taskId),
+      where: this.visibleTaskWhere(actor, taskId, includeArchivedCompleted),
       select: { id: true },
     });
     if (!task) throw notFound();

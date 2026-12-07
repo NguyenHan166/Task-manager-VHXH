@@ -10,6 +10,7 @@ import {
   Button,
   Card,
   CardContent,
+  DatePicker,
   Input,
   PageHeader,
   Textarea,
@@ -20,12 +21,8 @@ import type { Project, Task, TaskPriority } from "../../shared/data-contract";
 import {
   AlertCircle,
   ArrowLeft,
-  CalendarDays,
   CalendarClock,
   Check,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Clock3,
   FileText,
   Paperclip,
@@ -48,7 +45,6 @@ const FILE_MIME_BY_EXTENSION: Record<string, string> = {
 };
 const MAX_ATTACHMENTS = 20;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
-const WEEKDAY_LABELS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
 
 function fileForUpload(file: File): File {
   const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
@@ -74,26 +70,6 @@ function toLocalTimeInputValue(date: Date): string {
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
-function capitalizeFirst(value: string): string {
-  return value ? `${value.charAt(0).toLocaleUpperCase("vi-VN")}${value.slice(1)}` : value;
-}
-
-function buildCalendarDays(month: Date) {
-  const firstOfMonth = new Date(month.getFullYear(), month.getMonth(), 1);
-  const mondayOffset = (firstOfMonth.getDay() + 6) % 7;
-  const firstCell = new Date(month.getFullYear(), month.getMonth(), 1 - mondayOffset);
-
-  return Array.from({ length: 42 }, (_, index) => {
-    const date = new Date(firstCell);
-    date.setDate(firstCell.getDate() + index);
-    return {
-      value: toLocalDateTimeInputValue(date).slice(0, 10),
-      day: date.getDate(),
-      isCurrentMonth: date.getMonth() === month.getMonth(),
-    };
-  });
-}
-
 export function TaskCreatePage() {
   const { currentUser, isLeader, users } = useSession();
   const { showToast } = useToast();
@@ -112,11 +88,6 @@ export function TaskCreatePage() {
     toLocalDateTimeInputValue(new Date(Date.now() + 48 * 3_600_000)),
   );
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
-  const [calendarMonth, setCalendarMonth] = useState(() => {
-    const dueDate = new Date(Date.now() + 48 * 3_600_000);
-    return new Date(dueDate.getFullYear(), dueDate.getMonth(), 1);
-  });
-  const datePickerRef = useRef<HTMLDivElement>(null);
   const [attachments, setAttachments] = useState<File[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -136,22 +107,6 @@ export function TaskCreatePage() {
     });
     return () => { live = false; };
   }, [showToast]);
-
-  useEffect(() => {
-    if (!isDatePickerOpen) return;
-    const closeOnOutsideClick = (event: PointerEvent) => {
-      if (!datePickerRef.current?.contains(event.target as Node)) setIsDatePickerOpen(false);
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setIsDatePickerOpen(false);
-    };
-    document.addEventListener("pointerdown", closeOnOutsideClick);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", closeOnOutsideClick);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [isDatePickerOpen]);
 
   const calculateDueAt = (): string => {
     if (dueType === "custom") {
@@ -322,28 +277,8 @@ export function TaskCreatePage() {
   const selectedProject = projects.find((project) => project.id === projectId);
   const [customDueDate, customDueTime = "09:00"] = customDueAt.split("T");
   const today = toLocalDateTimeInputValue(new Date()).slice(0, 10);
-  const dueDateLabel = customDueDate
-    ? capitalizeFirst(new Date(`${customDueDate}T12:00:00`).toLocaleDateString("vi-VN", {
-        weekday: "long",
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-      }))
-    : "Chưa chọn ngày";
-  const calendarDays = buildCalendarDays(calendarMonth);
-  const calendarMonthLabel = capitalizeFirst(new Intl.DateTimeFormat("vi-VN", {
-    month: "long",
-    year: "numeric",
-  }).format(calendarMonth));
-  const currentMonth = new Date(`${today}T12:00:00`);
-  currentMonth.setDate(1);
-  const canGoToPreviousMonth =
-    calendarMonth.getFullYear() > currentMonth.getFullYear() ||
-    (calendarMonth.getFullYear() === currentMonth.getFullYear() && calendarMonth.getMonth() > currentMonth.getMonth());
 
   const openDatePicker = () => {
-    const chosenDate = customDueDate ? new Date(`${customDueDate}T12:00:00`) : new Date(`${today}T12:00:00`);
-    setCalendarMonth(new Date(chosenDate.getFullYear(), chosenDate.getMonth(), 1));
     setIsDatePickerOpen(true);
   };
 
@@ -439,67 +374,14 @@ export function TaskCreatePage() {
                   </select>
                 ) : (
                   <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-                    <div className="relative min-w-0" ref={datePickerRef}>
-                      <button
-                        type="button"
-                        aria-label={`Ngày hoàn thành: ${dueDateLabel}`}
-                        aria-haspopup="dialog"
-                        aria-expanded={isDatePickerOpen}
-                        aria-controls="due-date-picker"
-                        onClick={() => isDatePickerOpen ? setIsDatePickerOpen(false) : openDatePicker()}
-                        className="flex h-11 w-full min-w-0 items-center gap-2 rounded-lg border border-border bg-white px-2.5 text-left text-sm font-medium text-text-primary shadow-sm transition hover:border-brand-300 focus:border-brand-700 focus:outline-none focus:ring-4 focus:ring-brand-100 sm:px-3"
-                      >
-                        <CalendarDays className="h-4 w-4 shrink-0 text-brand-700" />
-                        <span className="min-w-0 flex-1 truncate">{dueDateLabel}</span>
-                        <ChevronDown className={`h-4 w-4 shrink-0 text-text-muted transition-transform ${isDatePickerOpen ? "rotate-180" : ""}`} />
-                      </button>
-                      {isDatePickerOpen && (
-                        <div id="due-date-picker" role="dialog" aria-label="Chọn ngày hoàn thành" className="absolute left-0 right-auto top-full z-30 mt-2 max-h-[min(80dvh,34rem)] w-[min(22rem,calc(100vw-3rem))] touch-pan-y overscroll-y-auto overflow-y-auto rounded-2xl border border-border bg-white p-3.5 font-normal shadow-xl sm:p-4">
-                          <div className="flex items-center justify-between gap-2">
-                            <button type="button" aria-label="Tháng trước" disabled={!canGoToPreviousMonth} onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1))} className="flex h-9 w-9 items-center justify-center rounded-lg text-text-secondary transition hover:bg-brand-50 hover:text-brand-700 disabled:cursor-not-allowed disabled:opacity-30">
-                              <ChevronLeft className="h-4 w-4" />
-                            </button>
-                            <div className="min-w-0 text-center">
-                              <p className="text-sm font-semibold text-text-primary">{calendarMonthLabel}</p>
-                              <p className="mt-0.5 text-[10px] text-text-muted">Chọn ngày hoàn thành</p>
-                            </div>
-                            <button type="button" aria-label="Tháng sau" onClick={() => setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1))} className="flex h-9 w-9 items-center justify-center rounded-lg text-text-secondary transition hover:bg-brand-50 hover:text-brand-700">
-                              <ChevronRight className="h-4 w-4" />
-                            </button>
-                          </div>
-                          <div className="mt-1 flex justify-end">
-                            <button type="button" onClick={() => selectDueDate(today)} className="rounded-md px-2 py-1 text-[11px] font-semibold text-brand-700 transition hover:bg-brand-50">Hôm nay</button>
-                          </div>
-                          <div className="mt-2 grid grid-cols-7 gap-1 text-center">
-                            {WEEKDAY_LABELS.map((weekday) => <span key={weekday} className={`py-1 text-[10px] font-semibold ${weekday === "CN" ? "text-danger" : "text-text-muted"}`}>{weekday}</span>)}
-                          </div>
-                          <div className="mt-1 grid grid-cols-7 gap-1">
-                            {calendarDays.map((day) => {
-                              const isPast = day.value < today;
-                              const isSelected = day.value === customDueDate;
-                              const isToday = day.value === today;
-                              const accessibleDate = new Date(`${day.value}T12:00:00`).toLocaleDateString("vi-VN", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-                              return (
-                                <button
-                                  key={day.value}
-                                  type="button"
-                                  aria-label={accessibleDate}
-                                  aria-pressed={isSelected}
-                                  disabled={isPast}
-                                  onClick={() => selectDueDate(day.value)}
-                                  className={`aspect-square rounded-lg text-xs transition focus:outline-none focus:ring-2 focus:ring-brand-500 ${isSelected ? "bg-brand-700 font-semibold text-white shadow-sm" : isToday ? "border border-brand-300 bg-brand-50 font-semibold text-brand-800 hover:bg-brand-100" : day.isCurrentMonth ? "text-text-primary hover:bg-brand-50 hover:text-brand-800" : "text-text-muted/60 hover:bg-slate-50"} ${isPast ? "cursor-not-allowed opacity-30" : ""}`}
-                                >
-                                  {day.day}
-                                </button>
-                              );
-                            })}
-                          </div>
-                          <div className="mt-3 border-t border-border/70 pt-2.5 text-[11px] text-text-secondary">
-                            <span className="font-medium text-text-muted">Đang chọn:</span> <span>{dueDateLabel}</span>
-                          </div>
-                        </div>
-                      )}
-                    </div>
+                    <DatePicker
+                      value={customDueDate}
+                      onChange={selectDueDate}
+                      label="Ngày hoàn thành"
+                      minDate={today}
+                      open={isDatePickerOpen}
+                      onOpenChange={setIsDatePickerOpen}
+                    />
                     <label className="min-w-0">
                       <span className="relative block">
                         <Clock3 className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-700" />

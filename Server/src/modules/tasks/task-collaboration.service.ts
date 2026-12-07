@@ -324,12 +324,12 @@ export class TaskCollaborationService {
   }
 
   async deadlineRequests(actor: AuthenticatedUser, taskId: string) {
-    await this.readableTask(actor, taskId);
+    await this.readableTask(actor, taskId, true);
     return this.prisma.taskDeadlineRequest.findMany({ where: { taskId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
   }
 
   async assigneeRequests(actor: AuthenticatedUser, taskId: string) {
-    await this.readableTask(actor, taskId);
+    await this.readableTask(actor, taskId, true);
     return this.prisma.taskAssigneeRequest.findMany({ where: { taskId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] });
   }
 
@@ -393,8 +393,8 @@ export class TaskCollaborationService {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 
-  private async readableTask(actor: AuthenticatedUser, taskId: string) {
-    const task = await this.prisma.task.findFirst({ where: { id: taskId, AND: [this.access.readableTaskWhere(actor)] } });
+  private async readableTask(actor: AuthenticatedUser, taskId: string, includeArchivedCompleted = false) {
+    const task = await this.prisma.task.findFirst({ where: { id: taskId, AND: [this.access.readableTaskWhere(actor, includeArchivedCompleted)] } });
     if (!task) throw missing();
     return task;
   }

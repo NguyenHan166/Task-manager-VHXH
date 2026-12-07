@@ -3,6 +3,7 @@ export * from "./Card";
 export * from "./Badge";
 export * from "./Avatar";
 export * from "./Input";
+export * from "./DatePicker";
 export * from "./PageHeader";
 export * from "./SectionHeader";
 export * from "./StatCard";

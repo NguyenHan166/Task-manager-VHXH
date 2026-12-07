@@ -308,9 +308,9 @@ export function TaskDetailPage() {
   }, [id, currentUser]);
 
   useEffect(() => {
-    if (isMockMode || !task?.id) return;
+    if (isMockMode || !task?.id || task.archivedAt) return;
     return joinTaskRoom(task.id);
-  }, [task?.id]);
+  }, [task?.id, task?.archivedAt]);
 
   const handleDownloadFile = async (file: FileObject) => {
     try {
@@ -645,10 +645,10 @@ export function TaskDetailPage() {
     try {
       await workspaceRepository.archiveTask(task.id, currentUser.id);
       setShowFinishModal(false);
-      showToast("Đã lưu trữ công việc.", "success");
-      navigate("/tasks/archived", { replace: true });
+      showToast("Đã xóa công việc khỏi danh sách.", "success");
+      navigate(isManager ? "/tasks/archived" : "/tasks", { replace: true });
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Không thể lưu trữ công việc", "error");
+      showToast(err instanceof Error ? err.message : "Không thể xóa công việc khỏi danh sách", "error");
     } finally {
       setIsSubmittingAction(false);
     }
@@ -971,6 +971,7 @@ export function TaskDetailPage() {
 
   const overdue = isTaskOverdue(task);
   const dueSoon = isTaskDueSoon(task);
+  const isArchivedTask = Boolean(task.archivedAt);
   const creator = users.find((u) => u.id === task.createdById);
   const assignee = users.find((u) => u.id === task.primaryAssigneeId);
 
@@ -987,7 +988,7 @@ export function TaskDetailPage() {
   const canWithdrawSubmission = submissions.some(
     (submission) => submission.status === "PENDING" && submission.submittedById === currentUser?.id,
   );
-  const myInvite = participants.find(
+  const myInvite = isArchivedTask ? undefined : participants.find(
     (p) => p.userId === currentUser?.id && p.invitationStatus === "PENDING"
   );
 
@@ -1000,10 +1001,17 @@ export function TaskDetailPage() {
         {/* Breadcrumb */}
         <Breadcrumb
           items={[
-            { label: isLeader ? "Tất cả công việc" : "Công việc của tôi", href: "/tasks" },
+            { label: isArchivedTask ? "Kho lưu trữ" : isLeader ? "Tất cả công việc" : "Công việc của tôi", href: isArchivedTask ? "/tasks/archived" : "/tasks" },
             { label: `${task.code} — ${task.title}` },
           ]}
         />
+
+        {isArchivedTask && (
+          <div className="flex items-center gap-2 rounded-lg border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-900">
+            <Archive className="h-4 w-4 shrink-0" />
+            <span>Đang xem công việc đã lưu trữ. Nội dung, lịch sử và tệp chỉ xem được, không thể chỉnh sửa.</span>
+          </div>
+        )}
 
         {/* Pending Team Invitation Response Banner */}
         {myInvite && (
@@ -1095,6 +1103,8 @@ export function TaskDetailPage() {
 
             {/* Contextual Action Buttons */}
             <div className="flex items-center gap-2 flex-wrap shrink-0">
+              {!isArchivedTask && (
+                <>
               {/* DRAFT: Publish and Assign (Manager or Creator) */}
               {task.status === "DRAFT" && (isLeader || isCreator) && (
                 <Button
@@ -1263,14 +1273,14 @@ export function TaskDetailPage() {
                 </Button>
               )}
 
-              {task.type === "OFFICIAL" && task.status === "DONE" && task.approvedAt && task.approvedById && isManager && (
+              {task.type === "OFFICIAL" && task.status === "DONE" && task.approvedAt && task.approvedById && (isManager || (isLeader && isCreator)) && (
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => setShowFinishModal(true)}
                   className="gap-1.5 text-brand-700 border-brand-200 hover:bg-brand-50"
                 >
-                  <Archive className="w-3.5 h-3.5" /> Lưu trữ công việc
+                  <Archive className="w-3.5 h-3.5" /> Xóa khỏi danh sách
                 </Button>
               )}
 
@@ -1284,6 +1294,8 @@ export function TaskDetailPage() {
                 >
                   <Ban className="w-3.5 h-3.5" /> Thu hồi công việc
                 </Button>
+              )}
+                </>
               )}
             </div>
           </div>
@@ -1507,9 +1519,11 @@ export function TaskDetailPage() {
                     <CardTitle>Tài liệu đính kèm ({files.length})</CardTitle>
                     <p className="mt-1 text-xs text-text-muted">Tệp giao việc và tài liệu liên quan.</p>
                   </div>
-                  <Button variant="outline" size="sm" onClick={() => setShowFileUploadModal(true)} className="gap-1.5 text-xs">
-                    <Upload className="h-3.5 w-3.5" /> Đính kèm tệp
-                  </Button>
+                  {!isArchivedTask && (
+                    <Button variant="outline" size="sm" onClick={() => setShowFileUploadModal(true)} className="gap-1.5 text-xs">
+                      <Upload className="h-3.5 w-3.5" /> Đính kèm tệp
+                    </Button>
+                  )}
                 </div>
               </CardHeader>
               <CardContent className="p-4 sm:p-5">
@@ -1754,7 +1768,7 @@ export function TaskDetailPage() {
                 {/* TAB 2: Bình luận */}
                 {activeTab === "comments" && (
                   <div className="space-y-5">
-                    <form onSubmit={handleSendComment} className="space-y-2">
+                    {!isArchivedTask && <form onSubmit={handleSendComment} className="space-y-2">
                       <Textarea
                         placeholder="Thêm trao đổi, ý kiến phối hợp hoặc ghi chú tiến độ..."
                         rows={2}
@@ -1808,7 +1822,7 @@ export function TaskDetailPage() {
                           <Send className="w-3.5 h-3.5" /> Gửi trao đổi
                         </Button>
                       </div>
-                    </form>
+                    </form>}
 
                     {comments.length === 0 ? (
                       <div className="text-center py-6 text-text-muted text-xs border-t border-border">
@@ -2615,9 +2629,9 @@ export function TaskDetailPage() {
 
         <ConfirmDialog
           isOpen={showFinishModal}
-          title="Lưu trữ công việc này?"
-          description="Công việc đã được duyệt hoàn thành sẽ được chuyển vào mục Lưu trữ và ẩn khỏi danh sách Tất cả công việc. Lịch sử xử lý và các tệp đính kèm vẫn được giữ nguyên. Người nhận sẽ được thông báo."
-          confirmLabel="Lưu trữ công việc"
+          title="Xóa công việc này khỏi danh sách?"
+          description="Công việc đã hoàn thành sẽ được chuyển vào mục Lưu trữ và ẩn khỏi danh sách công việc. Lịch sử xử lý và các tệp đính kèm vẫn được giữ nguyên. Người nhận sẽ được thông báo."
+          confirmLabel="Xóa khỏi danh sách"
           variant="primary"
           isLoading={isSubmittingAction}
           onConfirm={handleFinishTask}

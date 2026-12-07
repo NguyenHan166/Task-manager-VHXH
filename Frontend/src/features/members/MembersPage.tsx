@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { useSession } from "../auth/SessionContext";
 import { workspaceRepository, httpRepository, isMockMode } from "../../shared/repository";
@@ -62,6 +62,10 @@ export function MembersPage() {
 
   // Tasks & Participants state for workload analytics in Detail modal
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [detailTasks, setDetailTasks] = useState<Task[]>([]);
+  const [isLoadingDetailTasks, setIsLoadingDetailTasks] = useState(false);
+  const [detailTasksError, setDetailTasksError] = useState<string | null>(null);
+  const detailTaskRequestId = useRef(0);
   const [participants, setParticipants] = useState<TaskParticipant[]>([]);
   const [apiWorkloads, setApiWorkloads] = useState<Array<Awaited<ReturnType<typeof getUserWorkloadStats>>[number]>>([]);
 
@@ -133,6 +137,32 @@ export function MembersPage() {
       }
     } catch {
       // Ignored silently
+    }
+  };
+
+  const handleOpenDetail = async (user: User) => {
+    setDetailUser(user);
+    setDetailTasks([]);
+    setDetailTasksError(null);
+    const requestId = ++detailTaskRequestId.current;
+    setIsLoadingDetailTasks(true);
+
+    try {
+      const assignedTasks = isMockMode
+        ? await workspaceRepository.getTasks()
+        : await httpRepository.queryAllTasks({
+            primaryAssigneeId: user.id,
+            status: "ALL",
+            sortBy: "UPDATED_AT",
+            sortDirection: "DESC",
+          });
+      if (requestId !== detailTaskRequestId.current) return;
+      setDetailTasks(assignedTasks.filter((task) => task.primaryAssigneeId === user.id && task.status !== "CANCELLED"));
+    } catch (error) {
+      if (requestId !== detailTaskRequestId.current) return;
+      setDetailTasksError(error instanceof Error ? error.message : "Không thể tải danh sách nhiệm vụ.");
+    } finally {
+      if (requestId === detailTaskRequestId.current) setIsLoadingDetailTasks(false);
     }
   };
 
@@ -782,7 +812,7 @@ export function MembersPage() {
                               <Button
                                 variant="outline"
                                 size="sm"
-                                onClick={() => setDetailUser(u)}
+                                onClick={() => void handleOpenDetail(u)}
                                 className="h-7 px-2 text-[11px] gap-1 text-slate-700 hover:bg-slate-100"
                                 title="Xem hồ sơ chi tiết"
                               >
@@ -925,7 +955,7 @@ export function MembersPage() {
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => setDetailUser(u)}
+                          onClick={() => void handleOpenDetail(u)}
                           className="w-full text-[11px] h-8 px-1"
                           title="Xem chi tiết"
                         >
@@ -1649,9 +1679,9 @@ export function MembersPage() {
               {/* Workload Stats Block */}
               {(() => {
                 const wl = workloadStatsMap.get(detailUser.id);
-                const userTasks = tasks
-                  .filter((t) => t.primaryAssigneeId === detailUser.id && t.status !== "CANCELLED")
-                  .slice(0, 5);
+                const userTasks = detailTasks
+                  .filter((t) => t.primaryAssigneeId === detailUser.id && t.status !== "CANCELLED");
+                const recentTasks = userTasks.slice(0, 5);
 
                 return (
                   <div className="space-y-3">
@@ -1695,20 +1725,28 @@ export function MembersPage() {
                       <div className="text-xs font-semibold text-text-primary mb-2 flex items-center justify-between">
                         <span>Nhiệm vụ đang phụ trách ({userTasks.length})</span>
                         <Link
-                          to={`/tasks?assignee=${detailUser.id}`}
+                          to={`/tasks?primaryAssigneeId=${detailUser.id}`}
                           className="text-[11px] text-brand-700 hover:underline flex items-center gap-1"
                         >
                           Xem tất cả <ExternalLink className="w-3 h-3" />
                         </Link>
                       </div>
 
-                      {userTasks.length === 0 ? (
+                      {isLoadingDetailTasks ? (
+                        <div className="text-center py-4 bg-slate-50 rounded border border-border text-xs text-text-muted">
+                          Đang tải danh sách nhiệm vụ…
+                        </div>
+                      ) : detailTasksError ? (
+                        <div role="alert" className="text-center py-4 bg-red-50 rounded border border-red-200 text-xs text-red-700">
+                          {detailTasksError}
+                        </div>
+                      ) : userTasks.length === 0 ? (
                         <div className="text-center py-4 bg-slate-50 rounded border border-border text-xs text-text-muted">
                           Hiện thành viên này chưa được giao nhiệm vụ nào.
                         </div>
                       ) : (
                         <div className="space-y-1.5">
-                          {userTasks.map((t) => (
+                          {recentTasks.map((t) => (
                             <Link
                               key={t.id}
                               to={`/tasks/${t.id}`}
@@ -1731,6 +1769,9 @@ export function MembersPage() {
                               </div>
                             </Link>
                           ))}
+                          {userTasks.length > recentTasks.length && (
+                            <p className="pt-1 text-center text-[10px] text-text-muted">Đang hiển thị 5 nhiệm vụ gần nhất.</p>
+                          )}
                         </div>
                       )}
                     </div>

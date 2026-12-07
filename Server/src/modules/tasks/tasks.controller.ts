@@ -346,7 +346,7 @@ export class TasksController {
     return this.workflow.recall(actor, taskId);
   }
 
-  @Roles(UserRole.MANAGER)
+  @Roles(UserRole.MANAGER, UserRole.DEPUTY_MANAGER)
   @HttpCode(HttpStatus.OK)
   @Post(':id/archive')
   archiveCompleted(
@@ -356,7 +356,7 @@ export class TasksController {
     return this.workflow.archiveCompleted(actor, taskId);
   }
 
-  @Roles(UserRole.MANAGER)
+  @Roles(UserRole.MANAGER, UserRole.DEPUTY_MANAGER)
   @HttpCode(HttpStatus.OK)
   @Post(':id/finish')
   finish(

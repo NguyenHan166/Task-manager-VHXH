@@ -14,6 +14,7 @@ import {
   BlockedBadge,
   UserAvatar,
   EmptyState,
+  DatePicker,
   useToast,
 } from "../../components/ui";
 import { TaskListItem } from "./TaskListItem";
@@ -36,7 +37,53 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronDown,
+  CalendarDays,
 } from "lucide-react";
+
+type DueDatePreset = "NEXT_7_DAYS" | "THIS_MONTH" | "NEXT_MONTH";
+
+function getVNDateString(date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function shiftDateString(date: string, days: number): string {
+  const shifted = new Date(`${date}T00:00:00Z`);
+  shifted.setUTCDate(shifted.getUTCDate() + days);
+  return shifted.toISOString().slice(0, 10);
+}
+
+function getDueDatePresetRange(preset: DueDatePreset): { from: string; to: string } {
+  const today = getVNDateString();
+  const [year, month] = today.split("-").map(Number);
+  if (preset === "NEXT_7_DAYS") {
+    return { from: today, to: shiftDateString(today, 6) };
+  }
+  if (preset === "THIS_MONTH") {
+    return {
+      from: `${year}-${String(month).padStart(2, "0")}-01`,
+      to: `${year}-${String(month).padStart(2, "0")}-${String(new Date(Date.UTC(year, month, 0)).getUTCDate()).padStart(2, "0")}`,
+    };
+  }
+  const nextMonth = month === 12 ? 1 : month + 1;
+  const nextYear = month === 12 ? year + 1 : year;
+  return {
+    from: `${nextYear}-${String(nextMonth).padStart(2, "0")}-01`,
+    to: `${nextYear}-${String(nextMonth).padStart(2, "0")}-${String(new Date(Date.UTC(nextYear, nextMonth, 0)).getUTCDate()).padStart(2, "0")}`,
+  };
+}
+
+function dueDateBoundary(date: string | null, endOfDay = false): string | undefined {
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return undefined;
+  const boundary = new Date(`${date}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}+07:00`);
+  return Number.isNaN(boundary.getTime()) ? undefined : boundary.toISOString();
+}
 
 export function TasksPage() {
   const { currentUser, isLeader, users } = useSession();
@@ -52,6 +99,8 @@ export function TasksPage() {
   const primaryAssigneeId = searchParams.get("primaryAssigneeId") || "ALL";
   const scope = (searchParams.get("scope") as "ALL" | "OWNED" | "COLLABORATING" | "WATCHING") || (isLeader ? "ALL" : "OWNED");
   const isOverdueParam = searchParams.get("isOverdue") === "true";
+  const dueFromFilter = searchParams.get("dueFrom") || "";
+  const dueToFilter = searchParams.get("dueTo") || "";
   const sortBy = (searchParams.get("sortBy") as "UPDATED_AT" | "DUE_AT" | "PRIORITY" | "CREATED_AT") || "UPDATED_AT";
   const sortDirection = (searchParams.get("sortDirection") as "ASC" | "DESC") || "DESC";
   const page = parseInt(searchParams.get("page") || "1", 10);
@@ -98,6 +147,8 @@ export function TasksPage() {
           priority: (params.get("priority") as TaskQuery["priority"]) || "ALL",
           primaryAssigneeId: params.get("primaryAssigneeId") || "ALL",
           search: params.get("search") || "",
+          dueFrom: dueDateBoundary(params.get("dueFrom")),
+          dueTo: dueDateBoundary(params.get("dueTo"), true),
           isOverdue: params.get("isOverdue") === "true",
           sortBy: (params.get("sortBy") as TaskQuery["sortBy"]) || "UPDATED_AT",
           sortDirection: (params.get("sortDirection") as TaskQuery["sortDirection"]) || "DESC",
@@ -134,11 +185,13 @@ export function TasksPage() {
       priorityFilter === "ALL" &&
       projectId === "ALL" &&
       primaryAssigneeId === "ALL" &&
+      !dueFromFilter &&
+      !dueToFilter &&
       !search.trim() &&
       !isOverdueParam;
     if (!currentUser || isLoading || !isUnfilteredTaskList) return;
     setSidebarCount(currentUser.id, "tasks", serverTotal);
-  }, [currentUser?.id, isLoading, isLeader, scope, statusFilter, priorityFilter, projectId, primaryAssigneeId, search, isOverdueParam, serverTotal]);
+  }, [currentUser?.id, isLoading, isLeader, scope, statusFilter, priorityFilter, projectId, primaryAssigneeId, dueFromFilter, dueToFilter, search, isOverdueParam, serverTotal]);
 
   // Update query params helper
   const updateParams = (updates: Record<string, string | undefined>) => {
@@ -237,6 +290,19 @@ export function TasksPage() {
       list = list.filter((t) => isTaskOverdue(t, now));
     }
 
+    if (dueFromFilter || dueToFilter) {
+      const fromIso = dueDateBoundary(dueFromFilter || null);
+      const toIso = dueDateBoundary(dueToFilter || null, true);
+      const fromBoundary = fromIso ? Date.parse(fromIso) : undefined;
+      const toBoundary = toIso ? Date.parse(toIso) : undefined;
+      list = list.filter((task) => {
+        if (!task.dueAt) return false;
+        const dueTime = new Date(task.dueAt).getTime();
+        return (fromBoundary === undefined || dueTime >= fromBoundary) &&
+          (toBoundary === undefined || dueTime <= toBoundary);
+      });
+    }
+
     // 9. Search query
     if (search.trim()) {
       const q = search.trim().toLowerCase();
@@ -277,6 +343,8 @@ export function TasksPage() {
     priorityFilter,
     projectId,
     primaryAssigneeId,
+    dueFromFilter,
+    dueToFilter,
     isOverdueParam,
     search,
     sortBy,
@@ -346,6 +414,7 @@ export function TasksPage() {
     (priorityFilter !== "ALL" ? 1 : 0) +
     (projectId !== "ALL" ? 1 : 0) +
     (primaryAssigneeId !== "ALL" ? 1 : 0) +
+    (dueFromFilter || dueToFilter ? 1 : 0) +
     (isOverdueParam ? 1 : 0) +
     (scope !== (isLeader ? "ALL" : "OWNED") ? 1 : 0);
 
@@ -357,6 +426,8 @@ export function TasksPage() {
       priority: undefined,
       projectId: undefined,
       primaryAssigneeId: undefined,
+      dueFrom: undefined,
+      dueTo: undefined,
       isOverdue: undefined,
       scope: isLeader ? "ALL" : "OWNED",
       page: "1",
@@ -493,6 +564,72 @@ export function TasksPage() {
               Quá hạn
             </button>
           </div>}
+
+          <div className="mt-4 border-t border-border pt-4">
+            <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-xs font-semibold text-text-primary">
+                  <CalendarDays className="h-4 w-4 text-brand-700" />
+                  <span>Lọc theo hạn công việc</span>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={!dueFromFilter && !dueToFilter}
+                    onClick={() => updateParams({ dueFrom: undefined, dueTo: undefined, page: "1" })}
+                    className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${!dueFromFilter && !dueToFilter ? "border-brand-700 bg-brand-50 text-brand-800" : "border-border bg-white text-text-secondary hover:bg-slate-50"}`}
+                  >
+                    Mọi thời hạn
+                  </button>
+                  {([
+                    ["NEXT_7_DAYS", "7 ngày tới"],
+                    ["THIS_MONTH", "Tháng này"],
+                    ["NEXT_MONTH", "Tháng sau"],
+                  ] as const).map(([preset, label]) => {
+                    const range = getDueDatePresetRange(preset);
+                    const isSelected = dueFromFilter === range.from && dueToFilter === range.to;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => updateParams({ dueFrom: range.from, dueTo: range.to, page: "1" })}
+                        className={`rounded-lg border px-3 py-2 text-xs font-semibold transition ${isSelected ? "border-brand-700 bg-brand-50 text-brand-800" : "border-border bg-white text-text-secondary hover:bg-slate-50"}`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:w-[22rem] xl:flex-none">
+                <div className="min-w-0 space-y-1 text-[11px] font-medium text-text-secondary">
+                  <span className="block">Từ ngày</span>
+                  <DatePicker
+                    value={dueFromFilter}
+                    onChange={(value) => updateParams({ dueFrom: value || undefined, page: "1" })}
+                    label="Hạn công việc từ ngày"
+                    maxDate={dueToFilter || undefined}
+                    clearable
+                    size="sm"
+                  />
+                </div>
+                <div className="min-w-0 space-y-1 text-[11px] font-medium text-text-secondary">
+                  <span className="block">Đến ngày</span>
+                  <DatePicker
+                    value={dueToFilter}
+                    onChange={(value) => updateParams({ dueTo: value || undefined, page: "1" })}
+                    label="Hạn công việc đến ngày"
+                    minDate={dueFromFilter || undefined}
+                    clearable
+                    size="sm"
+                    align="right"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
 
           <div className="mt-4 flex flex-wrap items-start justify-between gap-3 border-t border-border pt-3">
             <details className="group min-w-0 flex-1">

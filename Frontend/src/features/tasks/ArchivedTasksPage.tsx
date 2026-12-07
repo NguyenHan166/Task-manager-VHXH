@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { AppShell } from "../../components/layout/AppShell";
 import {
   Breadcrumb,
@@ -204,7 +205,11 @@ export function ArchivedTasksPage() {
                             <StatusBadge status={task.status} />
                             <PriorityBadge priority={task.priority} />
                           </div>
-                          <h3 className="text-base font-semibold leading-6 text-text-primary">{task.title}</h3>
+                          <h3 className="text-base font-semibold leading-6 text-text-primary">
+                            <Link to={`/tasks/${task.id}`} className="hover:text-brand-700 hover:underline">
+                              {task.title}
+                            </Link>
+                          </h3>
                           {task.description && (
                             <p className="mt-1 line-clamp-2 text-sm leading-5 text-text-secondary">
                               {task.description}
@@ -231,6 +236,12 @@ export function ArchivedTasksPage() {
                             </strong>
                           </span>
                         </div>
+                        <Link
+                          to={`/tasks/${task.id}`}
+                          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-brand-200 bg-white px-3 py-2 text-xs font-semibold text-brand-800 transition hover:bg-brand-50"
+                        >
+                          Xem chi tiết <span aria-hidden="true">→</span>
+                        </Link>
                       </div>
                     </article>
                   );
