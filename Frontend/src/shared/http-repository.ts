@@ -13,6 +13,7 @@ import type {
   FileObject,
   Id,
   Notification,
+  NotificationPage,
   Page,
   ProgressInput,
   Task,
@@ -580,10 +581,10 @@ export class HttpRepository {
     return this.changed(asTask(result));
   }
 
-  async getNotifications(_recipientId?: Id): Promise<Notification[]> {
-    const response = await apiClient.request<JsonRecord>("/notifications?limit=100");
+  async queryNotifications(query: { limit: number; unreadOnly?: boolean; before?: string }): Promise<NotificationPage> {
+    const response = await apiClient.request<JsonRecord>(`/notifications${queryString(query)}`);
     const items = Array.isArray(response.items) ? response.items as JsonRecord[] : [];
-    return items.map((item) => ({
+    const notifications = items.map((item): Notification => ({
       id: String(item.id),
       recipientId: this.identity?.id ?? "",
       type: item.type as Notification["type"],
@@ -591,14 +592,16 @@ export class HttpRepository {
       body: String(item.body ?? ""),
       entityType: item.type === 'CHAT_MESSAGE' ? 'CHAT' : 'TASK',
       entityId: String(item.chatRoomId ?? item.taskId ?? (item.task as JsonRecord | undefined)?.id ?? ""),
+      isOverdueDigest: item.isOverdueDigest === true,
+      hasPendingInvitation: item.hasPendingInvitation === true,
       createdAt: String(item.createdAt ?? new Date(0).toISOString()),
       readAt: typeof item.readAt === "string" ? item.readAt : null,
     }));
-  }
-
-  async getUnreadNotificationCount(): Promise<number> {
-    const response = await apiClient.request<{ count: number }>("/notifications/unread-count");
-    return Number(response.count ?? 0);
+    return {
+      items: notifications,
+      unreadCount: Number(response.unreadCount ?? 0),
+      nextCursor: typeof response.nextCursor === "string" ? response.nextCursor : null,
+    };
   }
 
   async markNotificationAsRead(id: Id): Promise<Notification> {
@@ -729,7 +732,7 @@ export class HttpRepository {
     this.notifyDataChanged();
   }
 
-  async createUser(input: { email: string; displayName: string; jobTitle?: string; role?: User["role"]; phoneNumber?: string; department?: string; initialPassword?: string }, _actorId: Id): Promise<User & { temporaryPassword?: string }> {
+  async createUser(input: { email: string; displayName: string; jobTitle?: string; role?: User["role"]; phoneNumber?: string; initialPassword?: string }, _actorId: Id): Promise<User & { temporaryPassword?: string }> {
     const result = await apiClient.request<JsonRecord>("/users", { method: "POST", body: JSON.stringify(input) });
     this.notifyDataChanged();
     return { ...asUser(result.user as JsonRecord), temporaryPassword: typeof result.temporaryPassword === "string" ? result.temporaryPassword : undefined };

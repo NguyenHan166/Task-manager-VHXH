@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AppShell } from "../../components/layout/AppShell";
 import { useSession } from "../auth/SessionContext";
@@ -15,6 +15,7 @@ import {
   useToast,
 } from "../../components/ui";
 import { formatDateTimeVN, formatRelativeVN } from "../../shared/datetime";
+import { getNotificationAction, useNotificationInbox } from "./notification-inbox";
 import {
   Bell,
   CheckCheck,
@@ -31,44 +32,32 @@ export function NotificationsPage() {
   const { showToast } = useToast();
   const navigate = useNavigate();
 
-  const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [filter, setFilter] = useState<"ALL" | "UNREAD">("ALL");
-  const [isLoading, setIsLoading] = useState(true);
+  const [cursors, setCursors] = useState<string[]>([]);
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const { page, failed, loading, retry } = useNotificationInbox(currentUser?.id, 20, unreadOnly, cursors.at(-1));
+  const [isMarkingAll, setIsMarkingAll] = useState(false);
+  const [openingId, setOpeningId] = useState<string | null>(null);
   const [isTriggeringReminder, setIsTriggeringReminder] = useState(false);
 
   // Limited Team Invite Modal
   const [inviteModalData, setInviteModalData] = useState<{
-    notification: Notification;
     task: Task;
     participant: TaskParticipant;
   } | null>(null);
   const [isRespondingInvite, setIsRespondingInvite] = useState(false);
 
-  const loadNotifications = async () => {
-    if (!currentUser) return;
-    setIsLoading(true);
-    try {
-      const notifs = await workspaceRepository.getNotifications(currentUser.id);
-      setNotifications(notifs);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadNotifications();
-    const unsub = workspaceRepository.subscribe(loadNotifications);
-    return unsub;
-  }, [currentUser]);
-
   const handleMarkAllRead = async () => {
-    if (!currentUser) return;
-    await workspaceRepository.markAllNotificationsAsRead(currentUser.id);
-    showToast("Đã đánh dấu tất cả thông báo là đã đọc", "success");
-  };
-
-  const handleMarkRead = async (id: string) => {
-    await workspaceRepository.markNotificationAsRead(id);
+    if (!currentUser || isMarkingAll) return;
+    setIsMarkingAll(true);
+    try {
+      await workspaceRepository.markAllNotificationsAsRead(currentUser.id);
+      if (unreadOnly) setCursors([]);
+      showToast("Đã đánh dấu tất cả thông báo là đã đọc", "success");
+    } catch {
+      showToast("Không thể đánh dấu đã đọc. Vui lòng thử lại.", "error");
+    } finally {
+      setIsMarkingAll(false);
+    }
   };
 
   // Trigger Mock Reminders Demo
@@ -96,23 +85,22 @@ export function NotificationsPage() {
     }
   };
 
-  // Open Notification target
-  const handleOpenNotification = async (n: Notification) => {
-    await handleMarkRead(n.id);
+  const handleOpenNotification = async (n: Notification, markOnly = false) => {
+    if (openingId) return;
+    setOpeningId(n.id);
+    try {
+      if (!n.readAt) {
+        try {
+          await workspaceRepository.markNotificationAsRead(n.id);
+        } catch {
+          showToast("Không thể đánh dấu thông báo đã đọc.", "error");
+        }
+      }
 
-    if (!n.entityId) {
-      showToast("Thông báo đã được đọc; công việc liên quan không còn tồn tại.", "warning");
-      return;
-    }
-
-    if (n.entityType === "CHAT") {
-      navigate(`/chat?roomId=${n.entityId}`);
-      return;
-    }
-
-    if (n.entityType === "TASK") {
-      if (!isMockMode) {
-        navigate(`/tasks/${n.entityId}`);
+      const action = getNotificationAction(n);
+      if (markOnly || !action) return;
+      if (!isMockMode || n.entityType === "CHAT" || !n.entityId) {
+        navigate(action.to);
         return;
       }
       // If TEAM_INVITED, open limited invitation card
@@ -132,14 +120,16 @@ export function NotificationsPage() {
             return;
           }
 
-          // If already accepted, go to task
           if (part.invitationStatus === "ACCEPTED") {
-            navigate(`/tasks/${n.entityId}`);
+            navigate(action.to);
+            return;
+          }
+          if (part.invitationStatus !== "PENDING") {
+            showToast("Lời mời này đã được phản hồi.", "info");
             return;
           }
 
-          // Open limited modal
-          setInviteModalData({ notification: n, task: foundTask, participant: part });
+          setInviteModalData({ task: foundTask, participant: part });
           return;
         } catch {
           showToast("Không thể tải thông tin lời mời.", "error");
@@ -167,10 +157,12 @@ export function NotificationsPage() {
           return;
         }
 
-        navigate(`/tasks/${n.entityId}`);
+        navigate(action.to);
       } catch {
         showToast("Không thể kiểm tra quyền truy cập công việc.", "error");
       }
+    } finally {
+      setOpeningId(null);
     }
   };
 
@@ -184,8 +176,6 @@ export function NotificationsPage() {
         decision,
         currentUser.id
       );
-      await workspaceRepository.markNotificationAsRead(inviteModalData.notification.id);
-
       showToast(
         decision === "ACCEPTED"
           ? "Đã đồng ý tham gia công việc nhóm thành công"
@@ -207,10 +197,10 @@ export function NotificationsPage() {
     }
   };
 
-  const filteredNotifs =
-    filter === "UNREAD"
-      ? notifications.filter((n) => !n.readAt)
-      : notifications;
+  const changeFilter = (onlyUnread: boolean) => {
+    setCursors([]);
+    setUnreadOnly(onlyUnread);
+  };
 
   return (
     <AppShell>
@@ -218,8 +208,7 @@ export function NotificationsPage() {
         <Breadcrumb items={[{ label: "Thông báo" }]} />
 
         <PageHeader
-          title="Thông báo của bạn"
-          subtitle="Nhật ký các sự kiện liên quan đến công việc được giao, kết quả duyệt, lời mời và tin nhắn."
+          title="Thông báo"
           actions={
             <div className="flex items-center gap-2 flex-wrap">
               {isMockMode && <Button
@@ -237,6 +226,8 @@ export function NotificationsPage() {
                 variant="outline"
                 size="sm"
                 onClick={handleMarkAllRead}
+                isLoading={isMarkingAll}
+                disabled={!page?.unreadCount}
                 className="gap-1.5"
               >
                 <CheckCheck className="w-3.5 h-3.5" /> Đánh dấu tất cả đã đọc
@@ -256,49 +247,58 @@ export function NotificationsPage() {
         {/* Filter tabs */}
         <div className="flex items-center gap-2 border-b border-border pb-2">
           <button
-            onClick={() => setFilter("ALL")}
+            onClick={() => changeFilter(false)}
+            aria-pressed={!unreadOnly}
             className={`px-3 py-1.5 rounded-btn text-xs font-semibold transition-colors ${
-              filter === "ALL"
+              !unreadOnly
                 ? "bg-brand-50 text-brand-700"
                 : "text-text-secondary hover:text-text-primary"
             }`}
           >
-            Tất cả ({notifications.length})
+            Tất cả
           </button>
           <button
-            onClick={() => setFilter("UNREAD")}
+            onClick={() => changeFilter(true)}
+            aria-pressed={unreadOnly}
             className={`px-3 py-1.5 rounded-btn text-xs font-semibold transition-colors ${
-              filter === "UNREAD"
+              unreadOnly
                 ? "bg-brand-50 text-brand-700"
                 : "text-text-secondary hover:text-text-primary"
             }`}
           >
-            Chưa đọc ({notifications.filter((n) => !n.readAt).length})
+            Chưa đọc{page && ` (${page.unreadCount})`}
           </button>
         </div>
 
         {/* Notification List */}
-        {filteredNotifs.length === 0 && !isLoading ? (
+        {failed && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+            Không thể tải thông báo.
+            <Button variant="outline" onClick={retry}>Thử lại</Button>
+          </div>
+        )}
+        {loading ? (
+          <p role="status" className="rounded-card border border-border bg-surface p-6 text-center text-sm text-text-secondary">Đang tải thông báo…</p>
+        ) : !failed && !page?.items.length ? (
           <EmptyState
-            title="Không có thông báo mới"
-            description="Tất cả thông báo đã được xem. Khi có cập nhật mới về nhiệm vụ hoặc tin nhắn, bạn sẽ nhận được thông báo tại đây."
+            title={cursors.length ? "Không còn thông báo ở trang này" : unreadOnly ? "Không có thông báo chưa đọc" : "Chưa có thông báo"}
             icon={<Bell className="w-8 h-8 text-slate-400" />}
           />
         ) : (
-          <div className="space-y-2.5">
-            {filteredNotifs.map((n) => {
+          <ul className="space-y-2.5">
+            {page?.items.map((n) => {
               const isUnread = !n.readAt;
               const isInvite = n.type === "TEAM_INVITED";
               const isChat = n.entityType === "CHAT";
+              const action = getNotificationAction(n);
 
               return (
-                <div
+                <li
                   key={n.id}
-                  onClick={() => handleOpenNotification(n)}
-                  className={`p-4 rounded-card border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer ${
+                  className={`p-4 rounded-card border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
                     isUnread
-                      ? "bg-brand-50/40 border-brand-200/80 shadow-xs hover:bg-brand-50/60"
-                      : "bg-surface border-border hover:bg-slate-50"
+                      ? "bg-brand-50/60 border-brand-200/80"
+                      : "bg-surface border-border"
                   }`}
                 >
                   <div className="flex items-start gap-3 min-w-0">
@@ -306,10 +306,11 @@ export function NotificationsPage() {
                       className={`w-2.5 h-2.5 rounded-full mt-1.5 shrink-0 ${
                         isUnread ? "bg-brand-700 ring-4 ring-brand-100" : "bg-transparent"
                       }`}
+                      aria-hidden="true"
                     />
                     <div className="space-y-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-semibold text-sm text-text-primary">
+                        <span className="font-semibold text-sm text-text-primary break-words [overflow-wrap:anywhere]">
                           {n.title}
                         </span>
                         {isInvite && (
@@ -324,7 +325,7 @@ export function NotificationsPage() {
                         )}
                       </div>
 
-                      <div className="text-xs text-text-secondary leading-relaxed">
+                      <div className="text-sm text-text-secondary leading-relaxed whitespace-pre-line [overflow-wrap:anywhere]">
                         {n.body}
                       </div>
 
@@ -333,54 +334,47 @@ export function NotificationsPage() {
                         title={formatDateTimeVN(n.createdAt)}
                       >
                         <Clock className="w-3 h-3" />
-                        <span>{formatRelativeVN(n.createdAt)}</span>
+                        <time dateTime={n.createdAt}>{formatRelativeVN(n.createdAt)}</time>
+                        {isUnread && <span className="font-semibold text-brand-700">· Chưa đọc</span>}
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                    {isInvite ? (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        className="h-8 px-3 text-xs gap-1 bg-amber-600 hover:bg-amber-700 text-white"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOpenNotification(n);
-                        }}
-                      >
-                        <Users className="w-3 h-3" /> Xem lời mời
-                      </Button>
-                    ) : isChat ? (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-8 px-2.5 text-xs gap-1 text-purple-700 border-purple-200 hover:bg-purple-50"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOpenNotification(n);
-                        }}
-                      >
-                        Mở chat <MessageSquare className="w-3 h-3" />
-                      </Button>
-                    ) : (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-8 px-2.5 text-xs gap-1"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOpenNotification(n);
-                        }}
-                      >
-                        Xem việc <ExternalLink className="w-3 h-3" />
-                      </Button>
-                    )}
-                  </div>
-                </div>
+                  {(isUnread || action) && (
+                    <div className="flex flex-wrap items-center justify-end gap-2 sm:shrink-0">
+                      {isUnread && (
+                        <Button variant="ghost" size="sm" className="min-h-9" disabled={!!openingId} onClick={() => void handleOpenNotification(n, true)}>
+                          <CheckCheck className="h-3.5 w-3.5" /> Đánh dấu đã đọc
+                        </Button>
+                      )}
+                      {action && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="min-h-9"
+                          disabled={!!openingId}
+                          onClick={() => void handleOpenNotification(n)}
+                        >
+                          {isMockMode && isInvite ? "Xem lời mời" : action.label} <ExternalLink className="w-3 h-3" />
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </li>
               );
             })}
-          </div>
+          </ul>
+        )}
+
+        {(cursors.length > 0 || page?.nextCursor) && (
+          <nav aria-label="Phân trang thông báo" className="flex flex-wrap items-center justify-between gap-2">
+            <Button variant="outline" disabled={loading || cursors.length === 0} onClick={() => setCursors((items) => items.slice(0, -1))}>Trang trước</Button>
+            <span className="text-sm text-text-secondary">Trang {cursors.length + 1}</span>
+            <Button variant="outline" disabled={!page?.nextCursor || failed} onClick={() => {
+              const nextCursor = page?.nextCursor;
+              if (nextCursor) setCursors((items) => [...items, nextCursor]);
+            }}>Trang sau</Button>
+          </nav>
         )}
 
         {/* Modal Thẻ lời mời giới hạn thông tin (TEAM_INVITED) */}
@@ -390,10 +384,9 @@ export function NotificationsPage() {
             onClose={() => setInviteModalData(null)}
             title="Lời mời tham gia công việc nhóm"
             confirmText="Đồng ý tham gia"
-            cancelText="Từ chối"
+            cancelText="Đóng"
             isLoading={isRespondingInvite}
             onConfirm={() => handleDecisionInvite("ACCEPTED")}
-            onCancel={() => handleDecisionInvite("DECLINED")}
           >
             <div className="space-y-4 pt-1 text-xs">
               <div className="p-3 bg-amber-50 border border-amber-200 rounded text-amber-900 leading-relaxed flex items-start gap-2">
@@ -445,9 +438,7 @@ export function NotificationsPage() {
                 </div>
               </div>
 
-              <p className="text-[11px] text-text-muted italic text-center">
-                Bấm "Đồng ý tham gia" để xác nhận và mở trang chi tiết nhiệm vụ, hoặc "Từ chối" để hủy lời mời.
-              </p>
+              <Button variant="outline" disabled={isRespondingInvite} onClick={() => void handleDecisionInvite("DECLINED")}>Từ chối lời mời</Button>
             </div>
           </ConfirmDialog>
         )}

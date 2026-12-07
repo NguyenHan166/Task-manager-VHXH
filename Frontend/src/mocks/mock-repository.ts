@@ -199,7 +199,6 @@ export class MockRepository {
             jobTitle?: string;
             role?: UserRole;
             phoneNumber?: string;
-            department?: string;
             avatarUrl?: string | null;
             initialPassword?: string;
             username?: string;
@@ -268,7 +267,6 @@ export class MockRepository {
             role: input.role || "STAFF",
             status: "ACTIVE",
             phoneNumber: input.phoneNumber?.trim() || undefined,
-            department: input.department?.trim() || "Phòng Nghiệp vụ",
             avatarUrl: input.avatarUrl || null,
             createdAt: toIsoUtc(),
             lastLoginAt: null,

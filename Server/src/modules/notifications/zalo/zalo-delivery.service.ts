@@ -131,7 +131,7 @@ export class ZaloDeliveryService {
       LEFT JOIN task_events e ON e.id = n.business_event_id
       LEFT JOIN tasks t ON t.id = n.task_id
       WHERE n.type::text IN (${Prisma.join(EVENT_KINDS)})
-        AND ${notificationId ? Prisma.sql`n.id = ${notificationId}` : Prisma.sql`n.created_at > now() - interval '24 hours'`}
+        AND ${notificationId ? Prisma.sql`n.id = ${notificationId}::uuid` : Prisma.sql`n.created_at > now() - interval '24 hours'`}
         AND (e.actor_id IS NULL OR e.actor_id <> n.recipient_id)
         AND NOT EXISTS (SELECT 1 FROM zalo_jobs j
           WHERE j.key = 'event:' || n.business_event_id || ':' || n.recipient_id)
@@ -176,7 +176,7 @@ export class ZaloDeliveryService {
       JOIN zalo_links l ON l.user_id = recipient.user_id AND l.bot_id = ${this.api.botId}
         AND l.chat_id IS NOT NULL AND l.enabled AND l.linked_at <= e.created_at
       WHERE e.kind IN (${Prisma.join(kinds)})
-        AND ${eventId ? Prisma.sql`e.id = ${eventId}` : Prisma.sql`e.created_at > now() - interval '24 hours'`}
+        AND ${eventId ? Prisma.sql`e.id = ${eventId}::uuid` : Prisma.sql`e.created_at > now() - interval '24 hours'`}
         AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.business_event_id = e.id AND n.recipient_id = l.user_id)
         AND NOT EXISTS (SELECT 1 FROM zalo_jobs j WHERE j.key = 'event:' || e.id || ':' || l.user_id)
       ORDER BY e.created_at ASC

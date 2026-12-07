@@ -14,7 +14,6 @@ import {
     getUserWorkloadStats,
     getPriorityBreakdown,
     getManagerUrgentTasks,
-    isTaskOverdue,
     type ManagerDashboardStats,
     type UserWorkloadStats,
 } from "../tasks/task-selectors";
@@ -45,8 +44,6 @@ import {
     Eye,
     AlertOctagon,
     ArrowRight,
-    Filter,
-    X,
     HelpCircle,
     ShieldCheck,
 } from "lucide-react";
@@ -65,12 +62,6 @@ export function ManagerDashboard() {
     const [apiSummary, setApiSummary] = useState<ManagerDashboardStats | null>(null);
     const [apiWorkloads, setApiWorkloads] = useState<UserWorkloadStats[]>([]);
     const [isLoading, setIsLoading] = useState(true);
-
-    // Filters state
-    const [filterProjectId, setFilterProjectId] = useState<string>("ALL");
-    const [filterAssigneeId, setFilterAssigneeId] = useState<string>("ALL");
-    const [filterPriority, setFilterPriority] = useState<string>("ALL");
-    const [filterTimeRange, setFilterTimeRange] = useState<string>("ALL");
 
     // Deadline decision dialog state
     const [activeReq, setActiveReq] = useState<TaskDeadlineRequest | null>(
@@ -122,88 +113,40 @@ export function ManagerDashboard() {
         return unsub;
     }, []);
 
-    // Filter tasks synchronously
-    const filteredTasks = useMemo(() => {
-        const now = new Date();
-        return tasks.filter((t) => {
-            // Manager dashboard KPI only considers OFFICIAL tasks
-            if (t.type !== "OFFICIAL") return false;
-
-            if (filterProjectId !== "ALL" && t.projectId !== filterProjectId) {
-                return false;
-            }
-            if (
-                filterAssigneeId !== "ALL" &&
-                t.primaryAssigneeId !== filterAssigneeId
-            ) {
-                return false;
-            }
-            if (filterPriority !== "ALL" && t.priority !== filterPriority) {
-                return false;
-            }
-            if (filterTimeRange === "OVERDUE" && !isTaskOverdue(t, now)) {
-                return false;
-            }
-            if (filterTimeRange === "THIS_WEEK") {
-                if (!t.dueAt) return false;
-                const dueTime = new Date(t.dueAt).getTime();
-                const nextWeek = now.getTime() + 7 * 86_400_000;
-                if (dueTime < now.getTime() - 86_400_000 || dueTime > nextWeek)
-                    return false;
-            }
-            return true;
-        });
-    }, [
-        tasks,
-        filterProjectId,
-        filterAssigneeId,
-        filterPriority,
-        filterTimeRange,
-    ]);
+    // Dashboard analytics always cover all official tasks.
+    const officialTasks = useMemo(
+        () => tasks.filter((task) => task.type === "OFFICIAL"),
+        [tasks],
+    );
 
     // Derived metrics from selectors
     const now = useMemo(() => new Date(), []);
     const kpiStats = useMemo(
-        () => !isMockMode && filterAssigneeId === "ALL" && filterPriority === "ALL" && filterProjectId === "ALL" && filterTimeRange === "ALL"
-            ? apiSummary ?? getManagerDashboardStats(filteredTasks, now)
-            : getManagerDashboardStats(filteredTasks, now),
-        [filteredTasks, now, apiSummary, filterAssigneeId, filterPriority, filterProjectId, filterTimeRange],
+        () => apiSummary ?? getManagerDashboardStats(officialTasks, now),
+        [officialTasks, now, apiSummary],
     );
     const workloadStats = useMemo(
         () => !isMockMode && apiWorkloads.length > 0 ? apiWorkloads : getUserWorkloadStats(tasks, users, participants, now),
         [tasks, users, participants, now, apiWorkloads],
     );
     const priorityBreakdown = useMemo(
-        () => getPriorityBreakdown(filteredTasks),
-        [filteredTasks],
+        () => getPriorityBreakdown(officialTasks),
+        [officialTasks],
     );
     const urgentTasks = useMemo(
-        () => getManagerUrgentTasks(filteredTasks, now),
-        [filteredTasks, now],
+        () => getManagerUrgentTasks(officialTasks, now),
+        [officialTasks, now],
     );
 
     // Tasks in review & pending deadline requests
     const inReviewTasks = useMemo(
-        () => filteredTasks.filter((t) => t.status === "IN_REVIEW"),
-        [filteredTasks],
+        () => officialTasks.filter((task) => task.status === "IN_REVIEW"),
+        [officialTasks],
     );
     const pendingRequests = useMemo(
         () => deadlineRequests.filter((r) => r.status === "PENDING"),
         [deadlineRequests],
     );
-
-    const activeFiltersCount =
-        (filterProjectId !== "ALL" ? 1 : 0) +
-        (filterAssigneeId !== "ALL" ? 1 : 0) +
-        (filterPriority !== "ALL" ? 1 : 0) +
-        (filterTimeRange !== "ALL" ? 1 : 0);
-
-    const clearAllFilters = () => {
-        setFilterProjectId("ALL");
-        setFilterAssigneeId("ALL");
-        setFilterPriority("ALL");
-        setFilterTimeRange("ALL");
-    };
 
     const handleDecisionDeadline = async () => {
         if (!activeReq || !currentUser) return;
@@ -312,79 +255,7 @@ export function ManagerDashboard() {
                 </div>
             </div>
 
-            {/* 2. Synchronous Filter Bar */}
-            <div className="bg-surface p-3.5 rounded-card border border-border shadow-xs flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2 flex-wrap text-xs">
-                    <span className="font-semibold text-text-secondary flex items-center gap-1 mr-1">
-                        <Filter className="w-3.5 h-3.5 text-brand-700" /> Bộ lọc
-                        điều hành:
-                    </span>
-
-                    {/* Project filter */}
-                    <select
-                        value={filterProjectId}
-                        onChange={(e) => setFilterProjectId(e.target.value)}
-                        className="h-9 px-2.5 rounded-btn bg-white border border-border text-xs text-text-primary focus:outline-none focus:ring-1 focus:ring-brand-700"
-                    >
-                        <option value="ALL">Mọi dự án</option>
-                        {projects.map((p) => (
-                            <option key={p.id} value={p.id}>
-                                Dự án: {p.name}
-                            </option>
-                        ))}
-                    </select>
-
-                    {/* Assignee filter */}
-                    <select
-                        value={filterAssigneeId}
-                        onChange={(e) => setFilterAssigneeId(e.target.value)}
-                        className="h-9 px-2.5 rounded-btn bg-white border border-border text-xs text-text-primary focus:outline-none focus:ring-1 focus:ring-brand-700"
-                    >
-                        <option value="ALL">Mọi người chủ trì</option>
-                        {users.map((u) => (
-                            <option key={u.id} value={u.id}>
-                                {u.displayName} ({u.jobTitle})
-                            </option>
-                        ))}
-                    </select>
-
-                    {/* Priority filter */}
-                    <select
-                        value={filterPriority}
-                        onChange={(e) => setFilterPriority(e.target.value)}
-                        className="h-9 px-2.5 rounded-btn bg-white border border-border text-xs text-text-primary focus:outline-none focus:ring-1 focus:ring-brand-700"
-                    >
-                        <option value="ALL">Mọi mức ưu tiên</option>
-                        <option value="URGENT">Khẩn cấp</option>
-                        <option value="HIGH">Cao</option>
-                        <option value="NORMAL">Bình thường</option>
-                        <option value="LOW">Thấp</option>
-                    </select>
-
-                    {/* Time range */}
-                    <select
-                        value={filterTimeRange}
-                        onChange={(e) => setFilterTimeRange(e.target.value)}
-                        className="h-9 px-2.5 rounded-btn bg-white border border-border text-xs text-text-primary focus:outline-none focus:ring-1 focus:ring-brand-700"
-                    >
-                        <option value="ALL">Mọi mốc thời gian</option>
-                        <option value="THIS_WEEK">Đến hạn tuần này</option>
-                        <option value="OVERDUE">Chỉ việc quá hạn</option>
-                    </select>
-                </div>
-
-                {activeFiltersCount > 0 && (
-                    <button
-                        onClick={clearAllFilters}
-                        className="text-xs text-brand-700 hover:text-brand-800 font-semibold flex items-center gap-1 hover:underline"
-                    >
-                        <X className="w-3.5 h-3.5" /> Bỏ {activeFiltersCount} bộ
-                        lọc
-                    </button>
-                )}
-            </div>
-
-            {/* 3. Row of 6 KPI Cards (Interactive, each opens /tasks with filter) */}
+            {/* 2. Row of 6 KPI Cards (Interactive, each opens /tasks with filter) */}
             <div>
                 <div className="flex flex-wrap items-center justify-between gap-1.5 mb-2.5">
                     <div className="text-xs font-bold uppercase tracking-wider text-text-muted flex items-center gap-1">
@@ -396,11 +267,6 @@ export function ManagerDashboard() {
                             <HelpCircle className="w-3.5 h-3.5" />
                         </span>
                     </div>
-                    {activeFiltersCount > 0 && (
-                        <span className="text-[11px] text-amber-800 font-medium bg-amber-50 px-2 py-0.5 rounded">
-                            Đang lọc: {kpiStats.totalActivePublished} nhiệm vụ
-                        </span>
-                    )}
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">

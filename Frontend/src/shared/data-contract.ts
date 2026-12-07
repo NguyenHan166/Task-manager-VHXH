@@ -194,8 +194,16 @@ export interface Notification {
   body: string;
   entityType: "TASK" | "CHAT";
   entityId: Id;
+  isOverdueDigest?: boolean;
+  hasPendingInvitation?: boolean;
   createdAt: IsoDateTime;
   readAt: IsoDateTime | null;
+}
+
+export interface NotificationPage {
+  items: Notification[];
+  unreadCount: number;
+  nextCursor: string | null;
 }
 
 export interface FileObject {

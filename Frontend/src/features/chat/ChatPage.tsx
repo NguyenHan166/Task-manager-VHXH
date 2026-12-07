@@ -35,6 +35,7 @@ export function ChatPage() {
   const { currentUser, users } = useSession();
   const { showToast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
+  const requestedRoomId = searchParams.get("roomId");
 
   const [rooms, setRooms] = useState<ChatRoom[]>([]);
   const [allMembers, setAllMembers] = useState<ChatRoomMember[]>([]);
@@ -80,15 +81,6 @@ export function ChatPage() {
       setAllMembers(flatMembers);
       setAllMessages(flatMessages);
 
-      // Handle URL param or default active room
-      const paramRoomId = searchParams.get("roomId");
-      if (paramRoomId && myRooms.some((r) => r.id === paramRoomId)) {
-        setActiveRoomId(paramRoomId);
-      } else if (!activeRoomId && myRooms.length > 0) {
-        setActiveRoomId(myRooms[0].id);
-      } else if (activeRoomId && !myRooms.some((r) => r.id === activeRoomId)) {
-        setActiveRoomId(myRooms.length > 0 ? myRooms[0].id : null);
-      }
     } catch {
       showToast("Không thể tải danh sách cuộc trò chuyện", "error");
     } finally {
@@ -101,6 +93,14 @@ export function ChatPage() {
     const unsub = workspaceRepository.subscribe(loadChatData);
     return unsub;
   }, [currentUser]);
+
+  useEffect(() => {
+    setActiveRoomId((activeId) => {
+      if (requestedRoomId && rooms.some((room) => room.id === requestedRoomId)) return requestedRoomId;
+      if (activeId && rooms.some((room) => room.id === activeId)) return activeId;
+      return rooms[0]?.id ?? null;
+    });
+  }, [requestedRoomId, rooms]);
 
   // When active room changes, mark as read
   useEffect(() => {

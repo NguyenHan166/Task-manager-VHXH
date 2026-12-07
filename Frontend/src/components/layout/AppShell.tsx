@@ -7,11 +7,12 @@ import { FloatingNetworkBackground } from "../ui/FloatingNetworkBackground";
 import { workspaceRepository, httpRepository } from "../../shared/repository";
 import { mockRepository } from "../../mocks/mock-repository";
 import { setSidebarCounts, useSidebarCounts, type SidebarCountKey } from "../../shared/sidebar-counts";
-import { getUnreadCount } from "../../features/tasks/task-selectors";
+import { getNotificationAction, useNotificationInbox } from "../../features/notifications/notification-inbox";
 import { canSeeTask } from "../../shared/data-contract";
 import type { Task, Notification } from "../../shared/data-contract";
 import { formatRelativeVN } from "../../shared/datetime";
 import { StatusBadge } from "../ui/Badge";
+import { useToast } from "../ui/Toast";
 import { DevToolbar } from "../../features/dev/DevToolbar";
 import {
   LayoutDashboard,
@@ -67,7 +68,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     count?: number;
     top: number;
   } | null>(null);
-  const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
     try {
@@ -126,30 +126,47 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // Notification dropdown
   const [showNotifDropdown, setShowNotifDropdown] = useState(false);
-  const [recentNotifs, setRecentNotifs] = useState<Notification[]>([]);
+  const [isMarkingNotifications, setIsMarkingNotifications] = useState(false);
   const notifContainerRef = useRef<HTMLDivElement>(null);
+  const notifButtonRef = useRef<HTMLButtonElement>(null);
+  const { showToast } = useToast();
+  const notificationInbox = useNotificationInbox(currentUser?.id, 5);
+  const unreadCount = notificationInbox.page?.unreadCount ?? 0;
+  const recentNotifs = notificationInbox.page?.items ?? [];
 
   // User menu dropdown
   const [showUserDropdown, setShowUserDropdown] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
 
-  // Load unread count & notifications
-  const updateNotifications = async () => {
-    if (!currentUser) return;
+  const markAllNotifications = async () => {
+    if (!currentUser || isMarkingNotifications) return;
+    setIsMarkingNotifications(true);
     try {
-      const notifs = await workspaceRepository.getNotifications(currentUser.id);
-      setUnreadCount(isMockMode ? getUnreadCount(notifs, currentUser.id) : await httpRepository.getUnreadNotificationCount());
-      setRecentNotifs(notifs.slice(0, 5));
+      await workspaceRepository.markAllNotificationsAsRead(currentUser.id);
     } catch {
-      // ignore
+      showToast("Không thể đánh dấu đã đọc. Vui lòng thử lại.", "error");
+    } finally {
+      setIsMarkingNotifications(false);
     }
   };
 
-  useEffect(() => {
-    updateNotifications();
-    const unsub = workspaceRepository.subscribe(updateNotifications);
-    return unsub;
-  }, [currentUser]);
+  const openRecentNotification = async (notification: Notification) => {
+    setShowNotifDropdown(false);
+    notifButtonRef.current?.focus();
+    if (!notification.readAt) {
+      try {
+        await workspaceRepository.markNotificationAsRead(notification.id);
+      } catch {
+        showToast("Không thể đánh dấu thông báo đã đọc.", "error");
+      }
+    }
+    const action = getNotificationAction(notification);
+    if (isMockMode && notification.type === "TEAM_INVITED") {
+      navigate("/notifications");
+    } else if (action) {
+      navigate(action.to);
+    }
+  };
 
   // Click outside to close dropdowns
   useEffect(() => {
@@ -571,11 +588,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </Link>
 
             {/* Notification Bell with Dropdown */}
-            <div ref={notifContainerRef} className="relative">
+            <div
+              ref={notifContainerRef}
+              className="sm:relative"
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && showNotifDropdown) {
+                  event.stopPropagation();
+                  setShowNotifDropdown(false);
+                  notifButtonRef.current?.focus();
+                }
+              }}
+            >
               <button
-                onClick={() => setShowNotifDropdown(!showNotifDropdown)}
+                ref={notifButtonRef}
+                type="button"
+                onClick={() => setShowNotifDropdown((open) => !open)}
                 aria-label={unreadCount > 0 ? `Thông báo hệ thống, ${unreadCount} chưa đọc` : "Thông báo hệ thống"}
                 aria-expanded={showNotifDropdown}
+                aria-controls={showNotifDropdown ? "notification-popover" : undefined}
                 className={`relative inline-flex h-10 items-center gap-2 rounded-xl border px-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-100 ${
                   unreadCount > 0
                     ? "border-brand-700 bg-brand-700 text-white shadow-sm shadow-brand-900/15 hover:bg-brand-800"
@@ -594,58 +624,55 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
               {/* Notification Popover */}
               {showNotifDropdown && (
-                <div className="absolute right-0 top-12 w-80 sm:w-96 bg-surface border border-border rounded-card shadow-2xl p-3 z-50 text-xs">
-                  <div className="flex items-center justify-between pb-2 border-b border-border/80">
+                <section id="notification-popover" aria-label="Thông báo gần đây" className="absolute inset-x-3 top-full z-50 mt-2 rounded-card border border-border bg-surface p-3 text-xs shadow-2xl sm:left-auto sm:right-0 sm:top-10 sm:w-96">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/80 pb-2">
                     <span className="font-bold text-text-primary">Thông báo gần đây</span>
                     <button
-                      onClick={async () => {
-                        if (currentUser) {
-                          await workspaceRepository.markAllNotificationsAsRead(currentUser.id);
-                          setUnreadCount(0);
-                        }
-                      }}
-                      className="text-[11px] text-brand-700 hover:underline font-medium"
+                      type="button"
+                      onClick={() => void markAllNotifications()}
+                      disabled={unreadCount === 0 || isMarkingNotifications}
+                      className="min-h-8 text-xs font-medium text-brand-700 hover:underline disabled:text-text-secondary disabled:no-underline"
                     >
-                      Đánh dấu tất cả đã đọc
+                      {isMarkingNotifications ? "Đang đánh dấu…" : "Đánh dấu tất cả đã đọc"}
                     </button>
                   </div>
 
-                  <div className="divide-y divide-border/60 my-2 max-h-64 overflow-y-auto">
-                    {recentNotifs.length === 0 ? (
-                      <div className="p-4 text-center text-text-muted">Không có thông báo mới.</div>
-                    ) : (
-                      recentNotifs.map((n) => (
-                        <div
+                  <div className="my-2 max-h-[min(20rem,calc(100dvh-13rem))] space-y-1 overflow-y-auto overscroll-contain">
+                    {notificationInbox.failed && (
+                      <div role="alert" className="flex flex-wrap items-center justify-between gap-2 p-2 text-danger">
+                        Không thể tải thông báo.
+                        <button type="button" onClick={notificationInbox.retry} className="min-h-8 font-semibold underline">Thử lại</button>
+                      </div>
+                    )}
+                    {notificationInbox.loading && <p role="status" className="p-4 text-center text-text-secondary">Đang tải thông báo…</p>}
+                    {notificationInbox.page && !notificationInbox.failed && recentNotifs.length === 0 && (
+                      <p className="p-4 text-center text-text-secondary">Chưa có thông báo.</p>
+                    )}
+                    {recentNotifs.map((n) => {
+                      const canOpen = !!getNotificationAction(n);
+                      const content = (
+                        <>
+                          <div className="font-semibold text-text-primary line-clamp-2 [overflow-wrap:anywhere]">{n.title}</div>
+                          <div className="text-text-secondary line-clamp-2 leading-relaxed [overflow-wrap:anywhere]">{n.body}</div>
+                          <div className="text-[11px] text-text-muted">
+                            <time dateTime={n.createdAt}>{formatRelativeVN(n.createdAt)}</time>
+                            {!n.readAt && <span className="font-semibold text-brand-700"> · Chưa đọc</span>}
+                          </div>
+                        </>
+                      );
+                      return canOpen || !n.readAt ? (
+                        <button
                           key={n.id}
-                          onClick={async () => {
-                            setShowNotifDropdown(false);
-                            if (!n.readAt) {
-                              await workspaceRepository.markNotificationAsRead(n.id);
-                            }
-                            if (n.type === "TEAM_INVITED") {
-                              navigate("/notifications");
-                            } else if (n.entityType === "TASK" && n.entityId) {
-                              navigate(`/tasks/${n.entityId}`);
-                            } else if (n.entityType === "CHAT" && isMockMode) {
-                              navigate(`/chat?roomId=${n.entityId}`);
-                            }
-                          }}
-                          className={`p-2.5 hover:bg-slate-50 rounded cursor-pointer space-y-1 transition-colors ${
+                          type="button"
+                          onClick={() => void openRecentNotification(n)}
+                          className={`block w-full space-y-1 rounded p-2.5 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-700 ${
                             !n.readAt ? "bg-brand-50/30" : ""
                           }`}
                         >
-                          <div className="font-semibold text-text-primary line-clamp-1">
-                            {n.title}
-                          </div>
-                          <div className="text-text-secondary text-[11px] line-clamp-2 leading-relaxed">
-                            {n.body}
-                          </div>
-                          <div className="text-[10px] text-text-muted">
-                            {formatRelativeVN(n.createdAt)}
-                          </div>
-                        </div>
-                      ))
-                    )}
+                          {content}
+                        </button>
+                      ) : <div key={n.id} className="space-y-1 rounded p-2.5">{content}</div>;
+                    })}
                   </div>
 
                   <div className="pt-2 border-t border-border/80 text-center">
@@ -657,7 +684,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       Xem toàn bộ thông báo →
                     </Link>
                   </div>
-                </div>
+                </section>
               )}
             </div>
 

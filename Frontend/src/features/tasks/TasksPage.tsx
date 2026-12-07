@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { AppShell } from "../../components/layout/AppShell";
 import { useSession } from "../auth/SessionContext";
 import { workspaceRepository, httpRepository, isMockMode } from "../../shared/repository";
@@ -89,10 +89,13 @@ export function TasksPage() {
   const { currentUser, isLeader, users } = useSession();
   const { showToast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { hash } = useLocation();
 
   // Read URL query parameters
   const viewMode = (searchParams.get("view") as "list" | "kanban") || "list";
   const search = searchParams.get("search") || "";
+  const typeParam = searchParams.get("type");
+  const typeFilter = typeParam === "OFFICIAL" || typeParam === "TEAM" || typeParam === "PERSONAL" ? typeParam : "ALL";
   const statusFilter = (searchParams.get("status") as TaskStatus | "ALL") || "ALL";
   const priorityFilter = (searchParams.get("priority") as TaskPriority | "ALL") || "ALL";
   const projectId = searchParams.get("projectId") || "ALL";
@@ -143,6 +146,7 @@ export function TasksPage() {
           page: viewMode === "kanban" ? 1 : Math.max(1, Number(params.get("page") || 1)),
           pageSize: viewMode === "kanban" ? 100 : Math.min(100, Math.max(1, Number(params.get("pageSize") || 10))),
           scope: (params.get("scope") as TaskQuery["scope"]) || (isLeader ? "ALL" : "OWNED"),
+          type: typeFilter,
           status: (params.get("status") as TaskQuery["status"]) || "ALL",
           priority: (params.get("priority") as TaskQuery["priority"]) || "ALL",
           primaryAssigneeId: params.get("primaryAssigneeId") || "ALL",
@@ -176,11 +180,18 @@ export function TasksPage() {
     void loadData();
     const unsubscribe = workspaceRepository.subscribe(() => { void loadData(); });
     return () => { live = false; unsubscribe(); };
-  }, [queryKey, currentUser?.id, isLeader, viewMode, showToast]);
+  }, [queryKey, currentUser?.id, isLeader, viewMode, typeFilter, showToast]);
+
+  useEffect(() => {
+    if (hash === "#pending-invitations" && pendingInvitations.length > 0) {
+      document.getElementById("pending-invitations")?.scrollIntoView({ block: "start" });
+    }
+  }, [hash, pendingInvitations.length]);
 
   useEffect(() => {
     const isUnfilteredTaskList =
       scope === (isLeader ? "ALL" : "OWNED") &&
+      typeFilter === "ALL" &&
       statusFilter === "ALL" &&
       priorityFilter === "ALL" &&
       projectId === "ALL" &&
@@ -191,7 +202,7 @@ export function TasksPage() {
       !isOverdueParam;
     if (!currentUser || isLoading || !isUnfilteredTaskList) return;
     setSidebarCount(currentUser.id, "tasks", serverTotal);
-  }, [currentUser?.id, isLoading, isLeader, scope, statusFilter, priorityFilter, projectId, primaryAssigneeId, dueFromFilter, dueToFilter, search, isOverdueParam, serverTotal]);
+  }, [currentUser?.id, isLoading, isLeader, scope, typeFilter, statusFilter, priorityFilter, projectId, primaryAssigneeId, dueFromFilter, dueToFilter, search, isOverdueParam, serverTotal]);
 
   // Update query params helper
   const updateParams = (updates: Record<string, string | undefined>) => {
@@ -225,6 +236,7 @@ export function TasksPage() {
     const now = new Date();
     // 1. Permission filter
     let list = allTasks.filter((t) => {
+      if (typeFilter !== "ALL" && t.type !== typeFilter) return false;
       // DRAFT
       if (t.status === "DRAFT" && t.createdById !== currentUser.id) return false;
       // PERSONAL: only creator
@@ -339,6 +351,7 @@ export function TasksPage() {
     currentUser,
     participants,
     scope,
+    typeFilter,
     statusFilter,
     priorityFilter,
     projectId,
@@ -410,6 +423,7 @@ export function TasksPage() {
   // Active filter count indicator
   const activeFiltersCount =
     (search ? 1 : 0) +
+    (typeFilter !== "ALL" ? 1 : 0) +
     (statusFilter !== "ALL" ? 1 : 0) +
     (priorityFilter !== "ALL" ? 1 : 0) +
     (projectId !== "ALL" ? 1 : 0) +
@@ -503,7 +517,7 @@ export function TasksPage() {
         />
 
         {!isMockMode && pendingInvitations.length > 0 && (
-          <section className="rounded-card border border-amber-200 bg-amber-50 p-4 space-y-3">
+          <section id="pending-invitations" className="scroll-mt-20 rounded-card border border-amber-200 bg-amber-50 p-4 space-y-3">
             <div>
               <h2 className="text-sm font-bold text-amber-950">Lời mời cùng thực hiện công việc</h2>
               <p className="mt-1 text-xs text-amber-800">Thông tin chi tiết chỉ hiện sau khi bạn nhận lời mời.</p>
@@ -637,6 +651,12 @@ export function TasksPage() {
                 <span>Bộ lọc khác</span><ChevronDown className="h-3.5 w-3.5 group-open:rotate-180" />
               </summary>
               <div className="mt-3 grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
+                <select aria-label="Lọc loại công việc" value={typeFilter} onChange={(event) => updateParams({ type: event.target.value, page: "1" })} className="h-9 w-full rounded-lg border border-border bg-white px-2.5 text-xs sm:w-auto">
+                  <option value="ALL">Mọi loại công việc</option>
+                  <option value="OFFICIAL">Việc chính thức</option>
+                  <option value="TEAM">Việc nhóm</option>
+                  <option value="PERSONAL">Việc cá nhân</option>
+                </select>
                 <select aria-label="Lọc trạng thái" value={statusFilter} onChange={(event) => updateParams({ status: event.target.value, page: "1" })} className="h-9 w-full rounded-lg border border-border bg-white px-2.5 text-xs sm:w-auto">
                   <option value="ALL">Mọi trạng thái</option>
                   <option value="TODO">Chưa làm</option>

@@ -50,7 +50,6 @@ const CREATE_FIELD_LABELS: Record<string, string> = {
   email: "Email đăng nhập",
   username: "Tên đăng nhập",
   jobTitle: "Chức danh",
-  department: "Tổ / bộ phận",
   phoneNumber: "Số điện thoại",
   role: "Vai trò",
   initialPassword: "Mật khẩu khởi tạo",
@@ -80,7 +79,6 @@ export function MembersPage() {
   const [createDisplayName, setCreateDisplayName] = useState("");
   const [createEmail, setCreateEmail] = useState(""); // Email công vụ là tên đăng nhập bắt buộc
   const [createJobTitle, setCreateJobTitle] = useState("");
-  const [createDepartment, setCreateDepartment] = useState("");
   const [createPhone, setCreatePhone] = useState("");
   const [createRole, setCreateRole] = useState<UserRole>("STAFF");
   const [createInitialPassword, setCreateInitialPassword] = useState("");
@@ -100,7 +98,6 @@ export function MembersPage() {
   const [editDisplayName, setEditDisplayName] = useState("");
   const [editEmail, setEditEmail] = useState("");
   const [editJobTitle, setEditJobTitle] = useState("");
-  const [editDepartment, setEditDepartment] = useState("");
   const [editPhone, setEditPhone] = useState("");
   const [editRole, setEditRole] = useState<UserRole>("STAFF");
   const [editError, setEditError] = useState("");
@@ -280,7 +277,6 @@ export function MembersPage() {
     setCreateDisplayName("");
     setCreateEmail("");
     setCreateJobTitle("");
-    setCreateDepartment("Tổ Tổng hợp - Kế hoạch");
     setCreatePhone("");
     setCreateRole("STAFF");
     setCreateInitialPassword(`Ows@${Math.floor(100000 + Math.random() * 900000)}`);
@@ -349,7 +345,6 @@ export function MembersPage() {
           displayName: createDisplayName.trim(),
           email: cleanEmail,
           jobTitle: createJobTitle.trim() || "Chuyên viên nghiệp vụ",
-          department: createDepartment.trim() || "Phòng Nghiệp vụ",
           phoneNumber: createPhone.trim() || undefined,
           role: createRole,
           initialPassword: cleanPassword,
@@ -395,7 +390,6 @@ export function MembersPage() {
     setEditDisplayName(user.displayName);
     setEditEmail(user.email || user.username);
     setEditJobTitle(user.jobTitle);
-    setEditDepartment(user.department || "");
     setEditPhone(user.phoneNumber || "");
     setEditRole(user.role ?? "STAFF");
     setEditError("");
@@ -450,7 +444,6 @@ export function MembersPage() {
           email: cleanEmail,
           username: cleanEmail,
           jobTitle: editJobTitle.trim(),
-          department: editDepartment.trim(),
           phoneNumber: editPhone.trim(),
           role: editRole,
         },
@@ -1115,32 +1108,17 @@ export function MembersPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-semibold text-text-secondary mb-1">
-                      Tổ / Bộ phận chuyên môn
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Ví dụ: Tổ Tổng hợp - Kế hoạch"
-                      value={createDepartment}
-                      onChange={(e) => setCreateDepartment(e.target.value)}
-                      className="w-full h-9 px-3 rounded-btn bg-surface border border-border text-xs focus:ring-2 focus:ring-brand-700 outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-text-secondary mb-1">
-                      Chức danh công việc
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Ví dụ: Chuyên viên Tổng hợp"
-                      value={createJobTitle}
-                      onChange={(e) => setCreateJobTitle(e.target.value)}
-                      className="w-full h-9 px-3 rounded-btn bg-surface border border-border text-xs focus:ring-2 focus:ring-brand-700 outline-none"
-                    />
-                  </div>
+                <div>
+                  <label className="block font-semibold text-text-secondary mb-1">
+                    Chức danh công việc
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ví dụ: Chuyên viên Tổng hợp"
+                    value={createJobTitle}
+                    onChange={(e) => setCreateJobTitle(e.target.value)}
+                    className="w-full h-9 px-3 rounded-btn bg-surface border border-border text-xs focus:ring-2 focus:ring-brand-700 outline-none"
+                  />
                 </div>
 
                 {/* Role Selection */}
@@ -1395,30 +1373,16 @@ export function MembersPage() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-semibold text-text-secondary mb-1">
-                      Tổ / Bộ phận chuyên môn
-                    </label>
-                    <input
-                      type="text"
-                      value={editDepartment}
-                      onChange={(e) => setEditDepartment(e.target.value)}
-                      className="w-full h-9 px-3 rounded-btn bg-surface border border-border text-xs focus:ring-2 focus:ring-brand-700 outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-text-secondary mb-1">
-                      Chức danh công việc
-                    </label>
-                    <input
-                      type="text"
-                      value={editJobTitle}
-                      onChange={(e) => setEditJobTitle(e.target.value)}
-                      className="w-full h-9 px-3 rounded-btn bg-surface border border-border text-xs focus:ring-2 focus:ring-brand-700 outline-none"
-                    />
-                  </div>
+                <div>
+                  <label className="block font-semibold text-text-secondary mb-1">
+                    Chức danh công việc
+                  </label>
+                  <input
+                    type="text"
+                    value={editJobTitle}
+                    onChange={(e) => setEditJobTitle(e.target.value)}
+                    className="w-full h-9 px-3 rounded-btn bg-surface border border-border text-xs focus:ring-2 focus:ring-brand-700 outline-none"
+                  />
                 </div>
 
                 {/* Role Modification */}

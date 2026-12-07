@@ -139,15 +139,28 @@ export class NotificationsService {
           taskId: null,
           chatRoomId: null,
           task: null,
+          hasPendingInvitation:
+            item.type === 'TEAM_INVITED' &&
+            task.type === 'TEAM' &&
+            !task.archivedAt &&
+            task.participants.some(
+              (participant) =>
+                participant.userId === actor.id &&
+                participant.invitationStatus === 'PENDING',
+            ),
           readAt: item.readAt,
           createdAt: item.createdAt,
         };
       }
+      const isOverdueDigest = item.type === 'TASK_OVERDUE' && !item.taskId;
       return {
         id: item.id,
         type: item.type,
         title: item.title,
-        body: item.body,
+        body: isOverdueDigest
+          ? item.body.replace(/^Hiện có /, 'Tại thời điểm gửi có ')
+          : item.body,
+        isOverdueDigest,
         taskId: item.taskId,
         chatRoomId: item.chatRoomId,
         task: task ? { id: task.id, code: task.code, title: task.title } : null,
@@ -185,21 +198,16 @@ export class NotificationsService {
 
   async readOne(recipientId: string, notificationId: string) {
     const now = new Date();
-    const changed = await this.prisma.notification.updateMany({
-      where: { id: notificationId, recipientId },
+    await this.prisma.notification.updateMany({
+      where: { id: notificationId, recipientId, readAt: null },
       data: { readAt: now },
     });
-    if (changed.count !== 1) {
-      const owned = await this.prisma.notification.findFirst({
-        where: { id: notificationId, recipientId },
-        select: { id: true },
-      });
-      if (!owned) throw notFound();
-    }
-    return this.prisma.notification.findFirstOrThrow({
+    const notification = await this.prisma.notification.findFirst({
       where: { id: notificationId, recipientId },
       select: { id: true, readAt: true },
     });
+    if (!notification) throw notFound();
+    return notification;
   }
 
   async readAll(recipientId: string) {
