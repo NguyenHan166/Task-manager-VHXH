@@ -4,6 +4,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -57,7 +58,8 @@ export class ChangePasswordDto {
   currentPassword!: string;
 
   @IsString()
-  @MinLength(12)
+  @MinLength(8, { message: 'Mật khẩu phải có ít nhất 8 ký tự' })
+  @Matches(/[0-9]/, { message: 'Mật khẩu phải có ít nhất một chữ số' })
   @MaxLength(128)
   @MaxBcryptPasswordBytes()
   newPassword!: string;

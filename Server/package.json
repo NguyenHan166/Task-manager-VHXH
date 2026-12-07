@@ -25,6 +25,8 @@
     "tasks:check": "tsx scripts/check-tasks.ts",
     "workflow:check": "tsx scripts/check-workflow.ts",
     "notifications:check": "tsx scripts/check-notifications.ts",
+    "zalo:bot": "tsx scripts/zalo-bot.ts",
+    "zalo:check": "tsx scripts/check-zalo.ts",
     "backup:run": "tsx scripts/run-backup.ts",
     "backup:drill": "tsx scripts/restore-drill.ts",
     "phase07:check": "tsx scripts/check-phase07.ts",

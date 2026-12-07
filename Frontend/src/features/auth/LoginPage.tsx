@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useSession } from "./SessionContext";
 import { Button, UserAvatar } from "../../components/ui";
 import {
@@ -21,6 +21,11 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState("");
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnTo: unknown = location.state?.returnTo;
+  const destination = typeof returnTo === "string" && /^\/(?![\/\\])/.test(returnTo) && !returnTo.includes("\\")
+    ? returnTo
+    : "/dashboard";
 
   const handleSelectAccount = (userId: string) => {
     setSelectedUserId(userId);
@@ -30,7 +35,7 @@ export function LoginPage() {
     setIsSubmitting(true);
     try {
       await switchUser(selectedUserId);
-      navigate("/dashboard");
+      navigate(destination);
     } finally {
       setIsSubmitting(false);
     }
@@ -52,7 +57,7 @@ export function LoginPage() {
     setLoginError("");
     try {
       await login(email, password);
-      navigate("/dashboard", { replace: true });
+      navigate(destination, { replace: true });
     } catch (error) {
       setLoginError(error instanceof Error ? error.message : "Không thể đăng nhập.");
     } finally {

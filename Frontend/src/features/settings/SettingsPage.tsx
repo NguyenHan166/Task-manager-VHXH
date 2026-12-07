@@ -257,6 +257,7 @@ export function SettingsPage() {
     <AppShell>
       <div className="space-y-6">
         <Breadcrumb items={[{ label: "Cài đặt & Nhật ký" }]} />
+        {!isMockMode && <Link to="/settings/zalo" className="inline-flex items-center gap-2 rounded-btn border border-border bg-surface px-3 py-2 text-sm font-semibold text-brand-700"><Send className="h-4 w-4" /> Tích hợp Zalo</Link>}
 
         <PageHeader
           title="Cài đặt hệ thống & Nhật ký kiểm toán"

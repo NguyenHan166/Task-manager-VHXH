@@ -3,6 +3,7 @@ import { Cron } from '@nestjs/schedule';
 import { RealtimeOutboxType } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { NotificationsGateway } from './notifications.gateway';
+import { ZaloDeliveryService } from './zalo/zalo-delivery.service';
 
 type ClaimedOutboxRow = {
   id: string;
@@ -25,6 +26,7 @@ export class RealtimeOutboxPublisher {
   constructor(
     private readonly prisma: PrismaService,
     private readonly gateway: NotificationsGateway,
+    private readonly zalo: ZaloDeliveryService,
   ) {}
 
   @Cron('*/5 * * * * *')
@@ -68,6 +70,7 @@ export class RealtimeOutboxPublisher {
             item.notificationId &&
             item.recipientId
           ) {
+            await this.zalo.importNotifications(item.notificationId);
             await this.gateway.publishNotification(
               item.recipientId,
               item.notificationId,
@@ -78,6 +81,7 @@ export class RealtimeOutboxPublisher {
             item.type === RealtimeOutboxType.TASK_UPDATED &&
             item.taskId
           ) {
+            await this.zalo.importTaskEvents(item.businessEventId);
             await this.gateway.publishTaskUpdated(
               item.taskId,
               item.businessEventId,
@@ -104,12 +108,15 @@ export class RealtimeOutboxPublisher {
             where: { id: item.id, deliveredAt: null },
             data: {
               nextAttemptAt: new Date(Date.now() + retryDelayMs),
-              lastError: 'socket_delivery_failed',
+              lastError: 'outbox_delivery_failed',
             },
           });
-          this.logger.warn(`Deferred realtime delivery ${item.id}`);
+          this.logger.warn(`Deferred outbox delivery ${item.id}`);
         }
       }
+      void this.zalo.run().catch(() =>
+        this.logger.warn('Deferred Zalo queue processing'),
+      );
     } finally {
       this.running = false;
     }

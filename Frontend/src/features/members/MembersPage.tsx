@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useSession } from "../auth/SessionContext";
 import { workspaceRepository, httpRepository, isMockMode } from "../../shared/repository";
+import { ApiError } from "../../shared/api-client";
 import type { User, UserRole, UserStatus, Task, TaskParticipant } from "../../shared/data-contract";
 import { getUserWorkloadStats } from "../tasks/task-selectors";
 import { AppShell } from "../../components/layout/AppShell";
@@ -44,6 +45,17 @@ import {
   Clock,
 } from "lucide-react";
 
+const CREATE_FIELD_LABELS: Record<string, string> = {
+  displayName: "Họ và tên",
+  email: "Email đăng nhập",
+  username: "Tên đăng nhập",
+  jobTitle: "Chức danh",
+  department: "Tổ / bộ phận",
+  phoneNumber: "Số điện thoại",
+  role: "Vai trò",
+  initialPassword: "Mật khẩu khởi tạo",
+};
+
 export function MembersPage() {
   const { users, currentUser, refreshSession } = useSession();
   const { showToast } = useToast();
@@ -69,6 +81,7 @@ export function MembersPage() {
   const [createRole, setCreateRole] = useState<UserRole>("STAFF");
   const [createInitialPassword, setCreateInitialPassword] = useState("");
   const [createError, setCreateError] = useState("");
+  const [createFieldErrors, setCreateFieldErrors] = useState<Record<string, string>>({});
   const [isCreating, setIsCreating] = useState(false);
 
   // Created Success Modal (to show generated credentials)
@@ -242,13 +255,26 @@ export function MembersPage() {
     setCreateRole("STAFF");
     setCreateInitialPassword(`Ows@${Math.floor(100000 + Math.random() * 900000)}`);
     setCreateError("");
+    setCreateFieldErrors({});
     setIsCreateOpen(true);
+  };
+
+  const clearCreateFieldError = (field: string) => {
+    setCreateError("");
+    setCreateFieldErrors((current) => {
+      const next = { ...current };
+      delete next[field];
+      if (field === "email") delete next.username;
+      return next;
+    });
   };
 
   // Submit Create
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser) return;
+    setCreateError("");
+    setCreateFieldErrors({});
 
     if (!createDisplayName.trim()) {
       setCreateError("Vui lòng nhập họ và tên thành viên");
@@ -267,6 +293,18 @@ export function MembersPage() {
       return;
     }
 
+    const cleanPassword = createInitialPassword.trim();
+    if (cleanPassword.length < 8) {
+      setCreateFieldErrors({ initialPassword: "Mật khẩu phải có ít nhất 8 ký tự." });
+      setCreateError("Không thể tạo tài khoản. Vui lòng sửa thông tin được đánh dấu.");
+      return;
+    }
+    if (!/[0-9]/.test(cleanPassword)) {
+      setCreateFieldErrors({ initialPassword: "Mật khẩu phải có ít nhất một chữ số." });
+      setCreateError("Không thể tạo tài khoản. Vui lòng sửa thông tin được đánh dấu.");
+      return;
+    }
+
     if (users.some((u) => u.email?.toLowerCase() === cleanEmail || u.username.toLowerCase() === cleanEmail)) {
       setCreateError("Tên đăng nhập (Email) này đã tồn tại trong hệ thống");
       return;
@@ -274,17 +312,17 @@ export function MembersPage() {
 
     setIsCreating(true);
     setCreateError("");
+    setCreateFieldErrors({});
     try {
       const created = await workspaceRepository.createUser(
         {
           displayName: createDisplayName.trim(),
           email: cleanEmail,
-          username: cleanEmail,
           jobTitle: createJobTitle.trim() || "Chuyên viên nghiệp vụ",
           department: createDepartment.trim() || "Phòng Nghiệp vụ",
           phoneNumber: createPhone.trim() || undefined,
           role: createRole,
-          initialPassword: createInitialPassword.trim(),
+          initialPassword: cleanPassword,
         },
         currentUser.id
       );
@@ -298,7 +336,24 @@ export function MembersPage() {
       showToast(`Đã thêm thành viên mới: ${createDisplayName.trim()}`, "success");
       await refreshSession();
     } catch (err: any) {
-      setCreateError(err.message || "Lỗi khi tạo thành viên mới");
+      if (err instanceof ApiError && err.fieldErrors) {
+        const fieldErrors = err.fieldErrors;
+        setCreateError("Không thể tạo tài khoản. Vui lòng kiểm tra các mục sau:");
+        setCreateFieldErrors(
+          Object.fromEntries(
+            Object.entries(fieldErrors).map(([field, message]) => [
+              field,
+              field === "username"
+                ? "Tên đăng nhập lấy từ email. Không gửi trường username riêng."
+                : field === "initialPassword" && /12 characters/i.test(message)
+                  ? "Mật khẩu phải có ít nhất 8 ký tự và một chữ số."
+                  : message,
+            ]),
+          ),
+        );
+      } else {
+        setCreateError(err.message || "Lỗi khi tạo thành viên mới");
+      }
     } finally {
       setIsCreating(false);
     }
@@ -400,6 +455,14 @@ export function MembersPage() {
       setResetPasswordError("Mật khẩu không được để trống");
       return;
     }
+    if (newPasswordInput.trim().length < 8) {
+      setResetPasswordError("Mật khẩu phải có ít nhất 8 ký tự.");
+      return;
+    }
+    if (!/[0-9]/.test(newPasswordInput)) {
+      setResetPasswordError("Mật khẩu phải có ít nhất một chữ số.");
+      return;
+    }
 
     setIsResettingPassword(true);
     setResetPasswordError("");
@@ -413,7 +476,11 @@ export function MembersPage() {
       showToast(`Đã đặt lại mật khẩu cho tài khoản ${resetPasswordUser.displayName}`, "success");
       await refreshSession();
     } catch (err: any) {
-      setResetPasswordError(err.message || "Lỗi khi đặt lại mật khẩu");
+      setResetPasswordError(
+        err instanceof ApiError && err.fieldErrors
+          ? Object.values(err.fieldErrors).join("; ")
+          : err.message || "Lỗi khi đặt lại mật khẩu",
+      );
     } finally {
       setIsResettingPassword(false);
     }
@@ -949,9 +1016,16 @@ export function MembersPage() {
               </div>
 
               {createError && (
-                <div className="p-2.5 rounded bg-red-50 border border-red-200 text-xs text-danger font-medium flex items-center gap-2">
+                <div role="alert" className="p-2.5 rounded bg-red-50 border border-red-200 text-xs text-danger font-medium flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
-                  {createError}
+                  <div className="space-y-1">
+                    <p>{createError}</p>
+                    {Object.entries(createFieldErrors).map(([field, message]) => (
+                      <p key={field}>
+                        <strong>{CREATE_FIELD_LABELS[field] ?? field}:</strong> {message}
+                      </p>
+                    ))}
+                  </div>
                 </div>
               )}
 
@@ -968,10 +1042,13 @@ export function MembersPage() {
                       required
                       placeholder="Ví dụ: lan.ht@agency.gov.vn"
                       value={createEmail}
-                      onChange={(e) => setCreateEmail(e.target.value)}
+                      aria-invalid={Boolean(createFieldErrors.email || createFieldErrors.username)}
+                      aria-describedby={createFieldErrors.email || createFieldErrors.username ? "create-email-error" : undefined}
+                      onChange={(e) => { setCreateEmail(e.target.value); clearCreateFieldError("email"); }}
                       className="w-full h-9 pl-9 pr-3 rounded-btn bg-surface border border-border text-xs font-mono focus:ring-2 focus:ring-brand-700 outline-none"
                     />
                   </div>
+                  {(createFieldErrors.email || createFieldErrors.username) && <p id="create-email-error" className="mt-1 text-danger" role="alert">{createFieldErrors.email || createFieldErrors.username}</p>}
                   <p className="text-[10px] text-text-muted mt-0.5">
                     Địa chỉ email này dùng làm tên đăng nhập chính thức của tài khoản
                   </p>
@@ -987,9 +1064,11 @@ export function MembersPage() {
                       required
                       placeholder="Ví dụ: Hoàng Thị Lan"
                       value={createDisplayName}
-                      onChange={(e) => setCreateDisplayName(e.target.value)}
+                      aria-invalid={Boolean(createFieldErrors.displayName)}
+                      onChange={(e) => { setCreateDisplayName(e.target.value); clearCreateFieldError("displayName"); }}
                       className="w-full h-9 px-3 rounded-btn bg-surface border border-border text-xs focus:ring-2 focus:ring-brand-700 outline-none"
                     />
+                    {createFieldErrors.displayName && <p className="mt-1 text-danger" role="alert">{createFieldErrors.displayName}</p>}
                   </div>
 
                   <div>
@@ -1101,8 +1180,15 @@ export function MembersPage() {
                   <div className="flex items-center gap-2">
                     <input
                       type="text"
+                      required
+                      minLength={8}
+                      maxLength={128}
+                      pattern=".*[0-9].*"
+                      title="Mật khẩu cần ít nhất 8 ký tự và có một chữ số."
                       value={createInitialPassword}
-                      onChange={(e) => setCreateInitialPassword(e.target.value)}
+                      aria-invalid={Boolean(createFieldErrors.initialPassword)}
+                      aria-describedby={createFieldErrors.initialPassword ? "create-password-error" : "create-password-hint"}
+                      onChange={(e) => { setCreateInitialPassword(e.target.value); clearCreateFieldError("initialPassword"); }}
                       className="w-full h-9 px-3 rounded-btn bg-surface border border-border text-xs font-mono focus:ring-2 focus:ring-brand-700 outline-none"
                     />
                     <Button
@@ -1117,8 +1203,8 @@ export function MembersPage() {
                       Sinh tự động
                     </Button>
                   </div>
-                  <p className="text-[10px] text-text-muted mt-0.5">
-                    Mật khẩu tạm thời sẽ được cấp cho thành viên để đăng nhập lần đầu.
+                  <p id={createFieldErrors.initialPassword ? "create-password-error" : "create-password-hint"} className={`text-[10px] mt-0.5 ${createFieldErrors.initialPassword ? "text-danger" : "text-text-muted"}`} role={createFieldErrors.initialPassword ? "alert" : undefined}>
+                    {createFieldErrors.initialPassword || "Tối thiểu 8 ký tự và có ít nhất một chữ số. Mật khẩu tạm thời dùng để đăng nhập lần đầu."}
                   </p>
                 </div>
 
@@ -1447,6 +1533,10 @@ export function MembersPage() {
                       <input
                         type="text"
                         required
+                        minLength={8}
+                        maxLength={128}
+                        pattern=".*[0-9].*"
+                        title="Mật khẩu cần ít nhất 8 ký tự và có một chữ số."
                         value={newPasswordInput}
                         onChange={(e) => setNewPasswordInput(e.target.value)}
                         className="w-full h-9 px-3 rounded-btn bg-surface border border-border text-xs font-mono focus:ring-2 focus:ring-brand-700 outline-none"

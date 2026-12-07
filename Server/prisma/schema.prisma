@@ -140,6 +140,9 @@ model User {
   proposedAssignments   TaskAssigneeRequest[]    @relation("ProposedAssignee")
   events                TaskEvent[]
   notifications         Notification[]
+  zaloLink              ZaloLink?
+  zaloLinkCode          ZaloLinkCode?
+  zaloJobs              ZaloJob[]
   reminders             ReminderEvent[]
   realtimeOutbox        RealtimeOutbox[]
   uploadedFiles         FileObject[]
@@ -384,6 +387,7 @@ model TaskEvent {
 
   @@index([taskId, createdAt, id])
   @@index([requestId, createdAt], map: "task_events_request_id_created_at_idx")
+  @@index([createdAt, kind], map: "task_events_zalo_created_kind_idx")
   @@map("task_events")
 }
 
@@ -405,6 +409,94 @@ model Notification {
   @@unique([businessEventId, recipientId])
   @@index([recipientId, readAt, createdAt, id])
   @@map("notifications")
+}
+
+model ZaloLink {
+  userId        String   @id @map("user_id") @db.Uuid
+  botId         String?  @map("bot_id") @db.VarChar(32)
+  chatId        String?  @map("chat_id") @db.VarChar(128)
+  linkedAt      DateTime? @map("linked_at") @db.Timestamptz(3)
+  lastSentAt    DateTime? @map("last_sent_at") @db.Timestamptz(3)
+  lastError     String?  @map("last_error") @db.VarChar(64)
+  enabled       Boolean  @default(true)
+  preferences   Json     @default("{}")
+  user          User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([botId, chatId])
+  @@map("zalo_links")
+}
+
+model ZaloLinkCode {
+  userId      String    @id @map("user_id") @db.Uuid
+  codeHash    String    @unique @map("code_hash") @db.Char(64)
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt      DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@map("zalo_link_codes")
+}
+
+model ZaloInbound {
+  eventId    String    @id @map("event_id") @db.VarChar(128)
+  chatKey    String    @map("chat_key") @db.Char(64)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([chatKey, createdAt])
+  @@index([createdAt])
+  @@map("zalo_inbound")
+}
+
+enum ZaloJobStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+  SKIPPED
+  CANCELLED
+}
+
+model ZaloJob {
+  id            String        @id @default(uuid()) @db.Uuid
+  userId        String        @map("user_id") @db.Uuid
+  key           String        @unique @db.VarChar(220)
+  kind          String        @db.VarChar(64)
+  taskId        String?       @map("task_id") @db.Uuid
+  text          String?       @db.VarChar(2000)
+  status        ZaloJobStatus @default(PENDING)
+  priority      Int           @default(0)
+  attempts      Int           @default(0)
+  nextAttemptAt DateTime      @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  expiresAt     DateTime      @map("expires_at") @db.Timestamptz(3)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  startedAt     DateTime?     @map("started_at") @db.Timestamptz(3)
+  sentAt        DateTime?     @map("sent_at") @db.Timestamptz(3)
+  failedAt      DateTime?     @map("failed_at") @db.Timestamptz(3)
+  providerId    String?       @map("provider_id") @db.VarChar(128)
+  errorCode     String?       @map("error_code") @db.VarChar(64)
+  user          User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([status, nextAttemptAt, priority])
+  @@index([userId, createdAt])
+  @@index([createdAt])
+  @@map("zalo_jobs")
+}
+
+model ZaloAttempt {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String?  @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@map("zalo_attempts")
+}
+
+model ZaloConfig {
+  id        Int      @id
+  settings  Json     @default("{}")
+  templates Json     @default("{}")
+  @@map("zalo_config")
 }
 
 model RealtimeOutbox {

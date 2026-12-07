@@ -593,6 +593,7 @@ export function ManagerDashboard() {
                                             project={projects.find((project) => project.id === task.projectId)}
                                             currentUserId={currentUser?.id}
                                             isLeader
+                                            highlightOnHover
                                         />
                                     ))}
                                 </div>

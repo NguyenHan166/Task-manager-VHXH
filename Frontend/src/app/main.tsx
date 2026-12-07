@@ -1,6 +1,6 @@
 import React, { lazy, Suspense } from "react";
 import ReactDOM from "react-dom/client";
-import { BrowserRouter, Routes, Route, Navigate, Outlet } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from "react-router-dom";
 import { SessionProvider } from "../features/auth/SessionContext";
 import { ToastProvider } from "../components/ui/Toast";
 import { RoleRouteGuard } from "../features/auth/RoleRouteGuard";
@@ -32,6 +32,7 @@ const PdfMiniApp = lazy(() => import("../features/utilities/PdfMiniApp").then((m
 const DataQuickToolsApp = lazy(() => import("../features/utilities/DataQuickToolsApp").then((module) => ({ default: module.DataQuickToolsApp })));
 const QrCodeApp = lazy(() => import("../features/utilities/QrCodeApp").then((module) => ({ default: module.QrCodeApp })));
 const BankQrApp = lazy(() => import("../features/utilities/BankQrApp").then((module) => ({ default: module.BankQrApp })));
+const ZaloAdminPage = lazy(() => import("../features/notifications/ZaloAdminPage").then((module) => ({ default: module.ZaloAdminPage })));
 
 function UtilityLoading() {
   return <div className="flex min-h-64 items-center justify-center text-sm text-text-secondary">Đang mở tiện ích…</div>;
@@ -122,6 +123,7 @@ ReactDOM.createRoot(rootElement).render(
 
             {/* Notifications */}
             <Route path="/notifications" element={<NotificationsPage />} />
+            <Route path="/settings/zalo" element={<RoleRouteGuard adminOnly featureName="Tích hợp Zalo"><Suspense fallback={<UtilityLoading />}><ZaloAdminPage /></Suspense></RoleRouteGuard>} />
 
             {/* User Profile */}
             <Route path="/profile" element={<ProfilePage />} />
@@ -148,10 +150,11 @@ ReactDOM.createRoot(rootElement).render(
 
 function RequireSession() {
   const { currentUser, isLoading } = useSession();
+  const location = useLocation();
   if (isLoading) {
     return <div className="min-h-screen bg-canvas flex items-center justify-center text-sm text-text-secondary">Đang kiểm tra phiên đăng nhập…</div>;
   }
-  if (!currentUser) return <Navigate to="/login" replace />;
+  if (!currentUser) return <Navigate to="/login" replace state={{ returnTo: location.pathname + location.search + location.hash }} />;
   return <Outlet />;
 }
 

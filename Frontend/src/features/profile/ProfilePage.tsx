@@ -16,6 +16,7 @@ import {
 import { formatDateTimeVN } from "../../shared/datetime";
 import { CheckCircle2, Edit2, AlertTriangle } from "lucide-react";
 import { Link } from "react-router-dom";
+import { ZaloPreferences } from "../notifications/ZaloPreferences";
 
 export function ProfilePage() {
   const { currentUser, isManager, isDeputy, isLeader, users, switchUser, refreshSession, logout } = useSession();
@@ -90,6 +91,7 @@ export function ProfilePage() {
           }
         />
 
+        {!isMockMode && currentUser && <ZaloPreferences key={currentUser.id} />}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {/* Avatar & Summary Card */}
           <Card className="text-center p-6 space-y-4">

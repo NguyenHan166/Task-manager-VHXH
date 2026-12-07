@@ -40,7 +40,11 @@ import {
   FileText,
   Wrench,
   Archive,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
+
+const SIDEBAR_COLLAPSED_STORAGE_KEY = "office_workspace_sidebar_collapsed";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { currentUser, isManager, isDeputy, users, switchUser, logout, isMockMode } = useSession();
@@ -50,7 +54,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
+  const [sidebarTooltip, setSidebarTooltip] = useState<{
+    label: string;
+    icon: typeof LayoutDashboard;
+    count?: number;
+    top: number;
+  } | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, String(sidebarCollapsed));
+    } catch {
+      // Keep the sidebar usable when browser storage is unavailable.
+    }
+  }, [sidebarCollapsed]);
+
+  useEffect(() => {
+    setSidebarTooltip(null);
+  }, [sidebarCollapsed, location.pathname]);
 
   useEffect(() => {
     if (!isMockMode || !currentUser) return;
@@ -252,6 +281,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   ];
 
   const currentNavItems = isManager ? managerNavItems : isDeputy ? deputyNavItems : staffNavItems;
+  const showSidebarTooltip = (
+    event: React.MouseEvent<HTMLElement> | React.FocusEvent<HTMLElement>,
+    label: string,
+    icon: typeof LayoutDashboard,
+    count?: number,
+  ) => {
+    if (!sidebarCollapsed) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const top = Math.min(Math.max(rect.top + rect.height / 2, 28), window.innerHeight - 28);
+    setSidebarTooltip({ label, icon, count, top });
+  };
   const navCountKeys: Partial<Record<string, SidebarCountKey>> = {
     "/tasks": "tasks",
     "/approvals": "approvals",
@@ -268,32 +308,54 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
   const hasP1TaskControls = location.pathname === "/tasks" ||
     location.pathname.startsWith("/tasks/") || location.pathname === "/approvals";
+  const SidebarTooltipIcon = sidebarTooltip?.icon;
 
   return (
     <div className="relative isolate min-h-screen flex network-background-surface text-text-primary antialiased">
       <FloatingNetworkBackground />
-      {/* Desktop Sidebar (Fixed 248px) */}
-      <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:self-start flex-col w-[248px] bg-surface/78 backdrop-blur-sm border-r border-border shrink-0 z-20">
+      {/* Desktop Sidebar */}
+      <aside className={`hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:self-start flex-col ${sidebarCollapsed ? "w-[88px]" : "w-72"} bg-surface/78 backdrop-blur-sm border-r border-border shrink-0 z-20 transition-[width] duration-200 ease-in-out`}>
         {/* Brand Header */}
-        <div className="h-16 flex items-center px-5 border-b border-border/80 gap-3">
-          <div className="w-8 h-8 rounded-lg bg-brand-700 text-white flex items-center justify-center font-bold text-base shadow-sm">
+        <div className={`h-16 flex shrink-0 items-center border-b border-border/80 ${sidebarCollapsed ? "justify-between gap-1 px-2" : "gap-3 px-5"}`}>
+          <div className="w-8 h-8 shrink-0 rounded-lg bg-brand-700 text-white flex items-center justify-center font-bold text-base shadow-sm">
             <Layers className="w-4 h-4 text-brand-100" />
           </div>
-          <div className="min-w-0 flex-1">
-            <div className="font-bold text-sm tracking-tight text-text-primary truncate">
-              Office Workspace
+          {!sidebarCollapsed && (
+            <div className="min-w-0 flex-1">
+              <div className="font-bold text-sm tracking-tight text-text-primary truncate">
+                Office Workspace
+              </div>
+              <div className="text-[11px] text-text-muted truncate">
+                {settings?.workspaceName || "Phòng Chuyên môn"}
+              </div>
             </div>
-            <div className="text-[11px] text-text-muted truncate">
-              {settings?.workspaceName || "Phòng Chuyên môn"}
-            </div>
-          </div>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setSidebarTooltip(null);
+              setSidebarCollapsed((collapsed) => !collapsed);
+            }}
+            aria-label={sidebarCollapsed ? "Mở rộng menu điều hướng" : "Thu gọn menu điều hướng"}
+            aria-expanded={!sidebarCollapsed}
+            aria-controls="desktop-sidebar-navigation"
+            onMouseEnter={(event) => showSidebarTooltip(event, "Mở rộng menu", PanelLeftOpen)}
+            onMouseLeave={() => setSidebarTooltip(null)}
+            onFocus={(event) => showSidebarTooltip(event, "Mở rộng menu", PanelLeftOpen)}
+            onBlur={() => setSidebarTooltip(null)}
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-text-muted transition-colors hover:bg-white/80 hover:text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+          >
+            {sidebarCollapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+          </button>
         </div>
 
         {/* Navigation Links */}
-        <nav className="min-h-0 flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          <div className="text-sm font-semibold text-text-primary px-3 mb-2">
-            {isManager ? "Quản trị & Điều hành" : isDeputy ? "Điều hành & Phê duyệt" : "Không gian Chuyên viên"}
-          </div>
+        <nav id="desktop-sidebar-navigation" className={`min-h-0 flex-1 py-4 space-y-1 overflow-y-auto ${sidebarCollapsed ? "px-2" : "px-3"}`}>
+          {!sidebarCollapsed && (
+            <div className="text-sm font-semibold text-text-primary px-3 mb-2">
+              {isManager ? "Quản trị & Điều hành" : isDeputy ? "Điều hành & Phê duyệt" : "Không gian Chuyên viên"}
+            </div>
+          )}
 
           {currentNavItems.map((item) => {
             const Icon = item.icon;
@@ -307,7 +369,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 key={item.path}
                 to={item.path}
                 aria-current={isActive ? "page" : undefined}
-                className={`group relative flex items-center gap-3 rounded-lg px-3.5 py-2 text-sm transition-all duration-200 ${
+                aria-label={sidebarCollapsed ? item.label : undefined}
+                onMouseEnter={(event) => showSidebarTooltip(event, item.label, Icon, getNavCount(item.path))}
+                onMouseLeave={() => setSidebarTooltip(null)}
+                onFocus={(event) => showSidebarTooltip(event, item.label, Icon, getNavCount(item.path))}
+                onBlur={() => setSidebarTooltip(null)}
+                onClick={() => setSidebarTooltip(null)}
+                className={`group relative flex items-center rounded-lg py-2 text-sm transition-all duration-200 ${sidebarCollapsed ? "justify-center px-0" : "gap-3 px-3.5"} ${
                   isActive
                     ? "bg-brand-700 font-semibold text-white shadow-sm"
                     : "font-medium text-text-secondary hover:bg-white/65 hover:text-text-primary"
@@ -316,8 +384,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg transition-colors ${isActive ? "text-white" : "text-text-muted group-hover:bg-white/80"}`}>
                   <Icon className="h-4 w-4" />
                 </span>
-                <span className="truncate">{item.label}</span>
-                {getNavCount(item.path) !== undefined && (
+                {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                {!sidebarCollapsed && getNavCount(item.path) !== undefined && (
                   <span className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-semibold tabular-nums ${isActive ? "bg-white/15 text-white" : "bg-slate-100 text-text-muted group-hover:bg-brand-50 group-hover:text-brand-700"}`}>
                     {getNavCount(item.path)}
                   </span>
@@ -326,29 +394,41 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             );
           })}
 
-          {isMockMode && <div className="pt-3 border-t border-border/60 my-2">
+          {isMockMode && <div className={`pt-3 border-t border-border/60 my-2 ${sidebarCollapsed ? "mx-1" : ""}`}>
             <Link
               to="/ui-kit"
-              className={`flex items-center gap-3 px-3.5 py-2 rounded-lg text-xs font-medium transition-colors ${
+              aria-label={sidebarCollapsed ? "Hệ thống Design System" : undefined}
+              onMouseEnter={(event) => showSidebarTooltip(event, "Hệ thống Design System", Palette)}
+              onMouseLeave={() => setSidebarTooltip(null)}
+              onFocus={(event) => showSidebarTooltip(event, "Hệ thống Design System", Palette)}
+              onBlur={() => setSidebarTooltip(null)}
+              onClick={() => setSidebarTooltip(null)}
+              className={`flex items-center rounded-lg py-2 text-xs font-medium transition-colors ${sidebarCollapsed ? "justify-center px-0" : "gap-3 px-3.5"} ${
                 location.pathname === "/ui-kit"
                   ? "bg-brand-700 text-white font-semibold shadow-sm"
                   : "text-text-muted hover:text-brand-700 hover:bg-slate-50"
               }`}
             >
-              <Palette className="w-4 h-4 text-brand-700" />
-              <span>Hệ thống Design System</span>
+              <span className="grid h-7 w-7 shrink-0 place-items-center"><Palette className="w-4 h-4 text-brand-700" /></span>
+              {!sidebarCollapsed && <span>Hệ thống Design System</span>}
             </Link>
           </div>}
         </nav>
 
         {/* Active User Card at bottom of Sidebar */}
-        <div className="p-3 border-t border-border/80">
+        <div className={`border-t border-border/80 ${sidebarCollapsed ? "p-2" : "p-3"}`}>
           <Link
             to="/profile"
-            className="flex items-center gap-2.5 p-2 rounded-lg bg-slate-50/80 hover:bg-slate-100 border border-border/70 transition-colors"
+            aria-label={sidebarCollapsed ? `Hồ sơ: ${currentUser?.displayName || "Người dùng"}` : undefined}
+            onMouseEnter={(event) => showSidebarTooltip(event, `${currentUser?.displayName || "Người dùng"} · Hồ sơ`, UserIcon)}
+            onMouseLeave={() => setSidebarTooltip(null)}
+            onFocus={(event) => showSidebarTooltip(event, `${currentUser?.displayName || "Người dùng"} · Hồ sơ`, UserIcon)}
+            onBlur={() => setSidebarTooltip(null)}
+            onClick={() => setSidebarTooltip(null)}
+            className={`flex items-center rounded-lg bg-slate-50/80 p-2 hover:bg-slate-100 border border-border/70 transition-colors ${sidebarCollapsed ? "justify-center" : "gap-2.5"}`}
           >
             <UserAvatar user={currentUser} size="sm" showRoleBadge />
-            <div className="min-w-0 flex-1">
+            {!sidebarCollapsed && <div className="min-w-0 flex-1">
               <div className="text-xs font-semibold text-text-primary truncate">
                 {currentUser?.displayName}
               </div>
@@ -365,10 +445,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <span>Chuyên viên</span>
                 )}
               </div>
-            </div>
+            </div>}
           </Link>
         </div>
       </aside>
+
+      {sidebarCollapsed && sidebarTooltip && SidebarTooltipIcon && (
+        <div
+          role="tooltip"
+          className="pointer-events-none fixed left-[100px] z-[70] flex max-w-[280px] -translate-y-1/2 items-center gap-2.5 rounded-xl border border-brand-100 bg-white/95 px-3 py-2 shadow-xl shadow-slate-900/15 ring-1 ring-slate-900/5 backdrop-blur-md"
+          style={{ top: sidebarTooltip.top }}
+        >
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-700">
+            <SidebarTooltipIcon className="h-4 w-4" />
+          </span>
+          <span className="whitespace-nowrap text-sm font-semibold tracking-tight text-text-primary">
+            {sidebarTooltip.label}
+          </span>
+          {sidebarTooltip.count !== undefined && (
+            <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold tabular-nums text-brand-700">
+              {sidebarTooltip.count}
+            </span>
+          )}
+          <span className="absolute -left-1 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rotate-45 rounded-[2px] border-b border-l border-brand-100 bg-white" />
+        </div>
+      )}
 
       {/* Main Container */}
       <div className="flex-1 flex flex-col min-w-0">
@@ -473,14 +574,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div ref={notifContainerRef} className="relative">
               <button
                 onClick={() => setShowNotifDropdown(!showNotifDropdown)}
-                aria-label="Thông báo hệ thống"
-                className="relative p-2 rounded-full text-text-secondary hover:bg-slate-100 hover:text-text-primary transition-colors"
-                title="Thông báo"
+                aria-label={unreadCount > 0 ? `Thông báo hệ thống, ${unreadCount} chưa đọc` : "Thông báo hệ thống"}
+                aria-expanded={showNotifDropdown}
+                className={`relative inline-flex h-10 items-center gap-2 rounded-xl border px-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-100 ${
+                  unreadCount > 0
+                    ? "border-brand-700 bg-brand-700 text-white shadow-sm shadow-brand-900/15 hover:bg-brand-800"
+                    : "border-border bg-surface text-text-secondary hover:border-brand-200 hover:bg-brand-50 hover:text-brand-700"
+                }`}
+                title={unreadCount > 0 ? `${unreadCount} thông báo chưa đọc` : "Thông báo"}
               >
-                <Bell className="w-4 h-4" />
+                <Bell className="h-[18px] w-[18px]" aria-hidden="true" />
+                <span className="hidden sm:inline">Thông báo</span>
                 {unreadCount > 0 && (
-                  <span className="absolute top-1 right-1 w-4 h-4 bg-danger text-white text-[10px] font-bold rounded-full flex items-center justify-center animate-pulse">
-                    {unreadCount}
+                  <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1.5 text-[11px] font-bold leading-none text-white ring-2 ring-white">
+                    {unreadCount > 99 ? "99+" : unreadCount}
                   </span>
                 )}
               </button>
