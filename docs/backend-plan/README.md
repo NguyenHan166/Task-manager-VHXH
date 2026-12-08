@@ -53,4 +53,4 @@ Mỗi task có mã `BE-<phase>-<số>`. Ô `Phụ thuộc` chỉ đến task ph�
 
 **P1:** Dự án/lịch/việc nhóm/việc cá nhân/việc con/định kỳ tuân thủ cùng ACL và dữ liệu lịch sử; socket mất kết nối có thể lấy phần bỏ lỡ qua API.
 
-**P2 backlog:** Phê duyệt nhiều bước, Gantt/phụ thuộc, tích hợp email/Zalo, tài liệu cộng tác, AI, scale ngang/queue. Chỉ đưa vào kế hoạch thực thi khi có yêu cầu riêng và quyết định dữ liệu/chi phí.
+**P2 backlog:** Phê duyệt nhiều bước, Gantt/phụ thuộc, tài liệu cộng tác, AI, scale ngang/queue. Email và Zalo notifications đã có luồng gửi riêng.

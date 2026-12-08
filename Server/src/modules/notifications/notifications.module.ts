@@ -11,9 +11,18 @@ import { ZaloDeliveryService } from './zalo/zalo-delivery.service';
 import { ZaloScheduleService } from './zalo/zalo-schedule.service';
 import { ZaloBotService } from './zalo/zalo-bot.service';
 import { ZaloTaskSummaries } from './zalo/zalo-task-summaries';
+import { EmailController, EmailAdminController } from './email/email.controller';
+import { EmailDeliveryService } from './email/email-delivery.service';
+import { GmailApi } from './email/gmail-api';
 
 @Module({
-  controllers: [NotificationsController, ZaloController, ZaloAdminController],
+  controllers: [
+    NotificationsController,
+    ZaloController,
+    ZaloAdminController,
+    EmailController,
+    EmailAdminController,
+  ],
   providers: [
     NotificationsService,
     NotificationsGateway,
@@ -25,6 +34,8 @@ import { ZaloTaskSummaries } from './zalo/zalo-task-summaries';
     ZaloScheduleService,
     ZaloBotService,
     ZaloTaskSummaries,
+    GmailApi,
+    EmailDeliveryService,
   ],
   exports: [NotificationsService, NotificationsGateway],
 })

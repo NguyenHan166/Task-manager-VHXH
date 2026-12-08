@@ -4,6 +4,7 @@ import { RealtimeOutboxType } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { NotificationsGateway } from './notifications.gateway';
 import { ZaloDeliveryService } from './zalo/zalo-delivery.service';
+import { EmailDeliveryService } from './email/email-delivery.service';
 
 type ClaimedOutboxRow = {
   id: string;
@@ -25,6 +26,7 @@ export class RealtimeOutboxPublisher {
     private readonly prisma: PrismaService,
     private readonly gateway: NotificationsGateway,
     private readonly zalo: ZaloDeliveryService,
+    private readonly email: EmailDeliveryService,
   ) {}
 
   @Cron('*/5 * * * * *')
@@ -78,6 +80,7 @@ export class RealtimeOutboxPublisher {
             item.notificationId &&
             item.recipientId
           ) {
+            await this.email.importNotification(item.notificationId);
             await this.zalo.importNotifications(item.notificationId);
             await this.gateway.publishNotification(
               item.recipientId,
@@ -89,6 +92,7 @@ export class RealtimeOutboxPublisher {
             item.type === RealtimeOutboxType.TASK_UPDATED &&
             item.taskId
           ) {
+            await this.email.importTaskEvents(item.businessEventId);
             await this.zalo.importTaskEvents(item.businessEventId);
             await this.gateway.publishTaskUpdated(
               item.taskId,
@@ -112,9 +116,9 @@ export class RealtimeOutboxPublisher {
           this.logger.warn(`Deferred outbox delivery ${item.id}`);
         }
       }
-      void this.zalo.run().catch(() =>
-        this.logger.warn('Deferred Zalo queue processing'),
-      );
+      void this.zalo
+        .run()
+        .catch(() => this.logger.warn('Deferred Zalo queue processing'));
     } finally {
       this.running = false;
     }

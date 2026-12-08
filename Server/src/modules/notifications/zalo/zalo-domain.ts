@@ -29,6 +29,18 @@ export const EVENT_KINDS = [
   'SUBMISSION_RETURNED',
 ] as const satisfies readonly ZaloKind[];
 
+export const ZALO_TASK_EVENT_KINDS = [
+  'DETAILS_UPDATED',
+  'PRIORITY_CHANGED',
+  'STARTED',
+  'REOPENED',
+  'CANCELLED',
+  'COMPLETED',
+  'STATUS_CHANGED',
+  'ASSIGNEE_CHANGED',
+  'TYPE_CHANGED',
+] as const;
+
 export function objectOf(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)

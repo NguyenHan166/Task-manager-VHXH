@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { ZaloPreferences } from "../notifications/ZaloPreferences";
+import { EmailPreferences } from "../notifications/EmailPreferences";
 
 const MAX_AVATAR_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_AVATAR_DATA_URL_LENGTH = 131072;
@@ -260,7 +261,12 @@ export function ProfilePage() {
           }
         />
 
-        {!isMockMode && currentUser && <ZaloPreferences key={currentUser.id} />}
+        {!isMockMode && currentUser && (
+          <>
+            <ZaloPreferences key={`zalo-${currentUser.id}`} />
+            <EmailPreferences key={`email-${currentUser.id}`} />
+          </>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {/* Avatar & Summary Card */}
           <Card className="text-center p-6 space-y-4 h-fit">

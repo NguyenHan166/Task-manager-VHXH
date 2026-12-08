@@ -31,8 +31,6 @@ import {
   Shield,
   Layers,
   Palette,
-  RotateCcw,
-  LogOut,
   User as UserIcon,
   ChevronDown,
   Check,
@@ -233,17 +231,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setSearchQuery("");
     setMobileSearchOpen(false);
     navigate(`/tasks/${taskId}`);
-  };
-
-  const handleResetData = async () => {
-    if (
-      window.confirm(
-        "Khôi phục toàn bộ kho dữ liệu mock về seed chuẩn? Các thao tác thử nghiệm sẽ được làm mới."
-      )
-    ) {
-      if (isMockMode) await workspaceRepository.resetSeed();
-      setShowUserDropdown(false);
-    }
   };
 
   // Sidebar Menu items by Role
@@ -794,28 +781,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       </button>
                     )}
 
-                    {/* Reset seed data */}
-                    <div className="pt-2 border-t border-border/60">
-                      <button
-                        onClick={handleResetData}
-                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-btn hover:bg-red-50 text-danger transition-colors font-medium"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>Reset dữ liệu mẫu chuẩn</span>
-                      </button>
-                    </div>
-
-                    {/* Logout / Switch page */}
-                    <div className="pt-1 border-t border-border/60">
-                      <Link
-                        to="/login"
-                        onClick={() => setShowUserDropdown(false)}
-                        className="flex items-center gap-2 px-2.5 py-2 rounded-btn hover:bg-slate-100 text-text-muted hover:text-text-primary transition-colors"
-                      >
-                        <LogOut className="w-3.5 h-3.5" />
-                        <span>Chọn lại tài khoản demo</span>
-                      </Link>
-                    </div>
                   </div>
                 </div>
               )}

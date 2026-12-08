@@ -17,6 +17,7 @@ import {
   receivesZaloKind,
   renderZalo,
   ZALO_TITLES,
+  ZALO_TASK_EVENT_KINDS,
   ZaloKind,
   ZALO_ZONE,
 } from './zalo-domain';
@@ -140,17 +141,6 @@ export class ZaloDeliveryService {
 
   async importTaskEvents(eventId?: string) {
     if (!this.api.enabled) return;
-    const kinds = [
-      'DETAILS_UPDATED',
-      'PRIORITY_CHANGED',
-      'STARTED',
-      'REOPENED',
-      'CANCELLED',
-      'COMPLETED',
-      'STATUS_CHANGED',
-      'ASSIGNEE_CHANGED',
-      'TYPE_CHANGED',
-    ];
     await this.db.$executeRaw`
       INSERT INTO zalo_jobs (id, user_id, key, kind, task_id, priority, expires_at, created_at)
       SELECT gen_random_uuid(), l.user_id, 'event:' || e.id || ':' || l.user_id,
@@ -173,7 +163,7 @@ export class ZaloDeliveryService {
       ) recipient ON recipient.user_id <> e.actor_id
       JOIN zalo_links l ON l.user_id = recipient.user_id AND l.bot_id = ${this.api.botId}
         AND l.chat_id IS NOT NULL AND l.enabled AND l.linked_at <= e.created_at
-      WHERE e.kind IN (${Prisma.join(kinds)})
+      WHERE e.kind IN (${Prisma.join(ZALO_TASK_EVENT_KINDS)})
         AND ${eventId ? Prisma.sql`e.id = ${eventId}::uuid` : Prisma.sql`e.created_at > now() - interval '24 hours'`}
         AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.business_event_id = e.id AND n.recipient_id = l.user_id)
         AND NOT EXISTS (SELECT 1 FROM zalo_jobs j WHERE j.key = 'event:' || e.id || ':' || l.user_id)

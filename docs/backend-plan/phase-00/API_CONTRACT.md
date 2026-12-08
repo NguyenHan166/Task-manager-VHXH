@@ -68,4 +68,4 @@ REST/DB là nguồn sự thật. Socket.IO namespace `/realtime` nhận access t
 | Server → client | `task:updated`                   | P0    | Outbox sau commit TaskEvent, chỉ socket còn quyền trong `task_{taskId}`; payload ID/version |
 | Client → server | `room:join`, `room:leave`        | P0    | Nhận `taskId`, server xác minh phiên và ACL task; client không thể chọn user room |
 
-Event nghiệp vụ bền là `TaskEvent` (`CREATED`, `DETAILS_UPDATED`, `COMMENT_ADDED`, `PUBLISHED`, `STARTED`, `PROGRESS_UPDATED`, `BLOCKED`, `UNBLOCKED`, `SUBMITTED`, `SUBMISSION_WITHDRAWN`, `APPROVED`, `RETURNED`, `DEADLINE_CHANGED`, `ASSIGNEE_CHANGED`, `CANCELLED`, `REOPENED`; P1 thêm request/invitation/recurrence/type). Notification type theo `data-contract.ts`; email/Zalo P2.
+Event nghiệp vụ bền là `TaskEvent` (`CREATED`, `DETAILS_UPDATED`, `COMMENT_ADDED`, `PUBLISHED`, `STARTED`, `PROGRESS_UPDATED`, `BLOCKED`, `UNBLOCKED`, `SUBMITTED`, `SUBMISSION_WITHDRAWN`, `APPROVED`, `RETURNED`, `DEADLINE_CHANGED`, `ASSIGNEE_CHANGED`, `CANCELLED`, `REOPENED`; P1 thêm request/invitation/recurrence/type). Notification type theo `data-contract.ts`; email và Zalo gửi theo tùy chọn từng người dùng.

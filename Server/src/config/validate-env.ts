@@ -97,6 +97,58 @@ export function validateEnv(
   if (env.REFRESH_COOKIE_SAME_SITE !== 'Lax') {
     errors.push('REFRESH_COOKIE_SAME_SITE must be Lax');
   }
+  if (env.EMAIL_ENABLED && !['true', 'false'].includes(env.EMAIL_ENABLED)) {
+    errors.push('EMAIL_ENABLED must be true or false');
+  }
+  if (env.EMAIL_ENABLED === 'true') {
+    if (env.EMAIL_PROVIDER !== 'gmail_api') {
+      errors.push('EMAIL_PROVIDER must be gmail_api when email is enabled');
+    }
+    for (const key of [
+      'GMAIL_CLIENT_ID',
+      'GMAIL_CLIENT_SECRET',
+      'GMAIL_REFRESH_TOKEN',
+      'GMAIL_REDIRECT_URI',
+      'EMAIL_FROM',
+      'EMAIL_FROM_NAME',
+    ]) {
+      if (!env[key]) errors.push(`${key} is required when email is enabled`);
+    }
+    if (
+      env.EMAIL_FROM &&
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(env.EMAIL_FROM)
+    ) {
+      errors.push('EMAIL_FROM must be a valid email address');
+    }
+    try {
+      const redirect = new URL(env.GMAIL_REDIRECT_URI);
+      if (
+        redirect.protocol !== 'https:' ||
+        redirect.username ||
+        redirect.password
+      ) {
+        errors.push('GMAIL_REDIRECT_URI must be an HTTPS URL');
+      }
+    } catch {
+      errors.push('GMAIL_REDIRECT_URI must be a valid HTTPS URL');
+    }
+    try {
+      const appUrl = new URL(env.APP_URL);
+      const localHttp =
+        appEnv === 'local' &&
+        ['localhost', '127.0.0.1'].includes(appUrl.hostname) &&
+        appUrl.protocol === 'http:';
+      if (
+        (!localHttp && appUrl.protocol !== 'https:') ||
+        appUrl.username ||
+        appUrl.password
+      ) {
+        errors.push('APP_URL must be HTTPS except for a local development URL');
+      }
+    } catch {
+      errors.push('APP_URL must be a valid URL when email is enabled');
+    }
+  }
   if (env.FILE_CLEANUP_BATCH_SIZE) {
     const batchSize = Number(env.FILE_CLEANUP_BATCH_SIZE);
     if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 500) {
