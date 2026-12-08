@@ -23,9 +23,8 @@ import {
   limitedMessage,
   localClock,
   localTime,
-  nextAllowed,
-  preferences,
   privateText,
+  receivesZaloKind,
   renderZalo,
   secretMatches,
 } from '../src/modules/notifications/zalo/zalo-domain';
@@ -35,7 +34,6 @@ import { ZaloController } from '../src/modules/notifications/zalo/zalo.controlle
 
 const fakeToken = '90000:test_only';
 const secret = 'fixture-secret-not-real';
-const quietOff = { quietFrom: '00:00', quietTo: '00:00', weekends: true };
 
 @Module({})
 class ZaloWebhookFixtureModule {}
@@ -80,23 +78,11 @@ class FixtureZalo extends ZaloApi {
 function unit() {
   assert.equal(localClock(new Date('2026-12-07T17:00:00Z')).day, '2026-12-08');
   assert.equal(
-    nextAllowed(
-      localTime('2026-12-04', '23:00'),
-      preferences({}),
-    ).toISOString(),
-    '2026-12-07T00:00:00.000Z',
-  );
-  assert.equal(
-    nextAllowed(
-      localTime('2026-12-07', '12:00'),
-      preferences({ quietFrom: '11:00', quietTo: '13:00' }),
-    ).toISOString(),
-    '2026-12-07T06:00:00.000Z',
-  );
-  assert.equal(
-    preferences({ types: { TASK_ASSIGNED: false } }).types.TASK_ASSIGNED,
+    receivesZaloKind({ types: { TASK_ASSIGNED: false } }, 'TASK_ASSIGNED'),
     false,
   );
+  assert.equal(receivesZaloKind({ importantOnly: true }, 'TASK_UPDATED'), true);
+  assert.equal(receivesZaloKind({}, 'COMMENT_ADDED'), false);
   assert.equal(
     renderZalo('{title} {missing}', { title: 'Nhắc hạn' }),
     'Nhắc hạn',
@@ -115,7 +101,7 @@ function unit() {
   assert.equal(secretMatches(secret, secret), true);
   assert.equal(secretMatches(secret + 'x', secret), false);
   console.log(
-    'PASS: chuẩn hóa tùy chọn, múi giờ, giờ yên lặng, định dạng tin và webhook.',
+    'PASS: loại tin đã chọn, múi giờ, định dạng tin và webhook.',
   );
 }
 
@@ -245,7 +231,6 @@ async function integration(db: PrismaService) {
     );
     assert.equal(result?.command ?? null, i < 5 ? '/link-invalid' : null);
   }
-  await accounts.savePreferences(worker.id, true, quietOff);
   const day = localClock(new Date()).day;
   const task = await db.task.create({
     data: {
@@ -309,8 +294,8 @@ async function integration(db: PrismaService) {
     }),
     0,
   );
-  await schedule.schedule(localTime(day, '08:15'));
-  await schedule.schedule(localTime(day, '08:16'));
+  await schedule.schedule(localTime(day, '00:30'));
+  await schedule.schedule(localTime(day, '00:31'));
   assert.equal(
     await db.zaloJob.count({ where: { userId: worker.id, kind: 'DUE_TODAY' } }),
     1,

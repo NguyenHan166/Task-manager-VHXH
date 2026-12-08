@@ -148,7 +148,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     if (isMockMode) return;
     return apiClient.onSession((session) => {
       if (session) {
-        syncRealtimeSession(session, () => httpRepository.notifyDataChanged());
+        syncRealtimeSession(
+          session,
+          () => httpRepository.notifyDataChanged(),
+          (update) => httpRepository.notifyDataChanged({ type: "task-updated", update }),
+        );
         return;
       }
       disconnectRealtime();

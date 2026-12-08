@@ -138,15 +138,10 @@
 | Danh sách tệp đã tải lên | `getFiles()` | `GET /api/files` | `PageQuery & { entityType?, search? }` | `Page<FileObject>` | Lọc theo các file thuộc entity user được phép truy cập |
 | Xóa tệp đính kèm | `deleteFile(id, actorId)` | `DELETE /api/files/:id` | None | `{ success: boolean }` | Người tải lên hoặc `MANAGER`, `DEPUTY_MANAGER` |
 
-### 3.9. Phân hệ Trao đổi Nội bộ (Chat) & Thông báo
+### 3.9. Phân hệ Thông báo
 
 | Hành động UI | Phương thức Repository | Endpoint REST | Request DTO | Response Type | Quyền & Quy tắc kiểm tra |
 |---|---|---|---|---|---|
-| Danh sách phòng chat | `getChatRooms(userId)` | `GET /api/chat/rooms` | None | `ChatRoomItem[]` | Thành viên tham gia phòng |
-| Tin nhắn trong phòng | `getChatMessages(roomId)` | `GET /api/chat/rooms/:id/messages` | `PageQuery` (`beforeId?, limit?`) | `Page<ChatMessage>` | Thành viên của phòng chat |
-| Gửi tin nhắn mới | `sendChatMessage(roomId, body, senderId)` | `POST /api/chat/rooms/:id/messages` | `{ body: string }` | `ChatMessage` | Thành viên của phòng chat (Phát Socket event) |
-| Đánh dấu phòng chat đã đọc | `markChatRoomAsRead(roomId, userId)` | `POST /api/chat/rooms/:id/read` | None | `{ success: boolean }` | Thành viên của phòng chat |
-| Tạo phòng chat mới | `createChatRoom(...)` | `POST /api/chat/rooms` | `{ kind: 'DIRECT' | 'GROUP', title?: string, memberIds: string[] }` | `ChatRoom` | Mọi user đã đăng nhập |
 | Danh sách thông báo | `getNotifications(userId)` | `GET /api/notifications` | `PageQuery & { unreadOnly?: boolean }` | `Page<Notification>` | Chỉ xem thông báo của chính mình |
 | Đánh dấu đã đọc 1 thông báo | `markNotificationAsRead(id)` | `POST /api/notifications/:id/read` | None | `Notification` | Đúng người nhận |
 | Đánh dấu tất cả đã đọc | `markAllNotificationsAsRead(userId)` | `POST /api/notifications/read-all` | None | `{ success: boolean }` | Chính người dùng |
@@ -182,9 +177,6 @@
 | `RecurrenceInstanceTask` | `recurrence_instance_tasks` | `(instance_id, task_id)` | `instance_id` → `recurrence_instances`, `task_id` → `tasks` | Bảng nối lưu danh sách các công việc đã phát sinh trong chu kỳ |
 | `FileObject` | `files` | `id` (VARCHAR) | `uploaded_by_id` → `users` | Metadata tệp, trạng thái upload và `objectKey` trên Cloudflare R2 |
 | `FileLink` | `file_links` | `id` (VARCHAR) | `file_id` → `files` | Quan hệ đa hình (Polymorphic Link) gắn tệp vào Task/Submission/Comment |
-| `ChatRoom` | `chat_rooms` | `id` (VARCHAR) | - | Phòng chat trực tiếp hoặc nhóm |
-| `ChatRoomMember` | `chat_room_members` | `id` (VARCHAR) | `room_id` → `chat_rooms`, `user_id` → `users` | Thành viên phòng chat và thời điểm đọc tin nhắn gần nhất |
-| `ChatMessage` | `chat_messages` | `id` (VARCHAR) | `room_id` → `chat_rooms`, `sender_id` → `users` | Nội dung tin nhắn trao đổi |
 | `Notification` | `notifications` | `id` (VARCHAR) | `recipient_id` → `users` | Thông báo chuông hệ thống |
 | `AppSettings` | `app_settings` | `id` (INT = 1) | - | Cấu hình tham số toàn hệ thống dạng Singleton |
 

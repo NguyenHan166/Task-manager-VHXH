@@ -1,5 +1,7 @@
 # Phase 09 — Biên bản triển khai và nghiệm thu local (đang tiến hành)
 
+> Lịch sử nghiệm thu: module chat nội bộ đã được gỡ khỏi frontend/API sau phase này. Các kết quả chat bên dưới phản ánh lần nghiệm thu trước đó; schema và dữ liệu chat cũ vẫn được giữ trong database hiện có.
+
 **Ngày chạy:** 29/10/2026 (Asia/Ho_Chi_Minh)  
 **Môi trường:** Windows local; PostgreSQL 16 trong Docker, database `office_workspace`, API `127.0.0.1:3011`, FE `127.0.0.1:5174`. Database local đã có dữ liệu trước đó; đã lưu dump trước migration. Không thao tác staging/production.
 

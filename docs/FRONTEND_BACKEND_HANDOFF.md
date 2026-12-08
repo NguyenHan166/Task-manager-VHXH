@@ -5,6 +5,8 @@
 **Ngày lập tài liệu:** 27/10/2026  
 **Phiên bản:** 1.0 (Hoàn thiện giai đoạn Prototype UI/UX, sẵn sàng triển khai Backend)
 
+> **Cập nhật phạm vi:** Module chat nội bộ đã được gỡ khỏi frontend/API. Phần thiết kế và các bảng chat trong tài liệu cũ không còn thuộc API hiện hành; dữ liệu và schema legacy được giữ lại trong database để bảo toàn hội thoại cũ.
+
 ---
 
 ## MỤC LỤC
@@ -25,7 +27,7 @@
 ### 1.1. Sơ đồ Kiến trúc Phân tầng Dữ liệu (Frontend Architecture)
 
 Frontend được xây dựng theo kiến trúc phân tách rõ ràng 4 tầng:
-1. **Presentation Layer (Components & Pages):** Các trang giao diện (`ManagerDashboard`, `StaffDashboard`, `TasksPage`, `TaskDetailPage`, `MembersPage`, `RecurrencePage`, `CalendarPage`, `FilesPage`, `ChatPage`, `ReportsPage`, `SettingsPage`, `AuditLogsPage`). Các trang này chỉ quản lý trạng thái hiển thị UI và gọi thông qua Custom Hooks hoặc Services.
+1. **Presentation Layer (Components & Pages):** Các trang giao diện (`ManagerDashboard`, `StaffDashboard`, `TasksPage`, `TaskDetailPage`, `MembersPage`, `RecurrencePage`, `CalendarPage`, `FilesPage`, `ReportsPage`, `SettingsPage`, `AuditLogsPage`). Các trang này chỉ quản lý trạng thái hiển thị UI và gọi thông qua Custom Hooks hoặc Services.
 2. **State & Custom Hooks Layer:** `useSession` (quản lý phiên đăng nhập và người dùng hiện tại), `useTasks` (truy vấn danh sách công việc), `useTaskStats` (thống kê chỉ số), `useSettings` (cấu hình hệ thống).
 3. **Domain Service & Selectors Layer:**
    - `TaskService` (`task-service.ts`): Nơi tập trung toàn bộ quy tắc nghiệp vụ (Business Rules), lọc phạm vi hiển thị (`canSeeTask`), kiểm tra chuyển đổi trạng thái hợp lệ, tính toán trọng số ưu tiên.
@@ -38,7 +40,7 @@ Frontend được xây dựng theo kiến trúc phân tách rõ ràng 4 tầng:
 +-----------------------------------------------------------------------------------+
 |                        TẦNG TRÌNH DIỄN (UI PAGES & DIALOGS)                       |
 | [ManagerDashboard] [StaffDashboard] [TasksPage] [TaskDetailPage] [MembersPage]    |
-| [RecurrencePage]  [CalendarPage]   [FilesPage] [ChatPage]         [ReportsPage]   |
+| [RecurrencePage]  [CalendarPage]   [FilesPage]                   [ReportsPage]   |
 +-----------------------------------------------------------------------------------+
                                           |
                                           v
@@ -115,13 +117,12 @@ Toàn bộ các thành phần sau trong `Frontend/src/` **tuyệt đối không 
 - `RecurrencePage`: Sử dụng `mockRepository.getRecurrenceRules()`, `createRecurrenceRule()`, `submitRecurrenceReport()`.
 - `MembersPage`: Sử dụng `mockRepository.getUsers()`, `createUser()`, `updateUser()`, `resetPassword()`.
 - `FilesPage`: Sử dụng `mockRepository.getFiles()`, `uploadMockFile()`, `deleteFile()`.
-- `ChatPage`: Sử dụng `mockRepository.getChatRooms()`, `getChatMessages()`, `sendChatMessage()`.
 
 ---
 
 ## 2. BẢNG ĐẶC TẢ MÀN HÌNH / HÀNH ĐỘNG → REST API ENDPOINT & DTO
 
-Khung REST API tuân thủ tiêu chuẩn PRD (`/api/auth`, `/api/tasks`, `/api/dashboard`, `/api/notifications`, `/api/chat`, `/api/files`, `/api/recurrence-rules`, `/api/users`, `/api/settings`, `/api/reports`).
+Khung REST API đang hoạt động gồm (`/api/auth`, `/api/tasks`, `/api/dashboard`, `/api/notifications`, `/api/files`, `/api/recurrence-rules`, `/api/users`, `/api/settings`, `/api/reports`).
 
 ### 2.1. Xác thực & Phiên làm việc (Authentication & Session)
 
@@ -211,15 +212,10 @@ Khung REST API tuân thủ tiêu chuẩn PRD (`/api/auth`, `/api/tasks`, `/api/d
 | Danh sách tệp đính kèm (`/files`) | `getFiles()` | `GET /api/files` | `PageQuery & { entityType?, search? }` | `Page<FileObject>` | Lọc theo các file thuộc entity mà user được phép xem | `401 Unauthorized` |
 | Xóa tệp đính kèm | `deleteFile(id, actorId)` | `DELETE /api/files/:id` | None | `{ success: boolean }` | Người tải lên hoặc `MANAGER`/`DEPUTY_MANAGER` | `403 Forbidden`, `404 Not Found` |
 
-### 2.9. Trao đổi Nội bộ (Chat) & Thông báo
+### 2.9. Thông báo
 
 | Màn hình / Tương tác UI | Phương thức Repository | Endpoint REST dự kiến | Request DTO | Response Type | Role & Quyền bản ghi | Trạng thái lỗi cần hiển thị |
 |---|---|---|---|---|---|---|
-| Danh sách phòng chat | `getChatRooms(userId)` | `GET /api/chat/rooms` | None | `ChatRoomItem[]` | Thành viên tham gia phòng chat | `401 Unauthorized` |
-| Lịch sử tin nhắn phòng | `getChatMessages(roomId)` | `GET /api/chat/rooms/:id/messages` | `PageQuery` (`beforeId?, limit?`) | `Page<ChatMessage>` | Thành viên của phòng chat | `403 Forbidden` |
-| Gửi tin nhắn mới | `sendChatMessage(roomId, body, senderId)` | `POST /api/chat/rooms/:id/messages` | `{ body: string }` | `ChatMessage` | Thành viên của phòng chat | `400 Validation`, `403 Forbidden` |
-| Đánh dấu đã đọc phòng chat | `markChatRoomAsRead(roomId, userId)` | `POST /api/chat/rooms/:id/read` | None | `{ success: boolean }` | Thành viên của phòng chat | `404 Not Found` |
-| Tạo phòng chat mới (Trực tiếp / Nhóm) | `createChatRoom(kind, title, memberIds, creatorId)` | `POST /api/chat/rooms` | `{ kind: 'DIRECT' | 'GROUP', title?: string, memberIds: string[] }` | `ChatRoom` | Mọi user đã đăng nhập | `400 Validation` |
 | Danh sách thông báo chuông | `getNotifications(userId)` | `GET /api/notifications` | `PageQuery` (`page, pageSize, unreadOnly?`) | `Page<Notification>` | Chỉ xem thông báo của chính mình (`recipientId == me`) | `401 Unauthorized` |
 | Đánh dấu 1 thông báo đã đọc | `markNotificationAsRead(id)` | `POST /api/notifications/:id/read` | None | `Notification` | Chỉ người nhận thông báo | `403 Forbidden`, `404 Not Found` |
 | Đánh dấu tất cả thông báo đã đọc | `markAllNotificationsAsRead(userId)` | `POST /api/notifications/read-all` | None | `{ success: boolean }` | Chính người dùng | `401 Unauthorized` |
@@ -271,8 +267,6 @@ erDiagram
     tasks ||--o| recurrence_instance_tasks : "instance link"
     
     files ||--o{ file_links : "linked to entities"
-    chat_rooms ||--o{ chat_room_members : "members"
-    chat_rooms ||--o{ chat_messages : "messages"
 ```
 
 ### 3.2. Mã DDL PostgreSQL Đề xuất (Chuẩn hóa 3NF)
@@ -294,13 +288,12 @@ CREATE TYPE request_status_enum AS ENUM ('PENDING', 'APPROVED', 'REJECTED');
 CREATE TYPE recurrence_scope_enum AS ENUM ('ALL', 'CUSTOM');
 CREATE TYPE recurrence_frequency_enum AS ENUM ('WEEKLY', 'MONTHLY');
 CREATE TYPE file_status_enum AS ENUM ('UPLOADING', 'READY', 'REMOVED');
-CREATE TYPE file_entity_type_enum AS ENUM ('TASK', 'SUBMISSION', 'COMMENT', 'MESSAGE');
-CREATE TYPE chat_room_kind_enum AS ENUM ('DIRECT', 'GROUP');
+CREATE TYPE file_entity_type_enum AS ENUM ('TASK', 'SUBMISSION', 'COMMENT');
 CREATE TYPE notification_type_enum AS ENUM (
     'TASK_ASSIGNED', 'TASK_UPDATED', 'TASK_DUE_SOON', 'TASK_OVERDUE',
     'SUBMISSION_RECEIVED', 'SUBMISSION_WITHDRAWN', 'SUBMISSION_RETURNED',
     'SUBMISSION_APPROVED', 'DEADLINE_REQUESTED', 'ASSIGNEE_REQUESTED',
-    'REQUEST_DECIDED', 'COMMENT_ADDED', 'TEAM_INVITED', 'CHAT_MESSAGE'
+    'REQUEST_DECIDED', 'COMMENT_ADDED', 'TEAM_INVITED'
 );
 
 -- ============================================================================
@@ -525,36 +518,8 @@ CREATE TABLE file_links (
 CREATE INDEX idx_file_links_entity ON file_links(entity_type, entity_id);
 
 -- ============================================================================
--- 7. CHAT & REALTIME NOTIFICATIONS
+-- 7. REALTIME NOTIFICATIONS
 -- ============================================================================
-CREATE TABLE chat_rooms (
-    id VARCHAR(50) PRIMARY KEY,
-    kind chat_room_kind_enum NOT NULL DEFAULT 'DIRECT',
-    title VARCHAR(255),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE TABLE chat_room_members (
-    id VARCHAR(50) PRIMARY KEY,
-    room_id VARCHAR(50) NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
-    user_id VARCHAR(50) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    last_read_at TIMESTAMPTZ,
-    joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CONSTRAINT uq_room_member UNIQUE (room_id, user_id)
-);
-
-CREATE TABLE chat_messages (
-    id VARCHAR(50) PRIMARY KEY,
-    room_id VARCHAR(50) NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,
-    sender_id VARCHAR(50) NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
-    body TEXT NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    edited_at TIMESTAMPTZ,
-    deleted_at TIMESTAMPTZ
-);
-
-CREATE INDEX idx_chat_messages_room ON chat_messages(room_id, created_at);
-
 CREATE TABLE notifications (
     id VARCHAR(50) PRIMARY KEY,
     recipient_id VARCHAR(50) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -905,7 +870,7 @@ sequenceDiagram
 ---
 
 ## TỔNG KẾT & CÁC BƯỚC TIẾP THEO CHO ĐỘI NGŨ BACKEND
-1. **Thiết lập Dự án NestJS:** Cấu hình module theo domain (`AuthModule`, `UsersModule`, `TasksModule`, `RecurrenceModule`, `FilesModule`, `ChatModule`, `ReportsModule`, `SettingsModule`).
+1. **Thiết lập Dự án NestJS:** Cấu hình module theo domain (`AuthModule`, `UsersModule`, `TasksModule`, `RecurrenceModule`, `FilesModule`, `ReportsModule`, `SettingsModule`).
 2. **Khởi tạo Database Migration:** Thực thi mã DDL tại [Mục 3](#3-mô-hình-thực-thể-typescript--đề-xuất-lược-đồ-postgresql-ddl) trên PostgreSQL.
 3. **Seed Database:** Nạp dữ liệu seed từ [Mục 9](#9-bộ-dữ-liệu-kiểm-thử-đối-chiếu-seed-scenarios--kpi-benchmarks).
 4. **Kiểm thử Tích hợp (Integration Tests):** Viết test đối chiếu trực tiếp với các số liệu benchmark tại [Mục 9.4](#94-bảng-kết-quả-kpi-chuẩn-đối-chiếu-expected-benchmark-values) để đảm bảo công thức tính toán phía Backend khớp hoàn toàn với quy tắc nghiệp vụ đã thống nhất trên Frontend.

@@ -27,26 +27,57 @@ export class LoginDto {
   password!: string;
 }
 
+const trimString = ({ value }: { value: unknown }): unknown =>
+  typeof value === 'string' ? value.trim() : value;
+
+const normalizeOptionalNullableText = ({
+  value,
+}: {
+  value: unknown;
+}): unknown => {
+  if (value === null || value === undefined) return value;
+  if (typeof value !== 'string') return value;
+  const trimmed = value.trim();
+  return trimmed === '' ? null : trimmed;
+};
+
+const AVATAR_URL_PATTERN =
+  /^(https?:\/\/\S+|data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+)$/i;
+
 export class OwnProfileDto {
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MinLength(1)
   @MaxLength(120)
   displayName?: string;
 
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(120)
   jobTitle?: string;
 
   @IsOptional()
+  @Transform(normalizeOptionalNullableText)
+  @IsString()
+  @MaxLength(120)
+  department?: string | null;
+
+  @IsOptional()
+  @Transform(normalizeOptionalNullableText)
   @IsString()
   @MaxLength(40)
   phoneNumber?: string | null;
 
   @IsOptional()
+  @Transform(normalizeOptionalNullableText)
   @IsString()
-  @MaxLength(2048)
+  @MaxLength(131072)
+  @Matches(AVATAR_URL_PATTERN, {
+    message:
+      'Ảnh đại diện phải là URL http(s) hợp lệ hoặc ảnh PNG/JPG/WebP/GIF',
+  })
   avatarUrl?: string | null;
 }
 

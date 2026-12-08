@@ -3,7 +3,7 @@
 > **Tên dự án tạm:** Hệ thống Quản lý Công việc Nội bộ (Office Workspace)  
 > **Phiên bản tài liệu:** 1.0 — 26/10/2026  
 > **Quy mô ban đầu:** 11–20 thành viên trong một phòng  
-> **Định hướng:** Ứng dụng web lấy cảm hứng từ Lark (Tasks/Calendar/Chat/Docs), ưu tiên điều hành công việc; không sao chép toàn bộ Lark.  
+> **Định hướng:** Ứng dụng web lấy cảm hứng từ Lark (Tasks/Calendar/Docs), ưu tiên điều hành công việc; không sao chép toàn bộ Lark.
 > **Kiến trúc đã chọn:** React + NestJS + PostgreSQL trên Railway + Cloudflare R2.  
 > **Ngân sách mục tiêu:** khoảng **5 USD/tháng cho Railway Hobby** (backend + PostgreSQL dùng chung credit; **không cam kết** luôn nằm trong mức này).
 
@@ -18,7 +18,7 @@
 1. Trưởng phòng giao nhiệm vụ và theo dõi toàn bộ nhiệm vụ chính thức trên một Dashboard.
 2. Chuyên viên nhận việc, cập nhật tiến độ, trao đổi, nộp kết quả và xin điều chỉnh thời hạn khi cần.
 3. Hệ thống cảnh báo trước hạn, quá hạn, chờ duyệt và ghi nhận lịch sử thao tác minh bạch.
-4. Hỗ trợ lịch công việc, các đầu việc con, nhiệm vụ định kỳ, phối hợp nhóm, chat và đính kèm tài liệu.
+4. Hỗ trợ lịch công việc, các đầu việc con, nhiệm vụ định kỳ, phối hợp nhóm và đính kèm tài liệu.
 5. Xuất báo cáo theo cá nhân, thời gian, trạng thái và tỷ lệ hoàn thành đúng hạn.
 6. Giao diện tiếng Việt, phù hợp máy tính và điện thoại; trải nghiệm nhanh với tối đa khoảng 20 người ban đầu.
 
@@ -177,19 +177,13 @@
 - Thông báo realtime tới người đang online; người offline vẫn đọc lại từ database.
 - V1 chỉ **thông báo trong app**; email/Zalo là tích hợp tùy chọn ở giai đoạn sau.
 
-### 3.6. Chat và trao đổi (P1)
+### 3.6. Trao đổi theo nhiệm vụ
 
-- Chat trực tiếp 1–1 và chat nhóm nội bộ, hỗ trợ gửi văn bản, emoji cơ bản, file.
-- Socket.IO để cập nhật tin nhắn realtime cho người online.
-- Danh sách hội thoại, tin nhắn chưa đọc, tìm kiếm tin nhắn cơ bản.
-- Chỉ thành viên cuộc trò chuyện có quyền xem lịch sử và tải file liên quan.
-- Trường hợp mất WebSocket: kết nối lại, lấy tin nhắn bỏ lỡ qua API; không lấy “đã gửi tới socket” làm bằng chứng đã lưu.
-- **Bình luận của nhiệm vụ là kênh trao đổi theo việc**, tách với chat chung để tránh mất ngữ cảnh.
-- Không xây gọi thoại/video hoặc tài liệu đồng biên tập trong P1.
+- Bình luận được gắn trực tiếp với nhiệm vụ để giữ nội dung trao đổi cùng tiến độ và lịch sử xử lý.
 
 ### 3.7. Quản lý file Cloudflare R2 (P0)
 
-- Cho phép tải lên tệp đính kèm nhiệm vụ, kết quả bàn giao và (P1) tệp trong chat.
+- Cho phép tải lên tệp đính kèm nhiệm vụ và kết quả bàn giao.
 - Các loại tệp chính: PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, JPG/PNG; loại khác theo danh sách cho phép.
 - Mặc định giới hạn **20 MB/file** ở V1 (cấu hình được), giới hạn số file/tác vụ nếu cần.
 - File lưu **Cloudflare R2 private bucket**; **không lưu bytes trong PostgreSQL**.
@@ -363,12 +357,10 @@ flowchart TD
 6. Nếu gửi qua dịch vụ ngoài ở P2, cần cơ chế retry có giới hạn và lưu kết quả gửi để tránh gửi nhiều lần.
 7. Tác vụ nặng (xuất Excel lớn, quét virus, xử lý tài liệu) không thực hiện trong request lâu; tách sang hàng đợi/worker khi thật sự cần.
 
-### 5.4. Chat realtime và chi phí nền
+### 5.4. Realtime và chi phí nền
 
-- Socket.IO chạy chung NestJS. Ở 20 người dùng, khởi đầu chỉ cần một instance và một WebSocket server.
-- **Lưu tin nhắn PostgreSQL trước, phát sự kiện realtime sau**; phòng trường hợp người nhận mất kết nối.
-- Không polling API liên tục mỗi vài giây nếu đã có socket. Giảm ping không cần thiết, phân trang lịch sử chat, không tải toàn bộ hội thoại mỗi lần vào app.
-- Dùng trường `last_read_message_id` hoặc `last_read_at` theo hội thoại để tính chưa đọc.
+- Socket.IO chạy chung NestJS để phát cập nhật nhiệm vụ và thông báo sau khi dữ liệu đã commit.
+- Người offline tải lại dữ liệu qua API; không polling thường xuyên khi socket đang hoạt động.
 - WebSocket giữ kết nối và RAM; **90.000 API request/tháng không phản ánh đầy đủ** tổng traffic của ứng dụng realtime.
 
 ---
@@ -383,10 +375,9 @@ flowchart TD
 4. **Chờ phê duyệt** — duyệt hoặc trả lại kết quả.
 5. **Dự án/Nhóm việc** — danh sách nhóm công việc (P1).
 6. **Lịch công việc** — tổng quan theo ngày/tuần/tháng (P1).
-7. **Tin nhắn** — chat 1–1/nhóm (P1).
-8. **Báo cáo** — số liệu, biểu đồ, xuất Excel.
-9. **Quản lý thành viên** — tạo/khóa tài khoản, đặt lại truy cập.
-10. **Cài đặt / Nhật ký** — cấu hình và audit.
+7. **Báo cáo** — số liệu, biểu đồ, xuất Excel.
+8. **Quản lý thành viên** — tạo/khóa tài khoản, đặt lại truy cập.
+9. **Cài đặt / Nhật ký** — cấu hình và audit.
 
 ### 6.2. Chuyên viên
 
@@ -394,9 +385,8 @@ flowchart TD
 2. **Công việc của tôi** — nhiệm vụ chính thức và nhiệm vụ nhóm liên quan.
 3. **Việc cá nhân** — danh sách riêng tư.
 4. **Lịch của tôi** — các hạn cần xử lý.
-5. **Tin nhắn** — chat cá nhân/nhóm (P1).
-6. **Thông báo** — unread/read, click tới đối tượng liên quan.
-7. **Hồ sơ/Cài đặt cá nhân** — đổi mật khẩu, cập nhật avatar.
+5. **Thông báo** — unread/read, click tới đối tượng liên quan.
+6. **Hồ sơ/Cài đặt cá nhân** — đổi mật khẩu, cập nhật avatar.
 
 ### 6.3. Quy tắc UX
 
@@ -471,7 +461,6 @@ src/
 │   └── recurrence/
 ├── notifications/
 ├── reminders/
-├── chat/
 ├── files/
 ├── reports/
 ├── audit/
@@ -482,7 +471,7 @@ src/
 ### 8.2. Lưu file R2 an toàn
 
 1. FE gửi yêu cầu `POST /files/upload-url` gồm `filename`, `size`, `contentType`, `entityType`, `entityId`.
-2. BE kiểm tra đăng nhập, vai trò, quyền đối với nhiệm vụ/hội thoại, loại tệp, dung lượng.
+2. BE kiểm tra đăng nhập, vai trò, quyền đối với nhiệm vụ, loại tệp, dung lượng.
 3. BE sinh object key ngẫu nhiên, cấp signed PUT URL sống ngắn (ví dụ 5 phút).
 4. FE upload trực tiếp tới R2, tránh file lớn đi qua RAM/egress Railway.
 5. FE gọi `POST /files/complete`; BE xác minh đối tượng R2 (HEAD/metadata), ghi metadata vào PostgreSQL.
@@ -493,7 +482,7 @@ src/
 
 ## 9. Mô hình dữ liệu PostgreSQL (khung thiết kế)
 
-> Đây là mô hình logic để triển khai migration; tên cột/trường có thể thay đổi khi viết Prisma schema. Mọi bảng nghiệp vụ nên có `id`, `created_at`, `updated_at` phù hợp.
+> Đây là mô hình dữ liệu đang hoạt động. Các bảng chat từ migration cũ còn trong database để giữ dữ liệu hội thoại, nhưng ứng dụng không còn sử dụng chúng.
 
 | Bảng | Nội dung chính |
 |---|---|
@@ -510,11 +499,8 @@ src/
 | `recurrence_rules` | Quy tắc tạo nhiệm vụ định kỳ, mẫu nhiệm vụ, kỳ tiếp theo |
 | `notifications` | Thông báo lưu bền, người nhận, loại, đối tượng, thời điểm đọc |
 | `reminder_events` | Mốc nhắc đã tạo/gửi, chống trùng cron |
-| `chat_rooms` | Hội thoại 1–1/nhóm |
-| `chat_room_members` | Người tham gia, vai trò trong nhóm chat, mốc đã đọc |
-| `chat_messages` | Nội dung tin nhắn, người gửi, thời điểm, trạng thái chỉnh sửa/xóa mềm |
 | `file_objects` | Metadata file R2, object key, checksum, kích thước, người upload |
-| `file_links` | Liên kết file với task/submission/comment/message |
+| `file_links` | Liên kết file với task/submission/comment |
 | `audit_logs` | Nhật ký quyền, thao tác quản trị, các thay đổi nhạy cảm |
 | `app_settings` | Cấu hình chung, cài đặt nhắc hạn, giới hạn file |
 
@@ -524,7 +510,7 @@ src/
 - `tasks.primary_assignee_id` bắt buộc khi phát hành việc `OFFICIAL`.
 - `task_participants` unique (`task_id`, `user_id`, `participant_role`), tránh bản ghi trùng.
 - Chỉ mục cho `tasks(status, due_at)`, `tasks(primary_assignee_id, status, due_at)`, `tasks(project_id, status)`.
-- Chỉ mục `notifications(recipient_id, read_at, created_at DESC)`, `chat_messages(room_id, created_at DESC)`.
+- Chỉ mục `notifications(recipient_id, read_at, created_at DESC)`.
 - `reminder_events` unique (`task_id`, `recipient_id`, `reminder_type`, `milestone_key`), bảo đảm idempotent.
 - `recurrence_instances` hoặc một trường khóa duy nhất theo (`rule_id`, `period_key`) để không tạo nhiệm vụ định kỳ hai lần.
 - Có chiến lược soft-delete rõ ràng, khóa ngoại hợp lệ và transaction cho mỗi thao tác nhiều bước.
@@ -565,7 +551,7 @@ POST   /api/tasks/:id/comments
 GET    /api/tasks/:id/events
 ```
 
-### Báo cáo, thông báo, chat và file
+### Báo cáo, thông báo và file
 
 ```http
 GET    /api/dashboard
@@ -573,9 +559,6 @@ GET    /api/reports/tasks
 GET    /api/reports/tasks/export
 GET    /api/notifications
 POST   /api/notifications/:id/read
-GET    /api/chat/rooms
-GET    /api/chat/rooms/:id/messages
-POST   /api/chat/rooms/:id/messages
 POST   /api/files/upload-url
 POST   /api/files/complete
 GET    /api/files/:id/download-url
@@ -583,14 +566,14 @@ GET    /api/files/:id/download-url
 
 **Lưu ý:** Cần version API nếu phát triển lâu dài (`/api/v1/...`); không để client gửi/ghi đè các trường nhạy cảm như `approved_by`, `created_by`, `role` hay `completed_at`. Backend tự suy ra các trường đó từ phiên đăng nhập và nghiệp vụ.
 
-### Socket.IO events (P1)
+### Socket.IO events
 
 ```text
-client -> server: room:join, message:send, notification:ack
-server -> client: message:new, message:updated, notification:new, task:updated
+client -> server: room:join, room:leave
+server -> client: notification:new, task:updated
 ```
 
-Mọi sự kiện phải xác thực và kiểm tra quyền phòng chat/nhiệm vụ. Không tin room ID do client cung cấp mà chưa kiểm tra membership.
+Mọi sự kiện phải xác thực và kiểm tra quyền nhiệm vụ. Không tin task ID do client cung cấp mà chưa kiểm tra ACL.
 
 ---
 
@@ -645,8 +628,8 @@ Mọi sự kiện phải xác thực và kiểm tra quyền phòng chat/nhiệm 
 1. Chỉ dùng **một** NestJS service và **một** PostgreSQL service ở V1.
 2. Cron chạy trong NestJS mỗi 15 phút, xử lý theo batch, index tốt; không thêm worker riêng.
 3. Upload/download file trực tiếp R2 bằng signed URL để giảm RAM và egress qua Railway.
-4. Danh sách công việc và chat phân trang; bộ lọc chạy phía server.
-5. Không polling nhiệm vụ/tin nhắn quá thường xuyên; tận dụng Socket.IO cho sự kiện realtime.
+4. Danh sách công việc phân trang; bộ lọc chạy phía server.
+5. Không polling nhiệm vụ quá thường xuyên; tận dụng Socket.IO cho sự kiện realtime.
 6. Giới hạn truy vấn DB, kích cỡ connection pool và số kết nối WebSocket hợp lý.
 7. Theo dõi Railway Metrics (RAM/CPU/network), thời gian truy vấn, lỗi và ước tính hóa đơn theo tuần.
 8. Đưa vào staging bằng dữ liệu mẫu, mô phỏng 20–50 người và kiểm tra khả năng chịu tải trước khi kết luận $5 là đủ.
@@ -686,9 +669,8 @@ Chỉ là mẫu khóa cấu hình, **không** dùng giá trị placeholder trong
 - [ ] Thông báo trong app + cron nhắc trước hạn/quá hạn có chống trùng.
 - [ ] Audit log, validation, rate-limit đăng nhập, backup/restore thử nghiệm.
 
-### P1 — Cộng tác kiểu Lark thu nhỏ
+### P1 — Mở rộng cộng tác công việc
 
-- [ ] Chat 1–1, chat nhóm qua Socket.IO; tin nhắn chưa đọc, tệp đính kèm.
 - [ ] Lịch ngày/tuần/tháng; dự án và nhóm công việc.
 - [ ] Việc con, template và nhiệm vụ định kỳ; đề nghị gia hạn.
 - [ ] Tìm kiếm và bộ lọc nâng cao; dashboard theo từng dự án.
@@ -710,7 +692,7 @@ Chỉ là mẫu khóa cấu hình, **không** dùng giá trị placeholder trong
 ### Quyền và an toàn
 
 - [ ] STAFF gọi trực tiếp API của MANAGER bị từ chối, kể cả khi frontend đã ẩn nút.
-- [ ] STAFF A không đọc được nhiệm vụ/chat/file riêng của STAFF B nếu không được cấp quyền.
+- [ ] STAFF A không đọc được nhiệm vụ/file riêng của STAFF B nếu không được cấp quyền.
 - [ ] MANAGER kiêm quản trị, không có role `ADMIN` thứ ba trong database.
 - [ ] Không upload/tải được file R2 khi thiếu quyền; URL ký hết hạn không còn hợp lệ.
 
@@ -728,7 +710,7 @@ Chỉ là mẫu khóa cấu hình, **không** dùng giá trị placeholder trong
 
 - [ ] 20 người có thể sử dụng bình thường; kiểm thử đồng thời tối thiểu theo kịch bản đã định.
 - [ ] Backend và PostgreSQL giao tiếp qua kết nối nội bộ Railway.
-- [ ] Socket mất kết nối rồi nối lại vẫn lấy đúng tin nhắn/thông báo bỏ lỡ.
+- [ ] Socket mất kết nối rồi nối lại vẫn lấy đúng thông báo và cập nhật nhiệm vụ bỏ lỡ.
 - [ ] Upload tệp lớn không đi qua bộ nhớ backend; lỗi upload không tạo metadata “hoàn tất” giả.
 - [ ] Metrics, error logs, backup và thử khôi phục được kiểm chứng trước khi sử dụng thật.
 
@@ -748,7 +730,7 @@ Chỉ là mẫu khóa cấu hình, **không** dùng giá trị placeholder trong
 
 - Chuyên viên có việc cá nhân và việc nhóm, nhưng chỉ Trưởng phòng giao nhiệm vụ chính thức.
 - Nhiệm vụ chính thức buộc phải được Trưởng phòng duyệt mới được tính hoàn thành.
-- Chat realtime và dự án được triển khai sau phần giao việc MVP.
+- Dự án được triển khai sau phần giao việc MVP.
 - Cron nhắc hạn mỗi 15 phút; trước hạn 24 giờ và quá hạn tối đa một lần/ngày.
 - Giới hạn 20 MB/file ở bản đầu; R2 private, signed URL ngắn hạn.
 - Một backend instance, chưa cần Redis hay microservice.
@@ -766,7 +748,7 @@ Chỉ là mẫu khóa cấu hình, **không** dùng giá trị placeholder trong
 ## 16. Chỉ dẫn sử dụng tài liệu này với Antigravity / Codex
 
 1. Dùng tài liệu này làm **nguồn yêu cầu sản phẩm (PRD) và nghiệp vụ gốc**.
-2. Yêu cầu công cụ tạo kế hoạch triển khai theo thứ tự **schema → auth/RBAC → task lifecycle → notifications/cron → R2 → dashboard → chat**.
+2. Yêu cầu công cụ tạo kế hoạch triển khai theo thứ tự **schema → auth/RBAC → task lifecycle → notifications/cron → R2 → dashboard → reports**.
 3. Không tự thêm vai trò mới, không tự đổi luồng phê duyệt, không tự chuyển kho file khỏi Cloudflare R2 khi chưa được yêu cầu.
 4. Mỗi module phải có migration, validation, test phân quyền và các ca biên tương ứng.
 5. Khi phát hiện mâu thuẫn giữa trải nghiệm UI và bảo mật, ưu tiên **kiểm tra quyền server-side**.

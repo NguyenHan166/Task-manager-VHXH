@@ -21,7 +21,6 @@ import {
   FileCheck,
   FolderKanban,
   Calendar,
-  MessageSquare,
   BarChart3,
   Users,
   Settings,
@@ -248,7 +247,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   // Sidebar Menu items by Role
-  // MANAGER: Tổng quan, Tất cả công việc, Giao việc, Chờ duyệt, Dự án, Lịch, Tin nhắn, Báo cáo, Thành viên, Cài đặt/Nhật ký
+  // MANAGER: Tổng quan, Tất cả công việc, Giao việc, Chờ duyệt, Dự án, Lịch, Báo cáo, Thành viên, Cài đặt/Nhật ký
   const managerNavItems = [
     { label: "Tổng quan", path: "/dashboard", icon: LayoutDashboard },
     { label: "Tất cả công việc", path: "/tasks", icon: CheckSquare },
@@ -259,7 +258,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { label: "Lưu trữ", path: "/tasks/archived", icon: Archive },
     { label: "Lịch", path: "/calendar", icon: Calendar },
     { label: "Tài liệu", path: "/files", icon: FileText },
-    { label: "Tin nhắn", path: "/chat", icon: MessageSquare },
     { label: "Báo cáo", path: "/reports", icon: BarChart3 },
     { label: "Tiện ích", path: "/utilities", icon: Wrench },
     { label: "Thành viên", path: "/members", icon: Users },
@@ -276,12 +274,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { label: "Nhiệm vụ định kỳ", path: "/recurrence", icon: Repeat },
     { label: "Lịch", path: "/calendar", icon: Calendar },
     { label: "Tài liệu", path: "/files", icon: FileText },
-    { label: "Tin nhắn", path: "/chat", icon: MessageSquare },
     { label: "Báo cáo", path: "/reports", icon: BarChart3 },
     { label: "Tiện ích", path: "/utilities", icon: Wrench },
   ];
 
-  // STAFF: Tổng quan của tôi, Công việc của tôi, Việc cá nhân, Dự án, Lịch của tôi, Tài liệu, Tin nhắn, Báo cáo của tôi, Thông báo, Hồ sơ
+  // STAFF: Tổng quan của tôi, Công việc của tôi, Việc cá nhân, Dự án, Lịch của tôi, Tài liệu, Báo cáo của tôi, Thông báo, Hồ sơ
   const staffNavItems = [
     { label: "Tổng quan của tôi", path: "/dashboard", icon: LayoutDashboard },
     { label: "Công việc của tôi", path: "/tasks", icon: CheckSquare },
@@ -290,7 +287,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { label: "Dự án", path: "/projects", icon: FolderKanban },
     { label: "Lịch của tôi", path: "/calendar", icon: Calendar },
     { label: "Tài liệu", path: "/files", icon: FileText },
-    { label: "Tin nhắn", path: "/chat", icon: MessageSquare },
     { label: "Báo cáo của tôi", path: "/reports", icon: BarChart3 },
     { label: "Tiện ích", path: "/utilities", icon: Wrench },
     { label: "Thông báo", path: "/notifications", icon: Bell },
@@ -320,7 +316,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const key = navCountKeys[path];
     return key ? sidebarCounts[key] : undefined;
   };
-  const isP1Route = ["/personal-tasks", "/projects", "/calendar", "/recurrence", "/chat"].some(
+  const isP1Route = ["/personal-tasks", "/projects", "/calendar", "/recurrence"].some(
     (path) => location.pathname === path || location.pathname.startsWith(`${path}/`)
   );
   const hasP1TaskControls = location.pathname === "/tasks" ||

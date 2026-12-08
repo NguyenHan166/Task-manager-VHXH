@@ -72,7 +72,6 @@ export function PersonalTasksPage() {
 
   const loadPersonalTasks = async () => {
     if (!currentUser) return;
-    setIsLoading(true);
     try {
       const allTasks = await workspaceRepository.getTasks();
       const myPersonal = allTasks.filter(
@@ -85,6 +84,7 @@ export function PersonalTasksPage() {
   };
 
   useEffect(() => {
+    setIsLoading(true);
     loadPersonalTasks();
     const unsub = workspaceRepository.subscribe(loadPersonalTasks);
     return unsub;

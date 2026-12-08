@@ -434,7 +434,7 @@ export function SettingsPage() {
                   <CardTitle className="text-sm text-danger">Vùng quản trị: Khôi phục kho dữ liệu mẫu (Seed)</CardTitle>
                 </div>
                 <CardDescription className="text-xs text-text-secondary">
-                  Đặt lại toàn bộ dữ liệu (công việc, tài khoản, chat, nhật ký, thông báo) về trạng thái khởi tạo chuẩn của Prompt 00 & Prompt 01. Các dữ liệu thử nghiệm phát sinh sẽ bị xóa.
+                  Đặt lại toàn bộ dữ liệu (công việc, tài khoản, nhật ký, thông báo) về trạng thái khởi tạo chuẩn của Prompt 00 & Prompt 01. Các dữ liệu thử nghiệm phát sinh sẽ bị xóa.
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-0">

@@ -120,25 +120,6 @@ export function createMockSeed(now = new Date()): MockDb {
       { id: "fl01", fileId: "f01", entityType: "SUBMISSION", entityId: "s03" },
       { id: "fl02", fileId: "f02", entityType: "SUBMISSION", entityId: "s01" },
     ],
-    chatRooms: [
-      { id: "r01", kind: "DIRECT", title: null, createdAt: at(-72) },
-      { id: "r02", kind: "GROUP", title: "Nhóm tập huấn nội bộ", createdAt: at(-48) },
-    ],
-    chatMembers: [
-      { id: "rm01", roomId: "r01", userId: "u02", lastReadAt: at(-3), joinedAt: at(-72) },
-      { id: "rm02", roomId: "r01", userId: "u03", lastReadAt: at(-2), joinedAt: at(-72) },
-      { id: "rm03", roomId: "r02", userId: "u01", lastReadAt: at(-5), joinedAt: at(-48) },
-      { id: "rm04", roomId: "r02", userId: "u02", lastReadAt: at(-5), joinedAt: at(-48) },
-      { id: "rm05", roomId: "r02", userId: "u03", lastReadAt: at(-5), joinedAt: at(-48) },
-      { id: "rm06", roomId: "r02", userId: "u04", lastReadAt: at(-5), joinedAt: at(-48) },
-      { id: "rm07", roomId: "r02", userId: "u06", lastReadAt: at(-5), joinedAt: at(-48) },
-    ],
-    chatMessages: [
-      { id: "m01", roomId: "r01", senderId: "u02", body: "Châu gửi giúp mình phần tài liệu tập huấn nhé.", createdAt: at(-8), editedAt: null, deletedAt: null },
-      { id: "m02", roomId: "r01", senderId: "u03", body: "Mình đã cập nhật và gửi trong nhiệm vụ.", createdAt: at(-3), editedAt: null, deletedAt: null },
-      { id: "m03", roomId: "r02", senderId: "u01", body: "Nhóm cập nhật tiến độ chuẩn bị trước cuối ngày.", createdAt: at(-12), editedAt: null, deletedAt: null },
-      { id: "m04", roomId: "r02", senderId: "u04", body: "Phần hậu cần đã sẵn sàng.", createdAt: at(-4), editedAt: null, deletedAt: null },
-    ],
     settings: { workspaceName: "Phòng Chuyên môn", timezone: "Asia/Ho_Chi_Minh", defaultDueHour: 16, reminderBeforeHours: 24, maxFileSizeMb: 20 },
   };
 }

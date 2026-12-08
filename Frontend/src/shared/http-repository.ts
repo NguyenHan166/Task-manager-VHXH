@@ -5,9 +5,6 @@ import type {
   Project,
   RecurrenceRule,
   RecurrenceInstance,
-  ChatRoom,
-  ChatRoomMember,
-  ChatMessage,
   CreateTaskInput,
   FileLink,
   FileObject,
@@ -30,6 +27,11 @@ import type {
   User,
 } from "./data-contract";
 import { ApiError, apiClient, type AuthenticatedUser } from "./api-client";
+import type { RealtimeTaskUpdate } from "./realtime";
+
+export type RepositoryChange =
+  | { type: "task-progress"; task: Task }
+  | { type: "task-updated"; update: RealtimeTaskUpdate };
 
 type JsonRecord = Record<string, unknown>;
 
@@ -116,13 +118,13 @@ function asFile(value: JsonRecord): FileObject {
   };
 }
 
-function fileEntityType(entityType: FileLink["entityType"]): "TASK" | "COMMENT" | "MESSAGE" {
-  if (entityType === "TASK" || entityType === "COMMENT" || entityType === 'MESSAGE') return entityType;
-  return unsupported("Đính kèm vào submission/comment/message");
+function fileEntityType(entityType: FileLink["entityType"]): "TASK" | "COMMENT" {
+  if (entityType === "TASK" || entityType === "COMMENT") return entityType;
+  return unsupported("Đính kèm vào submission");
 }
 
 export class HttpRepository {
-  private listeners = new Set<() => void>();
+  private listeners = new Set<(change?: RepositoryChange) => void>();
   private submissionTaskIds = new Map<Id, Id>();
   private submissionFileIds = new Map<Id, Id[]>();
   private latestTaskDetails = new Map<Id, JsonRecord>();
@@ -142,16 +144,16 @@ export class HttpRepository {
     this.identity = user;
   }
 
-  subscribe(listener: () => void): () => void {
+  subscribe(listener: (change?: RepositoryChange) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
 
-  notifyDataChanged(): void {
+  notifyDataChanged(change?: RepositoryChange): void {
     this.dataGeneration += 1;
     this.participantsCache = null;
     this.latestTaskDetails.clear();
-    this.listeners.forEach((listener) => listener());
+    this.listeners.forEach((listener) => listener(change));
   }
 
   private changed<T>(value: T): T {
@@ -523,7 +525,9 @@ export class HttpRepository {
 
   async updateTaskProgress(taskId: Id, input: ProgressInput, _actorId: Id): Promise<Task> {
     const result = await apiClient.request<JsonRecord>(`/tasks/${encodeURIComponent(taskId)}/progress`, { method: "POST", body: JSON.stringify(input) });
-    return this.changed(asTask(result));
+    const task = asTask(result);
+    this.notifyDataChanged({ type: "task-progress", task });
+    return task;
   }
 
   async changeTaskStatus(taskId: Id, nextStatus: Task["status"], actorId: Id, _note?: string): Promise<Task> {
@@ -590,8 +594,8 @@ export class HttpRepository {
       type: item.type as Notification["type"],
       title: String(item.title ?? ""),
       body: String(item.body ?? ""),
-      entityType: item.type === 'CHAT_MESSAGE' ? 'CHAT' : 'TASK',
-      entityId: String(item.chatRoomId ?? item.taskId ?? (item.task as JsonRecord | undefined)?.id ?? ""),
+      entityType: "TASK",
+      entityId: String(item.taskId ?? (item.task as JsonRecord | undefined)?.id ?? ""),
       isOverdueDigest: item.isOverdueDigest === true,
       hasPendingInvitation: item.hasPendingInvitation === true,
       createdAt: String(item.createdAt ?? new Date(0).toISOString()),
@@ -661,7 +665,7 @@ export class HttpRepository {
     return links;
   }
 
-  async uploadFile(file: File, entityType: "TASK" | "COMMENT" | "MESSAGE", entityId: Id): Promise<FileObject> {
+  async uploadFile(file: File, entityType: "TASK" | "COMMENT", entityId: Id): Promise<FileObject> {
     const ticket = await apiClient.request<JsonRecord>("/files/upload-url", {
       method: "POST", body: JSON.stringify({ originalName: file.name, mimeType: file.type, sizeBytes: file.size, entityType, entityId }),
     });
@@ -695,7 +699,7 @@ export class HttpRepository {
   }
 
   async createFileLink(fileId: Id, entityType: FileLink["entityType"], entityId: Id): Promise<FileLink> {
-    if (entityType !== "TASK" && entityType !== "COMMENT" && entityType !== 'MESSAGE') return unsupported("Liên kết tệp này");
+    if (entityType !== "TASK" && entityType !== "COMMENT") return unsupported("Liên kết tệp này");
     // The API creates the entity link with the signed upload ticket.
     return { id: `api:${entityType}:${entityId}:${fileId}`, fileId, entityType, entityId };
   }
@@ -722,7 +726,7 @@ export class HttpRepository {
     return apiClient.request<JsonRecord>("/operations/metrics");
   }
 
-  async updateOwnProfile(input: { displayName?: string; jobTitle?: string; phoneNumber?: string | null; avatarUrl?: string | null }): Promise<AuthenticatedUser> {
+  async updateOwnProfile(input: { displayName?: string; jobTitle?: string; department?: string | null; phoneNumber?: string | null; avatarUrl?: string | null }): Promise<AuthenticatedUser> {
     const result = await apiClient.request<AuthenticatedUser>("/auth/me", { method: "PATCH", body: JSON.stringify(input) });
     return this.changed(result);
   }
@@ -847,32 +851,6 @@ export class HttpRepository {
     return this.addSubmission(taskId, input, _actorId);
   }
 
-  async getChatRooms(_userId?: Id): Promise<ChatRoom[]> {
-    return apiClient.request<ChatRoom[]>('/chat/rooms');
-  }
-
-  async getChatMembers(roomId: Id): Promise<ChatRoomMember[]> {
-    return apiClient.request<ChatRoomMember[]>(`/chat/rooms/${encodeURIComponent(roomId)}/members`);
-  }
-
-  async getChatMessages(roomId: Id): Promise<ChatMessage[]> {
-    return this.allPages<ChatMessage>(`/chat/rooms/${encodeURIComponent(roomId)}/messages`, {}, (message) => message as unknown as ChatMessage);
-  }
-
-  async sendChatMessage(roomId: Id, body: string, _senderId: Id): Promise<ChatMessage> {
-    const message = await apiClient.request<ChatMessage>(`/chat/rooms/${encodeURIComponent(roomId)}/messages`, { method: 'POST', body: JSON.stringify({ body }) });
-    return this.changed(message);
-  }
-
-  async markChatRoomAsRead(roomId: Id, _userId: Id): Promise<void> {
-    await apiClient.request(`/chat/rooms/${encodeURIComponent(roomId)}/read`, { method: 'POST' });
-    this.notifyDataChanged();
-  }
-
-  async createChatRoom(kind: 'DIRECT' | 'GROUP', title: string | null, memberUserIds: Id[], _actorId: Id): Promise<ChatRoom> {
-    const room = await apiClient.request<ChatRoom>('/chat/rooms', { method: 'POST', body: JSON.stringify({ kind, title, memberIds: memberUserIds }) });
-    return this.changed(room);
-  }
   async uploadMockFile(): Promise<never> { return unsupported("Upload cần truyền dữ liệu tệp thật"); }
 
   private async allPages<T>(path: string, params: Record<string, string | number | boolean | null | undefined>, map: (value: JsonRecord) => T): Promise<T[]> {

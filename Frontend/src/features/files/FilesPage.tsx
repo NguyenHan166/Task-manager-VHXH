@@ -74,7 +74,6 @@ export function FilesPage() {
   const [deletingFile, setDeletingFile] = useState<FileObject | null>(null);
 
   const loadAllFiles = async () => {
-    setIsLoading(true);
     try {
       const [allFiles, allLinks, allTasks, allSubs] = await Promise.all([
         workspaceRepository.getFiles(),

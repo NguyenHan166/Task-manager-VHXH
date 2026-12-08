@@ -4,6 +4,8 @@
 **Phạm vi:** NestJS + PostgreSQL trên Railway, Cloudflare R2 private bucket, REST API và Socket.IO cho ứng dụng một phòng (11–20 người).  
 **Mốc phát hành:** P0 sau Phase 08; P1 sau Phase 09. P2 chỉ là backlog.
 
+> **Phạm vi hiện tại:** Module chat nội bộ đã được gỡ khỏi frontend và API. Schema và bảng chat từ migration cũ được giữ trong database hiện có để bảo toàn hội thoại; các biên bản phase bên dưới ghi nhận trạng thái tại thời điểm nghiệm thu.
+
 [Bảng theo dõi 51 task](./TASK_TRACKER.md) dùng để đánh dấu tiến độ và ghi bằng chứng nghiệm thu khi triển khai.
 
 ## 1. Tài liệu đầu vào và cách xử lý mâu thuẫn
@@ -28,7 +30,7 @@ Khi nguồn mâu thuẫn, áp dụng các quyết định `D-01`–`D-11` đã �
 | [06](./PHASE_06_NOTIFICATIONS.md) | Thông báo bền vững, nhắc hạn, Socket.IO | 04; 02 | Nhắc đúng người, không trùng |
 | [07](./PHASE_07_REPORTS_OPERATIONS.md) | KPI, báo cáo, cài đặt, audit quản trị, backup | 04; 06 | Số liệu và vận hành P0 |
 | [08](./PHASE_08_INTEGRATION_RELEASE.md) | Gắn FE, nghiệm thu, triển khai P0 | 02–07 | P0 dùng được |
-| [09](./PHASE_09_P1_COLLABORATION.md) | TEAM/PERSONAL, dự án, lịch, yêu cầu thay đổi, định kỳ, chat | P0 | P1 dùng được |
+| [09](./PHASE_09_P1_COLLABORATION.md) | TEAM/PERSONAL, dự án, lịch, yêu cầu thay đổi, định kỳ | P0 | P1 dùng được |
 
 Phase 05 có thể phát triển song song với phần cuối Phase 04 sau khi ACL nhiệm vụ của Phase 03 ổn định. Phase 06 có thể bắt đầu ngay khi các event nghiệp vụ của Phase 04 đã được định nghĩa. Các phase vẫn có cổng nghiệm thu riêng.
 
@@ -49,6 +51,6 @@ Mỗi task có mã `BE-<phase>-<số>`. Ô `Phụ thuộc` chỉ đến task ph�
 
 **P0:** Đăng nhập an toàn; một MANAGER và một STAFF đi trọn luồng giao → làm → nộp → duyệt/trả lại; DEPUTY_MANAGER có quyền điều hành theo D-01; file R2 thật; thông báo/nhắc hạn bền vững; Dashboard và xuất báo cáo khớp seed; quản trị và backup/restore kiểm chứng; FE hoạt động với API thật. Yêu cầu gia hạn/đổi chủ trì thuộc P1 theo D-11.
 
-**P1:** Dự án/lịch/việc nhóm/việc cá nhân/việc con/định kỳ/chat tuân thủ cùng ACL và dữ liệu lịch sử; socket mất kết nối có thể lấy phần bỏ lỡ qua API.
+**P1:** Dự án/lịch/việc nhóm/việc cá nhân/việc con/định kỳ tuân thủ cùng ACL và dữ liệu lịch sử; socket mất kết nối có thể lấy phần bỏ lỡ qua API.
 
 **P2 backlog:** Phê duyệt nhiều bước, Gantt/phụ thuộc, tích hợp email/Zalo, tài liệu cộng tác, AI, scale ngang/queue. Chỉ đưa vào kế hoạch thực thi khi có yêu cầu riêng và quyết định dữ liệu/chi phí.

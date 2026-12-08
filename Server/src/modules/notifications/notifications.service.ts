@@ -89,6 +89,8 @@ export class NotificationsService {
     }
     const where: Prisma.NotificationWhereInput = {
       recipientId: actor.id,
+      type: { not: 'CHAT_MESSAGE' },
+      chatRoomId: null,
       ...(query.unreadOnly ? { readAt: null } : {}),
       ...(cursorFilter.length ? { AND: cursorFilter } : {}),
     };
@@ -119,17 +121,10 @@ export class NotificationsService {
         },
       },
     });
-    const chatRoomIds = [...new Set(notifications.flatMap((item) => item.chatRoomId ? [item.chatRoomId] : []))];
-    const joinedChatRoomIds = chatRoomIds.length
-      ? new Set((await this.prisma.chatRoomMember.findMany({ where: { userId: actor.id, roomId: { in: chatRoomIds } }, select: { roomId: true } })).map((row) => row.roomId))
-      : new Set<string>();
     const hasMore = notifications.length > query.limit;
     const items = notifications.slice(0, query.limit).map((item) => {
       const task = item.task;
       const canReadTask = task ? this.access.canRead(actor, task) : false;
-      if (item.chatRoomId && !joinedChatRoomIds.has(item.chatRoomId)) {
-        return { id: item.id, type: item.type, title: 'Tin nhắn mới', body: 'Có tin nhắn trong một cuộc trò chuyện.', taskId: null, chatRoomId: null, task: null, readAt: item.readAt, createdAt: item.createdAt };
-      }
       if (task && !canReadTask) {
         return {
           id: item.id,
@@ -137,7 +132,6 @@ export class NotificationsService {
           title: 'Cập nhật công việc',
           body: 'Có cập nhật liên quan đến một công việc.',
           taskId: null,
-          chatRoomId: null,
           task: null,
           hasPendingInvitation:
             item.type === 'TEAM_INVITED' &&
@@ -162,7 +156,6 @@ export class NotificationsService {
           : item.body,
         isOverdueDigest,
         taskId: item.taskId,
-        chatRoomId: item.chatRoomId,
         task: task ? { id: task.id, code: task.code, title: task.title } : null,
         readAt: item.readAt,
         createdAt: item.createdAt,
@@ -171,7 +164,7 @@ export class NotificationsService {
     const continuation = items.at(-1);
     const latest = after ? continuation : items.at(0);
     const unreadCount = await this.prisma.notification.count({
-      where: { recipientId: actor.id, readAt: null },
+      where: { recipientId: actor.id, readAt: null, type: { not: 'CHAT_MESSAGE' }, chatRoomId: null },
     });
     return {
       items,
@@ -191,7 +184,7 @@ export class NotificationsService {
   unreadCount(recipientId: string) {
     return this.prisma.notification
       .count({
-        where: { recipientId, readAt: null },
+        where: { recipientId, readAt: null, type: { not: 'CHAT_MESSAGE' }, chatRoomId: null },
       })
       .then((count) => ({ count }));
   }
@@ -199,11 +192,22 @@ export class NotificationsService {
   async readOne(recipientId: string, notificationId: string) {
     const now = new Date();
     await this.prisma.notification.updateMany({
-      where: { id: notificationId, recipientId, readAt: null },
+      where: {
+        id: notificationId,
+        recipientId,
+        readAt: null,
+        type: { not: 'CHAT_MESSAGE' },
+        chatRoomId: null,
+      },
       data: { readAt: now },
     });
     const notification = await this.prisma.notification.findFirst({
-      where: { id: notificationId, recipientId },
+      where: {
+        id: notificationId,
+        recipientId,
+        type: { not: 'CHAT_MESSAGE' },
+        chatRoomId: null,
+      },
       select: { id: true, readAt: true },
     });
     if (!notification) throw notFound();
@@ -212,7 +216,12 @@ export class NotificationsService {
 
   async readAll(recipientId: string) {
     const result = await this.prisma.notification.updateMany({
-      where: { recipientId, readAt: null },
+      where: {
+        recipientId,
+        readAt: null,
+        type: { not: 'CHAT_MESSAGE' },
+        chatRoomId: null,
+      },
       data: { readAt: new Date() },
     });
     return { updatedCount: result.count };

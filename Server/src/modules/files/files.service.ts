@@ -43,8 +43,7 @@ type ResolvedTarget = {
     Task,
     'id' | 'type' | 'status' | 'createdById' | 'primaryAssigneeId'
   > | null;
-  roomId?: string;
-  entityType: FileEntityType.TASK | FileEntityType.COMMENT | FileEntityType.MESSAGE;
+  entityType: FileEntityType.TASK | FileEntityType.COMMENT;
   entityId: string;
 };
 
@@ -52,7 +51,6 @@ type FileLinkTaskId = {
   taskId: string | null;
   submissionId: string | null;
   commentId: string | null;
-  messageId: string | null;
 };
 
 @Injectable()
@@ -86,9 +84,7 @@ export class FilesService {
     );
     const result = await this.prisma.$transaction(async (tx) => {
       const target = await this.resolveWriteTarget(tx, actor, input);
-      if (target.roomId) {
-        await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM chat_rooms WHERE id = ${target.roomId}::uuid FOR UPDATE`;
-      } else if (target.task) {
+      if (target.task) {
         await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM tasks WHERE id = ${target.task.id}::uuid FOR UPDATE`;
       }
       const lockedTarget = await this.resolveWriteTarget(tx, actor, input);
@@ -140,9 +136,7 @@ export class FilesService {
           fileId,
           ...(lockedTarget.entityType === FileEntityType.TASK
             ? { taskId: lockedTarget.entityId }
-            : lockedTarget.entityType === FileEntityType.COMMENT
-              ? { commentId: lockedTarget.entityId }
-              : { messageId: lockedTarget.entityId }),
+            : { commentId: lockedTarget.entityId }),
           createdAt: now,
         },
       });
@@ -512,18 +506,6 @@ export class FilesService {
     actor: AuthenticatedUser,
     input: UploadUrlDto,
   ): Promise<ResolvedTarget> {
-    if (input.entityType === FileEntityType.MESSAGE) {
-      const message = await tx.chatMessage.findFirst({
-        where: {
-          id: input.entityId,
-          deletedAt: null,
-          room: { is: { members: { some: { userId: actor.id } } } },
-        },
-        select: { id: true, roomId: true },
-      });
-      if (!message) throw notFound();
-      return { task: null, roomId: message.roomId, entityType: FileEntityType.MESSAGE, entityId: message.id };
-    }
     if (
       input.entityType !== FileEntityType.TASK &&
       input.entityType !== FileEntityType.COMMENT
@@ -617,10 +599,7 @@ export class FilesService {
     }
     return {
       task: targetTask,
-      entityType: input.entityType as
-        | FileEntityType.TASK
-        | FileEntityType.COMMENT
-        | FileEntityType.MESSAGE,
+      entityType: input.entityType as FileEntityType.TASK | FileEntityType.COMMENT,
       entityId: input.entityId,
     };
   }
@@ -640,18 +619,10 @@ export class FilesService {
         fileId,
         ...(includeRemovedLinks ? {} : { removedAt: null }),
       },
-      select: { taskId: true, submissionId: true, commentId: true, messageId: true },
+      select: { taskId: true, submissionId: true, commentId: true },
       take: 20,
     });
     for (const link of links) {
-      if (link.messageId) {
-        const message = await this.prisma.chatMessage.findFirst({
-          where: { id: link.messageId, deletedAt: null, room: { is: { members: { some: { userId: actor.id } } } } },
-          select: { id: true },
-        });
-        if (message) return null;
-        continue;
-      }
       const taskId = await this.taskIdForLink(this.prisma, link);
       if (!taskId) continue;
       const task = await this.prisma.task.findFirst({
@@ -764,7 +735,6 @@ export class FilesService {
       if (query.entityType === FileEntityType.COMMENT) {
         return { commentId: query.entityId };
       }
-      if (query.entityType === FileEntityType.MESSAGE) return { messageId: query.entityId };
       throw invalid('Unsupported file entity');
     }
     const readable = this.access.readableTaskWhere(actor, true);
@@ -773,7 +743,6 @@ export class FilesService {
         { task: { is: { AND: [readable] } } },
         { submission: { is: { task: { is: { AND: [readable] } } } } },
         { comment: { is: { task: { is: { AND: [readable] } } } } },
-        { message: { is: { room: { is: { members: { some: { userId: actor.id } } } } } } },
       ],
     };
   }
@@ -785,11 +754,6 @@ export class FilesService {
     entityId: string,
     includeArchivedCompleted = false,
   ): Promise<string> {
-    if (entityType === FileEntityType.MESSAGE) {
-      const message = await prisma.chatMessage.findFirst({ where: { id: entityId, room: { is: { members: { some: { userId: actor.id } } } } }, select: { roomId: true } });
-      if (!message) throw notFound();
-      return message.roomId;
-    }
     let taskId: string | null = null;
     if (entityType === FileEntityType.TASK) {
       taskId = entityId;
@@ -823,8 +787,7 @@ export class FilesService {
     target: Pick<ResolvedTarget, 'entityType' | 'entityId'>,
   ): Prisma.FileLinkWhereInput {
     if (target.entityType === FileEntityType.TASK) return { taskId: target.entityId };
-    if (target.entityType === FileEntityType.COMMENT) return { commentId: target.entityId };
-    return { messageId: target.entityId };
+    return { commentId: target.entityId };
   }
 
   private async writeAudit(

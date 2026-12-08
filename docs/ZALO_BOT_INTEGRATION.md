@@ -43,12 +43,12 @@ Webhook phải truy cập được qua Internet. Zalo gửi secret trong header 
 
 ## Cài đặt và vận hành
 
-- Người dùng vào **Hồ sơ cá nhân → Thông báo Zalo** để bật/tắt, chọn loại tin, chọn giờ nhận, xem trạng thái, gửi thử hoặc hủy liên kết.
+- Người dùng vào **Hồ sơ cá nhân → Thông báo Zalo** để liên kết, xem trạng thái, gửi thử hoặc hủy liên kết. Liên kết mới tự bật thông báo. Tài khoản đã tắt thông báo trước đây có thể bật lại tại đây.
 - Trưởng phòng vào **Cài đặt → Tích hợp Zalo** để xem kết nối, hạn mức, người dùng, trạng thái giao nhận và nhật ký. Có bộ lọc, CSV trang hiện tại, hủy tin chờ và gửi lại các lỗi đủ điều kiện.
 - Trong **Gửi thông báo**, chọn người qua bảng Người dùng hoặc chọn theo vai trò/tất cả tài khoản đủ điều kiện. Xem trước và xác nhận. Có thể đặt giờ theo giờ Việt Nam hoặc để trống để xếp hàng gửi ngay.
-- Trong **Thiết lập và mẫu tin**, có thể đặt giới hạn hằng ngày/tháng, mẫu tin và chính sách tin khẩn. Tin khẩn vượt giờ yên lặng chỉ khi quản trị viên và người nhận đều bật quyền này.
-- Thông báo tự động hiện gồm: được giao nhiệm vụ, cập nhật nhiệm vụ, nộp kết quả, kết quả bị trả lại, được giao nhiệm vụ phối hợp, được bổ sung vào nhiệm vụ đang thực hiện, thay đổi người thực hiện, đến hạn hôm nay và quá hạn. Không gửi nhắc trước hạn 7/3/1 ngày hay bản tin định kỳ. Giờ nhắc mặc định 08:00; giờ yên lặng mặc định 22:00–07:00 theo giờ Việt Nam.
-- Nhắc hạn được rà mỗi 30 phút. Sự kiện công việc được đưa vào hàng đợi theo outbox thông báo app và xử lý theo nhịp publisher realtime 5 giây. Local nhận lệnh bot bằng long polling; môi trường có HTTPS công khai nên dùng webhook để bỏ polling.
+- Trong **Thiết lập và mẫu tin**, có thể đặt giới hạn hằng ngày/tháng và mẫu tin. Đánh dấu khẩn khi gửi thông báo chung vẫn được dùng để ưu tiên trong hàng đợi.
+- Các loại tin công việc đang dùng gồm được giao nhiệm vụ, cập nhật nhiệm vụ, nộp kết quả, kết quả bị trả lại, được giao nhiệm vụ phối hợp, được bổ sung vào nhiệm vụ đang thực hiện, thay đổi người thực hiện, đến hạn hôm nay và quá hạn. Các lựa chọn loại tin đã lưu từ trước vẫn được áp dụng.
+- Bot gửi thông báo tự động cả ngoài giờ và cuối tuần. Nhắc hạn được rà mỗi 30 phút và gộp theo loại tin, mỗi người tối đa một bản nhắc mỗi loại mỗi ngày. Sự kiện công việc được đưa vào hàng đợi theo outbox thông báo app và xử lý theo nhịp publisher realtime 5 giây. Local nhận lệnh bot bằng long polling. Môi trường có HTTPS công khai nên dùng webhook để bỏ polling.
 - Các lệnh Zalo `/help`, `/link`, `/congviec`, `/homnay`, `/deadline`, `/quahan`, `/lichhop`, `/pheduyet`, `/thongbao`, `/test`, `/unlink` chỉ tra cứu hoặc hướng dẫn. Trang lịch hiện tổng hợp hạn nhiệm vụ, nên không phát sự kiện tạo, sửa, hủy hoặc nhắc họp độc lập.
 - Lệnh tra cứu như `/deadline` hoặc `/quahan` vẫn trả kết quả khi người dùng chủ động gọi bot. Bình luận và đính kèm tệp không nằm trong danh sách thông báo tự động hiện tại.
 
@@ -66,7 +66,7 @@ Webhook phải truy cập được qua Internet. Zalo gửi secret trong header 
 
 | Quyền | API mới |
 | --- | --- |
-| Tài khoản đã đăng nhập | `GET /api/notifications/zalo/me`, `POST /api/notifications/zalo/link-code`, `DELETE /api/notifications/zalo/link`, `PATCH /api/notifications/zalo/preferences`, `POST /api/notifications/zalo/test` |
+| Tài khoản đã đăng nhập | `GET /api/notifications/zalo/me`, `POST /api/notifications/zalo/link-code`, `DELETE /api/notifications/zalo/link`, `PATCH /api/notifications/zalo/preferences` (bật lại bằng `{ "enabled": true }`), `POST /api/notifications/zalo/test` |
 | Zalo Bot Platform | `POST /api/notifications/zalo/webhook` với secret header |
 | Trưởng phòng | `GET /api/admin/zalo`, `GET /api/admin/zalo/connection`, `GET /api/admin/zalo/users`, `DELETE /api/admin/zalo/users/:id/link`, `POST /api/admin/zalo/users/:id/test` |
 | Trưởng phòng | `GET /api/admin/zalo/jobs`, `POST /api/admin/zalo/jobs/:id/retry`, `POST /api/admin/zalo/jobs/:id/cancel`, `PATCH /api/admin/zalo/config`, `POST /api/admin/zalo/announcements` |

@@ -20,7 +20,6 @@ export enum FileEntityType {
   TASK = 'TASK',
   SUBMISSION = 'SUBMISSION',
   COMMENT = 'COMMENT',
-  MESSAGE = 'MESSAGE',
 }
 
 export class UploadUrlDto {

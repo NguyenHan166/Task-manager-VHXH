@@ -1793,7 +1793,7 @@ export function MembersPage() {
           }
           description={
             userToToggleLock?.status === "ACTIVE"
-              ? `Tài khoản ${userToToggleLock?.displayName} (${userToToggleLock?.email}) sẽ bị chặn đăng nhập ngay lập tức. Lịch sử công việc, tin nhắn và dữ liệu đã giao của thành viên này vẫn được lưu trữ nguyên vẹn.`
+              ? `Tài khoản ${userToToggleLock?.displayName} (${userToToggleLock?.email}) sẽ bị chặn đăng nhập ngay lập tức. Lịch sử công việc và dữ liệu đã giao của thành viên này vẫn được lưu trữ nguyên vẹn.`
               : `Tài khoản ${userToToggleLock?.displayName} (${userToToggleLock?.email}) sẽ được kích hoạt lại và có thể đăng nhập bình thường vào hệ thống.`
           }
           confirmText={userToToggleLock?.status === "ACTIVE" ? "Khóa tài khoản" : "Mở khóa"}

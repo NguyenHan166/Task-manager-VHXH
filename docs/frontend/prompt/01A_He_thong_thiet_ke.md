@@ -1,6 +1,6 @@
 # Prompt 01A — Thiết kế thị giác và design system
 
-Tiếp tục **dự án hiện tại** sau Prompt 01. Đây là chỉ dẫn thiết kế bắt buộc cho mọi màn hình ở các prompt tiếp theo. Hãy tạo token giao diện và bộ component dùng chung ngay bây giờ; sau đó áp dụng nhất quán cho app shell, dashboard, danh sách, form, lịch, báo cáo và chat. Ảnh `misa-reference.png` là tham chiếu về bố cục dashboard: sidebar trái, topbar, thẻ tổng quan, donut chart và danh sách việc. Sản phẩm mang tên **Office Workspace** với diện mạo riêng, rõ ràng và chuyên nghiệp cho môi trường công sở Việt Nam.
+Tiếp tục **dự án hiện tại** sau Prompt 01. Đây là chỉ dẫn thiết kế bắt buộc cho mọi màn hình ở các prompt tiếp theo. Hãy tạo token giao diện và bộ component dùng chung ngay bây giờ; sau đó áp dụng nhất quán cho app shell, dashboard, danh sách, form, lịch và báo cáo. Ảnh `misa-reference.png` là tham chiếu về bố cục dashboard: sidebar trái, topbar, thẻ tổng quan, donut chart và danh sách việc. Sản phẩm mang tên **Office Workspace** với diện mạo riêng, rõ ràng và chuyên nghiệp cho môi trường công sở Việt Nam.
 
 ## 1. Phong cách tổng thể
 
@@ -71,7 +71,6 @@ Tạo hoặc cấu hình các component: `AppShell`, `PageHeader`, `SectionHeade
 - **Danh sách công việc:** page header + nút tạo, thanh tìm kiếm/lọc, tab List/Kanban, vùng dữ liệu. Bộ lọc không che bảng; trên mobile mở trong sheet.
 - **Chi tiết công việc:** 2 cột desktop khoảng 8/4: nội dung, kết quả, bình luận, lịch sử ở trái; người phụ trách, hạn, tiến độ, hành động ở phải. Mobile xếp dọc, các hành động chính vẫn dễ thấy.
 - **Báo cáo:** bộ lọc trên cùng, KPI tổng, biểu đồ, bảng chi tiết; biểu đồ có legend và số thật lấy từ selector.
-- **Chat:** danh sách hội thoại trái, nội dung chat phải; mobile dùng hai màn liên tiếp để đủ không gian đọc.
 
 ## 6. Responsive và trạng thái tương tác
 

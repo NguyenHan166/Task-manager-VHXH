@@ -6,6 +6,7 @@ import {
   Button,
   EmptyState,
   PageHeader,
+  PaginationBar,
   PriorityBadge,
   StatusBadge,
 } from "../../components/ui";
@@ -16,25 +17,24 @@ import { formatDateTimeVN } from "../../shared/datetime";
 import {
   Archive,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Clock3,
   FileCheck2,
   Search,
 } from "lucide-react";
 
-const PAGE_SIZE = 12;
+const DEFAULT_PAGE_SIZE = 10;
 
 export function ArchivedTasksPage() {
   const { currentUser, users } = useSession();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [retryCount, setRetryCount] = useState(0);
   const [result, setResult] = useState<Page<Task>>({
     items: [],
     total: 0,
     page: 1,
-    pageSize: PAGE_SIZE,
+    pageSize: DEFAULT_PAGE_SIZE,
   });
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +54,7 @@ export function ArchivedTasksPage() {
             archived: true,
             search: search.trim() || undefined,
             page,
-            pageSize: PAGE_SIZE,
+            pageSize,
             sortBy: "UPDATED_AT",
             sortDirection: "DESC",
           },
@@ -72,9 +72,9 @@ export function ArchivedTasksPage() {
       live = false;
       window.clearTimeout(timer);
     };
-  }, [currentUser, page, retryCount, search]);
+  }, [currentUser, page, pageSize, retryCount, search]);
 
-  const totalPages = Math.max(1, Math.ceil(result.total / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(result.total / pageSize));
 
   return (
     <AppShell>
@@ -251,33 +251,19 @@ export function ArchivedTasksPage() {
           </div>
 
           {!isLoading && !error && result.total > 0 && (
-            <footer className="flex flex-col gap-3 border-t border-border/60 px-4 py-3 text-xs text-text-secondary sm:flex-row sm:items-center sm:justify-between sm:px-5">
-              <span>
-                Hiển thị <strong>{result.items.length}</strong> trong <strong>{result.total}</strong> công việc
-              </span>
-              <div className="flex items-center gap-2 self-end sm:self-auto">
-                <span>Trang {page} / {totalPages}</span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  aria-label="Trang trước"
-                  disabled={page <= 1}
-                  onClick={() => setPage((value) => Math.max(1, value - 1))}
-                  className="h-8 w-8 p-0"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  aria-label="Trang sau"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((value) => Math.min(totalPages, value + 1))}
-                  className="h-8 w-8 p-0"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
+            <footer className="border-t border-border/60 p-4 sm:px-5">
+              <PaginationBar
+                currentPage={page}
+                totalPages={totalPages}
+                pageSize={pageSize}
+                pageSizeOptions={[10, 20, 50, 100]}
+                onPageChange={setPage}
+                onPageSizeChange={(nextSize) => {
+                  setPageSize(nextSize);
+                  setPage(1);
+                }}
+                className="border-0 p-0 shadow-none bg-transparent"
+              />
             </footer>
           )}
         </section>

@@ -73,7 +73,6 @@ export function ManagerDashboard() {
     const [isDecidingReq, setIsDecidingReq] = useState(false);
 
     const loadData = async () => {
-        setIsLoading(true);
         try {
             if (isMockMode) {
               const [allTasks, allProjects, allParticipants, allRequests] = await Promise.all([

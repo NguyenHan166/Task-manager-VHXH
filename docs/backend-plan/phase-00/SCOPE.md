@@ -29,7 +29,6 @@
 | Việc con tối đa 2 cấp | P1 · 09 | `POST /api/tasks/:id/subtasks` | `/tasks/:id` | BE+FE | UI/mock đã có; chưa mở trong API P0 |
 | Đề nghị gia hạn/đổi chủ trì và quyết định | P1 · 09 | `POST /api/tasks/:id/deadline-requests`, `/deadline-requests/:requestId/decision`, `/assignee-requests`, `/assignee-requests/:requestId/decision` | `/tasks/:id`, `/approvals` | BE+FE | UI/mock đã có; D-11 giữ P1 |
 | Mẫu/kỳ định kỳ, sinh việc và nộp theo luồng chung | P1 · 09 | `/api/recurrence-rules`, `/api/recurrence-instances`; nộp tại `POST /api/tasks/:id/submissions` | `/recurrence`, `/tasks/:id` | BE+FE | UI/mock đã có; chưa mở trong API P0 |
-| Chat 1–1/nhóm, chưa đọc, file chat | P1 · 09 | `/api/chat/rooms`, `/api/chat/rooms/:id/messages`, `/api/chat/rooms/:id/read`; file theo MESSAGE | `/chat` | BE+FE | UI/mock đã có; chưa mở trong API P0 |
 | Tìm kiếm nâng cao theo project và cộng tác | P1 · 09 | `GET /api/tasks` (filter mở rộng) | `/tasks`, `/projects/:id` | BE+FE | UI/mock đã có; nối sau Phase 09 |
 | Phê duyệt nhiều bước, Gantt/phụ thuộc, Lark Base, tài liệu cộng tác, AI | P2 · backlog | Chưa định nghĩa | Chưa có route chuẩn | Product+BE+FE | Chưa mở |
 | Email/Zalo và scale ngang/queue | P2 · backlog | Chưa định nghĩa | Chưa có route chuẩn | Product+BE | Chưa mở |

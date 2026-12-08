@@ -4,13 +4,7 @@ import { Prisma } from '@prisma/client';
 import { TaskAccessPolicy } from '../../../common/auth/task-access.policy';
 import { PrismaService } from '../../../database/prisma.service';
 import { ZaloApi } from './zalo-api';
-import {
-  DAY,
-  localClock,
-  localTime,
-  nextAllowed,
-  preferences,
-} from './zalo-domain';
+import { DAY, localClock, localTime, receivesZaloKind } from './zalo-domain';
 import { reminderFilter, ZALO_REMINDERS } from './zalo-task-summaries';
 
 @Injectable()
@@ -46,6 +40,7 @@ export class ZaloScheduleService {
 
   async schedule(now: Date) {
     const { day } = localClock(now);
+    const expiresAt = new Date(localTime(day).getTime() + DAY);
     const linked = await this.db.zaloLink.findMany({
       where: {
         botId: this.api.botId,
@@ -57,48 +52,26 @@ export class ZaloScheduleService {
     });
     for (const link of linked) {
       const user = { ...link.user, username: link.user.email, sessionId: '' };
-      const pref = preferences(link.preferences);
-      const isDue = (time: string) => {
-        const start = nextAllowed(localTime(day, time), pref).getTime();
-        return now.getTime() >= start && now.getTime() < start + DAY;
-      };
       const jobs: Prisma.ZaloJobCreateManyInput[] = [];
-      const add = (
-        kind: string,
-        bucket = day,
-        priority = -1,
-        taskId?: string,
-      ) =>
-        jobs.push({
-          userId: user.id,
-          kind,
-          taskId,
-          key: `schedule:${kind}:${user.id}:${bucket}`,
-          priority,
-          expiresAt: new Date(localTime(day).getTime() + DAY),
+      for (const kind of ZALO_REMINDERS) {
+        if (!receivesZaloKind(link.preferences, kind)) continue;
+        const key = `schedule:${kind}:${user.id}:${day}`;
+        // Check for either a grouped reminder or a legacy reminder for an individual task.
+        const existing = await this.db.zaloJob.findFirst({
+          where: { userId: user.id, kind, key: { startsWith: key } },
+          select: { id: true },
         });
-      if (isDue(pref.reminderTime)) {
-        for (const kind of ZALO_REMINDERS) {
-          if (!pref.types[kind]) continue;
-          const tasks = await this.db.task.findMany({
-            where: {
-              AND: [
-                reminderFilter(user, kind, day),
-                this.access.readableTaskWhere(user),
-              ],
-            },
-            orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
-            select: { id: true, dueAt: true },
-            take: 100,
-          });
-          if (!tasks.length) continue;
-          if (pref.groupUpdates)
-            add(kind, day, ['OVERDUE', 'DUE_TODAY'].includes(kind) ? 2 : -1);
-          else
-            for (const task of tasks) {
-              add(kind, `${day}:${task.id}`, 0, task.id);
-            }
-        }
+        if (existing) continue;
+        const task = await this.db.task.findFirst({
+          where: {
+            AND: [
+              reminderFilter(user, kind, day),
+              this.access.readableTaskWhere(user),
+            ],
+          },
+          select: { id: true },
+        });
+        if (task) jobs.push({ userId: user.id, kind, key, priority: 2, expiresAt });
       }
       if (jobs.length)
         await this.db.zaloJob.createMany({ data: jobs, skipDuplicates: true });

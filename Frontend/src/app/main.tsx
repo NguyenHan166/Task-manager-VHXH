@@ -16,7 +16,6 @@ import { ProjectsPage } from "../features/projects/ProjectsPage";
 import { ProjectDetailPage } from "../features/projects/ProjectDetailPage";
 import { CalendarPage } from "../features/calendar/CalendarPage";
 import { RecurrencePage } from "../features/recurrence/RecurrencePage";
-import { ChatPage } from "../features/chat/ChatPage";
 import { FilesPage } from "../features/files/FilesPage";
 import { NotificationsPage } from "../features/notifications/NotificationsPage";
 import { ProfilePage } from "../features/profile/ProfilePage";
@@ -91,9 +90,6 @@ ReactDOM.createRoot(rootElement).render(
 
             {/* Calendar (Prompt 06) */}
             <Route path="/calendar" element={<CalendarPage />} />
-
-            {/* Chat (Prompt 07) */}
-            <Route path="/chat" element={<ChatPage />} />
 
             {/* Files (Prompt 07) */}
             <Route path="/files" element={<FilesPage />} />

@@ -3,6 +3,8 @@ import { useParams, Link, useNavigate } from "react-router-dom";
 import { AppShell } from "../../components/layout/AppShell";
 import { useSession } from "../auth/SessionContext";
 import { workspaceRepository, httpRepository, isMockMode } from "../../shared/repository";
+import { ApiError } from "../../shared/api-client";
+import type { RepositoryChange } from "../../shared/http-repository";
 import { canSeeTask } from "../../shared/data-contract";
 import { joinTaskRoom } from "../../shared/realtime";
 import type {
@@ -79,6 +81,11 @@ import {
 
 export function TaskDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const { currentUser } = useSession();
+  return <TaskDetail key={JSON.stringify([id, currentUser?.id, currentUser?.role])} id={id} />;
+}
+
+function TaskDetail({ id }: { id?: string }) {
   const navigate = useNavigate();
   const { currentUser, isLeader, isManager } = useSession();
   const { showToast } = useToast();
@@ -100,6 +107,8 @@ export function TaskDetailPage() {
   const [commentAttachments, setCommentAttachments] = useState<Record<string, FileObject[]>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [isForbidden, setIsForbidden] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const retryLoad = useRef<() => void>(() => {});
 
   // Subtasks & Hierarchy state
   const [subtasks, setSubtasks] = useState<Task[]>([]);
@@ -188,124 +197,194 @@ export function TaskDetailPage() {
 
   const [isSubmittingAction, setIsSubmittingAction] = useState(false);
 
-  const loadAllTaskData = async () => {
+  useEffect(() => {
     if (!id || !currentUser) return;
-    setIsLoading(true);
-    setIsForbidden(false);
-    try {
+    const taskId = id;
+    const viewer = currentUser;
+    let active = true;
+    let running = false;
+    let pending: RepositoryChange | "full" | null = null;
+    let visibleTask: Task | null = null;
+    let eventIds = new Set<string>();
+
+    const showTask = (next: Task | null) => {
+      visibleTask = next;
+      setTask(next);
+      if (!next) eventIds.clear();
+    };
+
+    const showEvents = (next: TaskEvent[]) => {
+      eventIds = new Set(next.map((event) => event.id));
+      setEvents(next);
+    };
+
+    const readTask = async () => {
+      try {
+        const [foundTask, parts] = await Promise.all([
+          workspaceRepository.getTaskById(taskId),
+          workspaceRepository.getParticipants(taskId),
+        ]);
+        if (!active) return null;
+        const pendingInvitation = parts.some(
+          (part) => part.userId === viewer.id && part.invitationStatus === "PENDING",
+        );
+        const forbidden = !!foundTask && !canSeeTask(foundTask, viewer, parts) && !pendingInvitation;
+        setIsForbidden(forbidden);
+        if (!foundTask || forbidden) {
+          showTask(null);
+          return null;
+        }
+        return { foundTask, parts };
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+          if (active) {
+            setIsForbidden(error.status === 403);
+            showTask(null);
+          }
+          return null;
+        }
+        throw error;
+      }
+    };
+
+    const loadAll = async (detail?: Awaited<ReturnType<typeof readTask>>) => {
+      const result = detail === undefined ? await readTask() : detail;
+      if (!result || !active) return;
+      const { foundTask, parts } = result;
       const [
-        foundTask,
-        parts,
-        allUsers,
-        allEvents,
-        taskComments,
-        taskSubs,
-        taskApps,
-        taskDeadlines,
-        taskAssignees,
-        allFiles,
+        allUsers, allEvents, taskComments, taskSubs, taskApps,
+        taskDeadlines, taskAssignees, allFiles, allTasks, taskProject,
       ] = await Promise.all([
-        workspaceRepository.getTaskById(id),
-        workspaceRepository.getParticipants(id),
         workspaceRepository.getUsers(),
-        workspaceRepository.getEvents(id),
-        workspaceRepository.getComments(id),
-        workspaceRepository.getSubmissions(id),
-        workspaceRepository.getApprovals(id),
-        workspaceRepository.getDeadlineRequests(id),
-        workspaceRepository.getAssigneeRequests(id),
+        workspaceRepository.getEvents(taskId),
+        workspaceRepository.getComments(taskId),
+        workspaceRepository.getSubmissions(taskId),
+        workspaceRepository.getApprovals(taskId),
+        workspaceRepository.getDeadlineRequests(taskId),
+        workspaceRepository.getAssigneeRequests(taskId),
         workspaceRepository.getFiles(),
+        workspaceRepository.getTasks(),
+        foundTask.projectId ? workspaceRepository.getProjectById(foundTask.projectId) : null,
       ]);
-
-      if (!foundTask) {
-        setTask(null);
-        return;
-      }
-
-      // Check permission strictly (allow view if permitted or if pending invitation)
-      const isInvitedPending = parts.some(
-        (p) => p.userId === currentUser.id && p.invitationStatus === "PENDING"
-      );
-      const canView = canSeeTask(foundTask, currentUser, parts) || isInvitedPending;
-      if (!canView) {
-        setIsForbidden(true);
-        return;
-      }
+      if (!active) return;
 
       const [taskLinks, submissionLinkGroups, commentLinkGroups] = await Promise.all([
-        workspaceRepository.getFileLinks("TASK", id),
+        workspaceRepository.getFileLinks("TASK", taskId),
         Promise.all(taskSubs.map((submission) => workspaceRepository.getFileLinks("SUBMISSION", submission.id))),
         Promise.all(taskComments.map((comment) => workspaceRepository.getFileLinks("COMMENT", comment.id))),
       ]);
-      const submissionLinks = submissionLinkGroups.flat();
-      const commentLinks = commentLinkGroups.flat();
+      if (!active) return;
 
-      setTask(foundTask);
-      setProgressInput(foundTask.progressPercent);
-      setIsBlockedInput(foundTask.isBlocked);
-      setBlockedReasonInput(foundTask.blockedReason || "");
+      const parent = allTasks.find((entry) => entry.id === foundTask.parentTaskId) ?? null;
+      const linkedFileIds = new Set([...taskLinks, ...submissionLinkGroups.flat()].map((link) => link.fileId));
+      const commentFilesById: Record<string, FileObject[]> = {};
+      for (const [index, comment] of taskComments.entries()) {
+        const fileIds = new Set(commentLinkGroups[index].map((link) => link.fileId));
+        commentFilesById[comment.id] = allFiles.filter((file) => fileIds.has(file.id));
+      }
+
+      showTask(foundTask);
+      showEvents(allEvents);
       setParticipants(parts);
       setUsers(allUsers);
-      setEvents(allEvents);
       setComments(taskComments);
       setSubmissions(taskSubs);
       setApprovals(taskApps);
       setDeadlineRequests(taskDeadlines);
       setAssigneeRequests(taskAssignees);
+      setSubtasks(allTasks.filter((entry) => entry.parentTaskId === taskId));
+      setParentTask(parent);
+      setGrandParentTask(allTasks.find((entry) => entry.id === parent?.parentTaskId) ?? null);
+      setProject(taskProject);
+      setFiles(allFiles.filter((file) => linkedFileIds.has(file.id)));
+      setCommentAttachments(commentFilesById);
+    };
 
-      // Load subtasks and hierarchy
-      const allTasks = await workspaceRepository.getTasks();
-      const mySubtasks = allTasks.filter((t) => t.parentTaskId === foundTask.id);
-      setSubtasks(mySubtasks);
+    const refresh = async (change: RepositoryChange | "full") => {
+      if (change === "full" || !visibleTask) return loadAll();
 
-      let pTask: Task | null = null;
-      let gpTask: Task | null = null;
-      if (foundTask.parentTaskId) {
-        const foundParent = allTasks.find((t) => t.id === foundTask.parentTaskId);
-        if (foundParent) {
-          pTask = foundParent;
-          if (foundParent.parentTaskId) {
-            const foundGrandParent = allTasks.find((t) => t.id === foundParent.parentTaskId);
-            if (foundGrandParent) {
-              gpTask = foundGrandParent;
-            }
-          }
+      const currentVersion = visibleTask.version;
+      if (change.type === "task-progress") {
+        const next = change.task;
+        if (next.version === currentVersion && currentVersion !== undefined) return;
+        // A version gap can include changes to related data.
+        if (currentVersion === undefined || next.version !== currentVersion + 1) return loadAll();
+        showTask(next);
+        const nextEvents = await workspaceRepository.getEvents(taskId);
+        if (active) showEvents(nextEvents);
+        return;
+      }
+
+      const { update } = change;
+      if (!update.progressOnly) return loadAll();
+      if (eventIds.has(update.eventId) && update.version === currentVersion) return;
+      if (
+        currentVersion === undefined ||
+        (update.version !== currentVersion && update.version !== currentVersion + 1)
+      ) return loadAll();
+
+      const detail = await readTask();
+      if (!detail || !active) return;
+      if (detail.foundTask.version !== update.version) return loadAll(detail);
+      const nextEvents = await workspaceRepository.getEvents(taskId);
+      if (!active) return;
+      const onlyProgress = nextEvents.every((event) =>
+        eventIds.has(event.id) || ["PROGRESS_UPDATED", "BLOCKED", "UNBLOCKED"].includes(event.kind),
+      );
+      if (!onlyProgress) return loadAll(detail);
+      showTask(detail.foundTask);
+      showEvents(nextEvents);
+    };
+
+    const drain = async () => {
+      running = true;
+      while (active && pending) {
+        const change = pending;
+        pending = null;
+        try {
+          await refresh(change);
+          if (active) setLoadError(null);
+        } catch (error) {
+          if (!active) break;
+          const message = error instanceof Error ? error.message : "Không thể tải công việc.";
+          if (visibleTask) showToast(message, "error");
+          else setLoadError(message);
+        } finally {
+          if (active) setIsLoading(false);
         }
       }
-      setParentTask(pTask);
-      setGrandParentTask(gpTask);
+      running = false;
+    };
 
-      if (foundTask.projectId) {
-        const p = await workspaceRepository.getProjectById(foundTask.projectId);
-        setProject(p);
-      } else {
-        setProject(null);
+    const requestRefresh = (change?: RepositoryChange) => {
+      if (!active) return;
+      if (change?.type === "task-progress" && change.task.id !== taskId) return;
+      if (change?.type === "task-updated") {
+        const { update } = change;
+        if (update.entityId !== taskId) return;
+        if (update.progressOnly && update.version === visibleTask?.version && eventIds.has(update.eventId)) return;
+        if (
+          update.progressOnly && pending && pending !== "full" &&
+          pending.type === "task-updated" && pending.update.progressOnly &&
+          pending.update.version === update.version
+        ) return;
       }
+      pending = pending === null && change ? change : "full";
+      if (!running) void drain();
+    };
 
-      // Filter files linked to this task or its submissions
-      const subIds = new Set(taskSubs.map((s) => s.id));
-      const relevantLinks = [...taskLinks, ...submissionLinks].filter(
-        (link) => (link.entityType === "TASK" && link.entityId === id) ||
-          (link.entityType === "SUBMISSION" && subIds.has(link.entityId))
-      );
-      const linkedFileIds = new Set(relevantLinks.map((l) => l.fileId));
-      setFiles(allFiles.filter((f) => linkedFileIds.has(f.id)));
-      const commentFilesById: Record<string, FileObject[]> = {};
-      for (const comment of taskComments) {
-        const fileIds = new Set(commentLinks.filter((link) => link.entityId === comment.id).map((link) => link.fileId));
-        commentFilesById[comment.id] = allFiles.filter((file) => fileIds.has(file.id));
-      }
-      setCommentAttachments(commentFilesById);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadAllTaskData();
-    const unsub = workspaceRepository.subscribe(loadAllTaskData);
-    return unsub;
-  }, [id, currentUser]);
+    retryLoad.current = () => {
+      setLoadError(null);
+      setIsLoading(true);
+      requestRefresh();
+    };
+    const unsubscribe = workspaceRepository.subscribe(requestRefresh);
+    requestRefresh();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [id, currentUser, showToast]);
 
   useEffect(() => {
     if (isMockMode || !task?.id || task.archivedAt) return;
@@ -351,7 +430,6 @@ export function TaskDetailPage() {
         }
       }
       setCommentFiles([]);
-      await loadAllTaskData().catch(() => undefined);
       if (failedFiles.length > 0) {
         showToast(`Đã gửi bình luận, nhưng ${failedFiles.length} tệp đính kèm chưa tải được. ${failedFiles.join("; ")}`, "error");
       } else {
@@ -849,7 +927,6 @@ export function TaskDetailPage() {
           : "Đã từ chối lời mời tham gia",
         "success"
       );
-      await loadAllTaskData();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Thao tác thất bại";
       showToast(msg, "error");
@@ -870,7 +947,6 @@ export function TaskDetailPage() {
         "Người được giao xác nhận hoàn tất công việc"
       );
       showToast(`Đã hoàn tất công việc [${task.code}]`, "success");
-      await loadAllTaskData();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Thao tác thất bại";
       showToast(msg, "error");
@@ -909,7 +985,6 @@ export function TaskDetailPage() {
       setSubtaskTitle("");
       setSubtaskDeliverable("");
       setSubtaskDueDate("");
-      await loadAllTaskData();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Không thể tạo việc con";
       showToast(msg, "error");
@@ -940,6 +1015,18 @@ export function TaskDetailPage() {
             <div className="lg:col-span-8 h-96 bg-slate-200 rounded animate-pulse" />
             <div className="lg:col-span-4 h-96 bg-slate-200 rounded animate-pulse" />
           </div>
+        </div>
+      </AppShell>
+    );
+  }
+
+  if (loadError && !task) {
+    return (
+      <AppShell>
+        <div role="alert" className="space-y-3 py-12 text-center">
+          <h2 className="font-semibold">Không thể tải công việc</h2>
+          <p className="text-sm text-text-secondary">{loadError}</p>
+          <Button variant="outline" onClick={() => retryLoad.current()}>Thử lại</Button>
         </div>
       </AppShell>
     );
@@ -1134,7 +1221,12 @@ export function TaskDetailPage() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setShowProgressModal(true)}
+                  onClick={() => {
+                    setProgressInput(task.progressPercent);
+                    setIsBlockedInput(task.isBlocked);
+                    setBlockedReasonInput(task.blockedReason ?? "");
+                    setShowProgressModal(true);
+                  }}
                   className="gap-1.5 text-brand-700 border-brand-300 hover:bg-brand-50"
                 >
                   <TrendingUp className="w-3.5 h-3.5 text-brand-700" /> Cập nhật tiến độ

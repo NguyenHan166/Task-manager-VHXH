@@ -26,7 +26,7 @@
 | `PATCH /settings`, `GET /audit-logs`, `GET /backup` | M | — | — | Audit quản trị tách khỏi task event; backup chỉ metadata an toàn |
 | `GET /files`, `/files/:id/download-url` | Theo entity | Theo entity | Theo entity | File READY có liên kết còn hiệu lực; quyền kiểm tra lại tại thời điểm cấp URL |
 | `POST /files/upload-url`, `/complete`; `DELETE /files/:id` | Theo entity | Theo entity | Theo entity | Upload cần quyền ghi task và uploader là actor; remove do uploader hoặc lãnh đạo có quyền trên task; không xóa link người khác ngoài quyền |
-| `GET /notifications`, read-one/read-all | Chính mình | Chính mình | Chính mình | Không tiết lộ entity nếu quyền task/chat đã bị thu hồi |
+| `GET /notifications`, read-one/read-all | Chính mình | Chính mình | Chính mình | Không tiết lộ task nếu quyền đã bị thu hồi |
 
 ## Command nhiệm vụ: role × loại × status × quan hệ
 
@@ -71,7 +71,6 @@ TEAM/PERSONAL ở P1 dùng `TODO → IN_PROGRESS → DONE` qua `/start` hoặc `
 | Project list/detail, calendar | Theo task | Theo task | Theo task | Lãnh đạo thấy metadata project; STAFF thấy project có task được xem hoặc do mình sở hữu, nhưng chỉ các task qua ACL |
 | Recurrence rule create/update/toggle/delete/generate | Có | Có | — | STAFF không sinh kỳ; unique `(ruleId,periodKey)` |
 | Recurrence rule/instance read | Có | Có | Kỳ liên quan | STAFF chỉ thấy rule/kỳ được giao; task phát sinh vẫn qua ACL |
-| Chat create room, list/read/send/read marker | Thành viên | Thành viên | Thành viên | Tạo room bằng người dùng ACTIVE; sau đó chỉ member hiện tại đọc/gửi/join socket/tải file |
 
 ## State machine OFFICIAL
 

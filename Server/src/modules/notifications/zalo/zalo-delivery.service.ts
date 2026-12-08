@@ -10,13 +10,11 @@ import {
   ACTIVE_TASK_STATES,
   DAY,
   EVENT_KINDS,
-  IMPORTANT_KINDS,
   limitedMessage,
   localClock,
   localTime,
-  nextAllowed,
   objectOf,
-  preferences,
+  receivesZaloKind,
   renderZalo,
   ZALO_TITLES,
   ZaloKind,
@@ -68,7 +66,6 @@ export const settingsOf = (value: unknown) => {
       1_000_000,
     ),
     userDailyLimit: limit('userDailyLimit', 12, 100),
-    allowUrgent: row.allowUrgent === true,
   };
 };
 
@@ -194,7 +191,20 @@ export class ZaloDeliveryService {
       });
       if (await this.providerPaused(tx, now)) return null;
       const job = await tx.zaloJob.findFirst({
-        where: { status: 'PENDING', nextAttemptAt: { lte: now } },
+        where: {
+          status: 'PENDING',
+          OR: [
+            { nextAttemptAt: { lte: now } },
+            {
+              // Legacy quiet hours delayed these unsent automatic jobs without an error code.
+              createdAt: { lte: now },
+              attempts: 0,
+              errorCode: null,
+              startedAt: null,
+              OR: [{ key: { startsWith: 'event:' } }, { key: { startsWith: 'schedule:' } }],
+            },
+          ],
+        },
         orderBy: [
           { priority: 'desc' },
           { nextAttemptAt: 'asc' },
@@ -227,37 +237,16 @@ export class ZaloDeliveryService {
       return;
     }
     const explicit = EXPLICIT_KINDS.has(job.kind);
-    const pref = preferences(link.preferences);
-    const kind =
-      job.kind === 'URGENT' ? 'ANNOUNCEMENT' : (job.kind as ZaloKind);
+    const kind = job.kind === 'URGENT' ? 'ANNOUNCEMENT' : job.kind;
+    if (!explicit && (!link.enabled || !receivesZaloKind(link.preferences, kind))) {
+      await this.finish(job.id, {
+        status: 'SKIPPED',
+        errorCode: 'PREFERENCE_DISABLED',
+      });
+      return;
+    }
     const config = await this.db.zaloConfig.findUnique({ where: { id: 1 } });
     const settings = settingsOf(config?.settings);
-    if (!explicit) {
-      const urgent = job.kind === 'URGENT';
-      if (
-        !link.enabled ||
-        !pref.types[kind] ||
-        (pref.importantOnly && !urgent && !IMPORTANT_KINDS.has(kind))
-      ) {
-        await this.finish(job.id, {
-          status: 'SKIPPED',
-          errorCode: 'PREFERENCE_DISABLED',
-        });
-        return;
-      }
-      const allowed =
-        urgent && pref.allowUrgent && settings.allowUrgent
-          ? now
-          : nextAllowed(now, pref);
-      if (allowed > now) {
-        await this.finish(job.id, {
-          status: 'PENDING',
-          nextAttemptAt: allowed,
-          startedAt: null,
-        });
-        return;
-      }
-    }
     const text = await this.compose(
       job,
       { ...link.user, username: link.user.email, sessionId: '' },
@@ -293,8 +282,9 @@ export class ZaloDeliveryService {
         current.user.status !== 'ACTIVE'
       )
         return 'UNLINKED';
-      if (!explicit && !current.enabled) return 'PREFERENCE_DISABLED';
-      if (pref.groupUpdates && job.kind === 'TASK_UPDATED' && job.taskId) {
+      if (!explicit && (!current.enabled || !receivesZaloKind(current.preferences, kind)))
+        return 'PREFERENCE_DISABLED';
+      if (job.kind === 'TASK_UPDATED' && job.taskId) {
         const duplicate = await tx.zaloJob.findFirst({
           where: {
             userId: job.userId,

@@ -45,7 +45,6 @@ export function ProjectsPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const loadData = async () => {
-    setIsLoading(true);
     try {
       const [projList, taskList, partList] = await Promise.all([
         workspaceRepository.getProjects(),

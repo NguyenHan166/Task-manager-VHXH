@@ -14,6 +14,7 @@ import {
   localClock,
   localTime,
   objectOf,
+  receivesZaloKind,
   renderZalo,
   secretMatches,
   ZALO_TITLES,
@@ -363,9 +364,7 @@ export class ZaloAdminService {
       select: { userId: true, preferences: true },
     });
     const candidates = recipients.filter(
-      (link) =>
-        objectOf(objectOf(link.preferences).types).ANNOUNCEMENT !== false &&
-        (input.urgent || objectOf(link.preferences).importantOnly !== true),
+      (link) => receivesZaloKind(link.preferences, 'ANNOUNCEMENT'),
     );
     const text = `${input.title.trim()}\n${input.text.trim()}`;
     const key = input.requestId || randomUUID();

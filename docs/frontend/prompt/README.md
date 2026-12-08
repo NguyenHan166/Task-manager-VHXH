@@ -26,7 +26,7 @@ Nguồn nghiệp vụ: [`../../TONG_QUAN_UNG_DUNG_QUAN_LY_CONG_VIEC_NOI_BO.md`](
 | `04_Danh_sach_chi_tiet_cong_viec.md` | List, Kanban, bộ lọc, chi tiết, bình luận |
 | `05_Luong_giao_nop_duyet.md` | Tạo/giao/bắt đầu/nộp/duyệt/trả lại/gia hạn/hủy |
 | `06_Du_an_lich_viec.md` | Dự án, lịch, việc nhóm và việc cá nhân |
-| `07_Thong_bao_chat_file.md` | Thông báo, chat mock, tệp đính kèm mock |
+| `07_Thong_bao_file.md` | Thông báo và tệp đính kèm mock |
 | `08_Bao_cao_quan_tri.md` | Báo cáo, thành viên, cài đặt, audit |
 | `09_Ra_soat_UX.md` | Responsive, accessibility, trạng thái lỗi, tính nhất quán |
 | `10_Ban_giao_backend.md` | Kiểm kê màn hình, hợp đồng API và điểm cần chốt |

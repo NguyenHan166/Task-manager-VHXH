@@ -21,7 +21,6 @@ import {
   CheckCheck,
   Clock,
   ExternalLink,
-  MessageSquare,
   Users,
   BellRing,
   Lock,
@@ -99,7 +98,7 @@ export function NotificationsPage() {
 
       const action = getNotificationAction(n);
       if (markOnly || !action) return;
-      if (!isMockMode || n.entityType === "CHAT" || !n.entityId) {
+      if (!isMockMode || !n.entityId) {
         navigate(action.to);
         return;
       }
@@ -289,7 +288,6 @@ export function NotificationsPage() {
             {page?.items.map((n) => {
               const isUnread = !n.readAt;
               const isInvite = n.type === "TEAM_INVITED";
-              const isChat = n.entityType === "CHAT";
               const action = getNotificationAction(n);
 
               return (
@@ -316,11 +314,6 @@ export function NotificationsPage() {
                         {isInvite && (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200 flex items-center gap-1">
                             <Users className="w-3 h-3" /> Lời mời việc nhóm
-                          </span>
-                        )}
-                        {isChat && (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200 flex items-center gap-1">
-                            <MessageSquare className="w-3 h-3" /> Tin nhắn
                           </span>
                         )}
                       </div>

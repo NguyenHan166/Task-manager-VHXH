@@ -95,12 +95,14 @@ enum NotificationType {
   REQUEST_DECIDED
   COMMENT_ADDED
   TEAM_INVITED
+  // Legacy value: retained only so existing PostgreSQL rows remain readable.
   CHAT_MESSAGE
 }
 
 enum RealtimeOutboxType {
   NOTIFICATION_NEW
   TASK_UPDATED
+  // Legacy value: no active publisher creates message events.
   MESSAGE_NEW
 }
 
@@ -147,6 +149,7 @@ model User {
   realtimeOutbox        RealtimeOutbox[]
   uploadedFiles         FileObject[]
   audits                AuditLog[]
+  // Legacy chat relations are retained for existing records; chat is no longer an active feature.
   chatMemberships       ChatRoomMember[]
   chatMessages          ChatMessage[]
   recurrenceRules       RecurrenceRule[]
@@ -395,6 +398,7 @@ model Notification {
   id              String           @id @default(uuid()) @db.Uuid
   recipientId     String           @map("recipient_id") @db.Uuid
   taskId          String?          @map("task_id") @db.Uuid
+  // Legacy chat reference; active notifications use taskId.
   chatRoomId      String?          @map("chat_room_id") @db.Uuid
   type            NotificationType
   title           String
@@ -507,6 +511,7 @@ model RealtimeOutbox {
   taskId          String?            @map("task_id") @db.Uuid
   recipientId     String?            @map("recipient_id") @db.Uuid
   notificationId  String?            @unique @map("notification_id") @db.Uuid
+  // Legacy fields kept to preserve and inspect existing outbox rows.
   messageId       String?            @map("message_id") @db.Uuid
   chatRoomId      String?            @map("chat_room_id") @db.Uuid
   attempts        Int                @default(0)
@@ -566,6 +571,7 @@ model FileLink {
   taskId       String?         @map("task_id") @db.Uuid
   submissionId String?         @map("submission_id") @db.Uuid
   commentId    String?         @map("comment_id") @db.Uuid
+  // Legacy message attachment link; active file links target tasks, submissions, or comments.
   messageId    String?         @map("message_id") @db.Uuid
   createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   removedAt    DateTime?       @map("removed_at") @db.Timestamptz(3)
@@ -643,6 +649,8 @@ model RecurrenceInstanceTask {
   @@map("recurrence_instance_tasks")
 }
 
+// Retired internal-chat persistence. Keep these models until an approved migration
+// explicitly archives or removes the existing data.
 model ChatRoom {
   id        String           @id @default(uuid()) @db.Uuid
   kind      String           @db.VarChar(10)

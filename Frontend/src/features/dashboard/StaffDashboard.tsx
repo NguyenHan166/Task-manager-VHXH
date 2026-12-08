@@ -49,7 +49,6 @@ export function StaffDashboard() {
   const [isLoading, setIsLoading] = useState(true);
 
   const loadData = async () => {
-    setIsLoading(true);
     try {
       if (isMockMode) {
         const [allTasks, allParts] = await Promise.all([

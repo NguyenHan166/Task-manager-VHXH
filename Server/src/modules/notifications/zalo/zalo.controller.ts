@@ -64,20 +64,10 @@ export class ZaloController {
   }
 
   @Patch('preferences')
-  save(@CurrentUser() actor: AuthenticatedUser, @Body() input: unknown) {
-    const body = objectOf(input);
-    if (
-      typeof body.enabled !== 'boolean' ||
-      !body.preferences ||
-      typeof body.preferences !== 'object' ||
-      Array.isArray(body.preferences)
-    )
+  resume(@CurrentUser() actor: AuthenticatedUser, @Body() input: unknown) {
+    if (objectOf(input).enabled !== true)
       throw new BadRequestException('Thiết lập thông báo không hợp lệ.');
-    return this.accounts.savePreferences(
-      actor.id,
-      body.enabled,
-      body.preferences,
-    );
+    return this.accounts.resumeNotifications(actor.id);
   }
 
   @Post('test')

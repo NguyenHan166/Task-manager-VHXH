@@ -2,6 +2,8 @@
 
 **Nguồn:** D-04/D-06/D-08/D-09/D-10 tại [Phase 00](../PHASE_00_CONTRACT.md), đặc tả §7/§9, handoff §3/§4/§5/§9, FE `data-contract.ts`, `mock-seed.ts`, `task-selectors.ts`. [Fixture chuẩn](./kpi-fixture.v1.json) sinh lại bằng `build_fixture.py`; các alias `u01`/`t01` chỉ dùng trong tài liệu/seed, API và DB dùng UUID do server sinh.
 
+> Chat đã bị gỡ khỏi sản phẩm và API đang hoạt động. Các tham chiếu chat còn lưu trong lịch sử migration/DB chỉ để bảo toàn dữ liệu cũ; chưa có migration xóa bảng hoặc bản ghi.
+
 ## ERD logic
 
 ```mermaid
@@ -29,12 +31,9 @@ erDiagram
     RecurrenceRule ||--o{ RecurrenceInstance : generates
     RecurrenceInstance ||--o{ RecurrenceTask : contains
     Task ||--o{ RecurrenceTask : generated_as
-    ChatRoom ||--o{ ChatRoomMember : includes
-    ChatRoom ||--o{ ChatMessage : contains
-    ChatMessage ||--o{ FileLink : message_link
 ```
 
-`FileLink` đa hình không thể dùng một FK `entityId` tới bốn bảng. Migration tạo `file_links` với đúng một trong `task_id`, `submission_id`, `comment_id`, `message_id` (CHECK exactly one non-NULL), mỗi cột là FK thật. API vẫn trả `entityType/entityId`. Tương tự notification dùng `task_id` hoặc `chat_room_id` có CHECK, không FK đa hình mơ hồ. P0 chỉ TASK/SUBMISSION/COMMENT; MESSAGE và chat thêm ở P1. Tệp upload trước nộp có một `TASK` link tạm; transaction submit kiểm tra READY/quyền, tạo `SUBMISSION` link và gỡ link tạm. Mỗi file chỉ có một link còn hiệu lực tại một thời điểm; link cũ giữ để audit. `REMOVED` chặn URL mới ngay; object chỉ xóa sau 90 ngày khi không còn link hợp lệ hoặc có chính sách lưu lâu hơn.
+`FileLink` đa hình không thể dùng một FK `entityId` tới ba bảng đang hoạt động. API hiện dùng `TASK`, `SUBMISSION`, `COMMENT`; cột `message_id` và dữ liệu chat cũ được giữ trong PostgreSQL để tránh mất dữ liệu. Tệp upload trước nộp có một `TASK` link tạm; transaction submit kiểm tra READY/quyền, tạo `SUBMISSION` link và gỡ link tạm. Mỗi file chỉ có một link còn hiệu lực tại một thời điểm; link cũ giữ để audit. `REMOVED` chặn URL mới ngay; object chỉ xóa sau 90 ngày khi không còn link hợp lệ hoặc có chính sách lưu lâu hơn.
 
 ## Bảng, khóa và ràng buộc Prisma/PostgreSQL
 
@@ -52,12 +51,11 @@ erDiagram
 | `task_approvals` | UUID, task/submission/decider FK, decision, reason, decidedAt, `dueAtSnapshot`; reason required RETURNED | Unique `submissionId`; `(taskId,decidedAt,id)` |
 | `task_deadline_requests`, `task_assignee_requests` (P1 API) | UUID, task/requester/decider FK, proposal, reason, status, decision time/reason | Partial unique one PENDING per task per request kind; `(taskId,createdAt,id)` |
 | `task_events` | UUID, task/actor FK, kind, note, before/after JSONB, createdAt; append-only | `(taskId,createdAt,id)`; no update/delete API |
-| `notifications` | UUID, recipient FK, task/chat FK, type, title/body, readAt, businessEventId | Unique `(businessEventId,recipientId)`; `(recipientId,readAt,createdAt,id)` |
+| `notifications` | UUID, recipient FK, task FK, type, title/body, readAt, businessEventId | Unique `(businessEventId,recipientId)`; `(recipientId,readAt,createdAt,id)` |
 | `reminder_events` | UUID, task/recipient FK, type, milestoneKey, createdAt | Unique `(taskId,recipientId,reminderType,milestoneKey)` |
 | `file_objects`, `file_links` | File UUID, objectKey server-only unique, uploader FK, status UPLOADING/READY/REMOVED, size/MIME/checksum, `removedAt`; link có đúng một FK entity và `removedAt` để giữ lịch sử | Unique objectKey; `(uploadedById,status)`, FK link, partial unique một link active/file và unique `(fileId,entity)` từng loại |
 | `audit_logs` | UUID, actor nullable, action/entity, before/after redacted JSONB, createdAt; append-only | `(createdAt,id)`, `(actorId,createdAt)` |
 | P1: `recurrence_rules`, `recurrence_rule_assignees`, `recurrence_instances`, `recurrence_tasks` | Rule/assignee/instance/task có FK; `periodKey`; kỳ cũ giữ khi rule tắt | Unique `(ruleId,periodKey)` và `(instanceId,taskId)` |
-| P1: `chat_rooms`, `chat_room_members`, `chat_messages` | Room/member/message FK; lastReadAt; edit/delete soft | Unique `(roomId,userId)`; `(roomId,createdAt,id)` |
 
 Prisma schema dùng `@db.Uuid`, `@db.Timestamptz(3)`, enum, `@relation`/`@@index`/`@@unique` cho phần thể hiện được. Migration SQL bổ sung `lower(email)` unique, partial unique PENDING, CHECK đa hình file link và CHECK nghiệp vụ; ghi chúng rõ trong migration vì Prisma schema không thay thế toàn bộ ràng buộc PostgreSQL. FK lịch sử dùng RESTRICT/soft delete để không mất submission/approval/event. `Task.version` tăng trong mỗi command; update có điều kiện version hoặc khóa hàng, trả 409 khi race.
 
@@ -69,7 +67,7 @@ Trong cùng transaction tạo task: xác định năm Việt Nam tại clock ser
 
 1. Phase 01: enum; users/auth_sessions/settings/counter; projects placeholder; tasks và FK user/project/parent; participants/comments/submissions/approvals/requests/events; notifications/reminder_events; files/file_links; audit_logs; index/CHECK/partial unique. Tạo FK chu kỳ nếu có thể trì hoãn sang P1.
 2. Phase 05: nếu cần, bổ sung cột checksum/verification, index cleanup và trạng thái file; không làm mất dữ liệu UPLOADING cũ.
-3. Phase 09: recurrence và chat, `message_id` link, migration backfill có khóa; seed t14–t17. Chạy migration trên DB rỗng và bản trước, lưu rollback/restore plan.
+3. Phase 09: recurrence; các migration chat đã tồn tại là lịch sử và vẫn được giữ để bảo toàn dữ liệu, không còn là phạm vi tính năng hiện hành. Seed t14–t17. Chạy migration trên DB rỗng và bản trước, lưu rollback/restore plan.
 
 ## Quy ước thời gian và KPI
 
@@ -94,6 +92,5 @@ Trong cùng transaction tạo task: xác định năm Việt Nam tại clock ser
 |---|---|---|
 | Task/participant/comment/submission/approval/request/event | `task_id` | `canSeeTask` hoặc command policy; filter trước paginate/count |
 | Project/calendar/report | Task được join | Task ACL từng hàng; project membership không mở task PRIVATE |
-| FileLink TASK/SUBMISSION/COMMENT/MESSAGE | FK cụ thể | Đi ngược tới task/chat rồi kiểm tra ACL hiện tại; `UPLOADING/REMOVED` không tải |
+| FileLink TASK/SUBMISSION/COMMENT | FK cụ thể | Đi ngược tới task và kiểm tra ACL hiện tại; `UPLOADING/REMOVED` không tải |
 | Notification | `recipient_id` | Chỉ recipient; click entity vẫn kiểm tra ACL hiện tại |
-| Chat room/message (P1) | `chat_room_members` | Membership hiện tại trước list/get/send/socket/file |

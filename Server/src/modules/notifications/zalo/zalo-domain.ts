@@ -20,17 +20,6 @@ export const ZALO_TITLES = {
 
 export type ZaloKind = keyof typeof ZALO_TITLES;
 
-export const IMPORTANT_KINDS = new Set<ZaloKind>([
-  'TASK_ASSIGNED',
-  'ACTIVE_TASK_ASSIGNED',
-  'ASSIGNEE_CHANGED',
-  'TEAM_INVITED',
-  'SUBMISSION_RECEIVED',
-  'SUBMISSION_RETURNED',
-  'DUE_TODAY',
-  'OVERDUE',
-]);
-
 export const EVENT_KINDS = [
   'TASK_ASSIGNED',
   'TASK_UPDATED',
@@ -38,16 +27,6 @@ export const EVENT_KINDS = [
   'SUBMISSION_RECEIVED',
   'SUBMISSION_RETURNED',
 ] as const satisfies readonly ZaloKind[];
-export const TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
-export const DEFAULT_PREFS = {
-  reminderTime: '08:00',
-  quietFrom: '22:00',
-  quietTo: '07:00',
-  weekends: false,
-  groupUpdates: true,
-  importantOnly: false,
-  allowUrgent: false,
-};
 
 export function objectOf(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -55,32 +34,9 @@ export function objectOf(value: unknown): Record<string, unknown> {
     : {};
 }
 
-export function preferences(value: unknown) {
-  const raw = objectOf(value);
-  const time = (key: 'reminderTime' | 'quietFrom' | 'quietTo') => {
-    const v = raw[key];
-    return typeof v === 'string' && TIME_PATTERN.test(v)
-      ? v
-      : DEFAULT_PREFS[key];
-  };
-  const types = objectOf(raw.types);
-  return {
-    reminderTime: time('reminderTime'),
-    quietFrom: time('quietFrom'),
-    quietTo: time('quietTo'),
-    weekends: raw.weekends === true,
-    groupUpdates: raw.groupUpdates !== false,
-    importantOnly: raw.importantOnly === true,
-    allowUrgent: raw.allowUrgent === true,
-    types: Object.fromEntries(
-      Object.keys(ZALO_TITLES).map((kind) => [
-        kind,
-        typeof types[kind] === 'boolean'
-          ? types[kind]
-          : true,
-      ]),
-    ) as Record<ZaloKind, boolean>,
-  };
+export function receivesZaloKind(savedPreferences: unknown, kind: string) {
+  return Object.hasOwn(ZALO_TITLES, kind) &&
+    objectOf(objectOf(savedPreferences).types)[kind] !== false;
 }
 
 export function localClock(now: Date) {
@@ -95,33 +51,6 @@ export function localClock(now: Date) {
 
 export function localTime(day: string, time = '00:00'): Date {
   return new Date(`${day}T${time}:00+07:00`);
-}
-
-export function nextAllowed(
-  now: Date,
-  prefs: ReturnType<typeof preferences>,
-): Date {
-  const { day, time, weekday } = localClock(now);
-  const { quietFrom, quietTo } = prefs;
-  if (!prefs.weekends && (weekday === 0 || weekday === 6)) {
-    const monday = localClock(
-      new Date(now.getTime() + (weekday === 0 ? 1 : 2) * DAY),
-    ).day;
-    return nextAllowed(localTime(monday), prefs);
-  }
-  if (quietFrom === quietTo) return now;
-  if (
-    quietFrom < quietTo
-      ? time >= quietFrom && time < quietTo
-      : time >= quietFrom || time < quietTo
-  ) {
-    const endDay =
-      quietFrom > quietTo && time >= quietFrom
-        ? localClock(new Date(now.getTime() + DAY)).day
-        : day;
-    return nextAllowed(localTime(endDay, quietTo), prefs);
-  }
-  return now;
 }
 
 export function secretMatches(

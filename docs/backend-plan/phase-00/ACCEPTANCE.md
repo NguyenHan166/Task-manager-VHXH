@@ -1,5 +1,7 @@
 # Bằng chứng nghiệm thu Phase 00 — 27/10/2026
 
+> Tài liệu này ghi lại hợp đồng tại thời điểm nghiệm thu. Chat đã được gỡ khỏi sản phẩm; các tham chiếu chat trong nội dung dưới đây là lịch sử, không phải phạm vi API hiện tại.
+
 Các đầu ra này là **hợp đồng thiết kế**, không phải bằng chứng API/backend đã triển khai. Quyết định D-01–D-11 ở [Phase 00](../PHASE_00_CONTRACT.md) đã được người dùng chốt; cổng chấp thuận **dữ liệu thật** D-08 vẫn nằm ở BE-08-04. Mỗi hàng dưới đối chiếu trực tiếp điều kiện “Hoàn thành khi” của task Phase 00.
 
 | Task | Đầu ra và nguồn đối chiếu | Bằng chứng điều kiện hoàn thành |

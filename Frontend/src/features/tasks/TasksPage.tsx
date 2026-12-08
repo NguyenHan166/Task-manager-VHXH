@@ -15,6 +15,7 @@ import {
   UserAvatar,
   EmptyState,
   DatePicker,
+  PaginationBar,
   useToast,
 } from "../../components/ui";
 import { TaskListItem } from "./TaskListItem";
@@ -34,8 +35,6 @@ import {
   LayoutList,
   Columns3,
   Search,
-  ChevronLeft,
-  ChevronRight,
   ChevronDown,
   CalendarDays,
 } from "lucide-react";
@@ -106,8 +105,11 @@ export function TasksPage() {
   const dueToFilter = searchParams.get("dueTo") || "";
   const sortBy = (searchParams.get("sortBy") as "UPDATED_AT" | "DUE_AT" | "PRIORITY" | "CREATED_AT") || "UPDATED_AT";
   const sortDirection = (searchParams.get("sortDirection") as "ASC" | "DESC") || "DESC";
-  const page = parseInt(searchParams.get("page") || "1", 10);
-  const pageSize = parseInt(searchParams.get("pageSize") || "10", 10);
+  const rawPage = Number.parseInt(searchParams.get("page") || "1", 10);
+  const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1;
+  const rawPageSize = Number.parseInt(searchParams.get("pageSize") || "10", 10);
+  const pageSize =
+    Number.isFinite(rawPageSize) && rawPageSize >= 1 && rawPageSize <= 100 ? rawPageSize : 10;
 
   // Data states
   const [allTasks, setAllTasks] = useState<Task[]>([]);
@@ -124,8 +126,10 @@ export function TasksPage() {
   const queryKey = searchParams.toString();
   useEffect(() => {
     let live = true;
+    let requestId = 0;
+    setIsLoading(true);
     const loadData = async () => {
-      setIsLoading(true);
+      const request = ++requestId;
       try {
         if (isMockMode) {
           const [tList, pList, partList] = await Promise.all([
@@ -133,7 +137,7 @@ export function TasksPage() {
             workspaceRepository.getProjects(),
             workspaceRepository.getParticipants(),
           ]);
-          if (!live) return;
+          if (!live || request !== requestId) return;
           setAllTasks(tList);
           setProjects(pList);
           setParticipants(partList);
@@ -165,16 +169,16 @@ export function TasksPage() {
           httpRepository.getPendingInvitations(),
         ]);
         const visibleParts = await httpRepository.getParticipantsForTasks(pageData.items.map((task) => task.id));
-        if (!live) return;
+        if (!live || request !== requestId) return;
         setAllTasks(pageData.items);
         setProjects(pList);
         setParticipants(visibleParts);
         setPendingInvitations(invitations);
         setServerTotal(pageData.total);
       } catch (error) {
-        if (live) showToast(error instanceof Error ? error.message : "Không thể tải công việc.", "error");
+        if (live && request === requestId) showToast(error instanceof Error ? error.message : "Không thể tải công việc.", "error");
       } finally {
-        if (live) setIsLoading(false);
+        if (live && request === requestId) setIsLoading(false);
       }
     };
     void loadData();
@@ -208,7 +212,7 @@ export function TasksPage() {
   const updateParams = (updates: Record<string, string | undefined>) => {
     const next = new URLSearchParams(searchParams);
     Object.entries(updates).forEach(([k, v]) => {
-      if (v === undefined || v === "" || v === "ALL" || (k === "page" && v === "1")) {
+      if (v === undefined || v === "" || v === "ALL" || (k === "page" && v === "1") || (k === "pageSize" && v === "10")) {
         next.delete(k);
       } else {
         next.set(k, v);
@@ -734,35 +738,16 @@ export function TasksPage() {
                   ))}
                 </div>
                 {/* Pagination Controls */}
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-text-secondary px-2">
-                  <div>
-                    Hiển thị <strong>{paginatedTasks.length}</strong> trên tổng số <strong>{total}</strong> công việc
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <span className="text-text-muted">Trang {currentPage} / {totalPages}</span>
-                    <div className="flex items-center gap-1">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={currentPage <= 1}
-                        onClick={() => updateParams({ page: String(currentPage - 1) })}
-                        className="h-8 w-8 p-0"
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={currentPage >= totalPages}
-                        onClick={() => updateParams({ page: String(currentPage + 1) })}
-                        className="h-8 w-8 p-0"
-                      >
-                        <ChevronRight className="w-4 h-4" />
-                      </Button>
-                    </div>
-                  </div>
-                </div>
+                <PaginationBar
+                  currentPage={currentPage}
+                  totalPages={totalPages}
+                  pageSize={pageSize}
+                  pageSizeOptions={[10, 20, 50, 100]}
+                  onPageChange={(nextPage) => updateParams({ page: String(nextPage) })}
+                  onPageSizeChange={(nextPageSize) =>
+                    updateParams({ pageSize: String(nextPageSize), page: "1" })
+                  }
+                />
               </>
             )}
           </div>

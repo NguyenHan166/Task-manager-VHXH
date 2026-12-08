@@ -12,7 +12,7 @@ const STATUSES: Record<string, string> = {
 };
 const ROLES = { MANAGER: "Trưởng phòng", DEPUTY_MANAGER: "Phó phòng", STAFF: "Chuyên viên" };
 interface Config {
-  monthlyLimit: number; userDailyLimit: number; allowUrgent: boolean;
+  monthlyLimit: number; userDailyLimit: number;
 }
 interface Overview {
   available: boolean; botName: string; polling: boolean; total: number;
@@ -296,7 +296,6 @@ export function ZaloAdminPage() {
                 {Object.entries({ monthlyLimit: "Hạn mức nội bộ tháng", userDailyLimit: "Giới hạn mỗi người mỗi ngày" }).map(([key, name]) =>
                   <label key={key}>{name}<input className={FIELD} required min={1} type="number" value={settings[key as "monthlyLimit"]} onChange={(event) => setSettings({ ...settings, [key]: event.target.valueAsNumber })} /></label>)}
               </div>
-              <label className="flex items-center gap-2"><input type="checkbox" checked={settings.allowUrgent} onChange={(event) => setSettings({ ...settings, allowUrgent: event.target.checked })} /> Cho phép tin khẩn ngoài giờ nếu người nhận đồng ý</label>
               <label className="block">Mẫu tin<select className={FIELD} value={templateKey} onChange={(event) => setTemplateKey(event.target.value)}>
                 {Object.entries(overview.titles).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
               </select></label>

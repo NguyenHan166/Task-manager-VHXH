@@ -9,14 +9,14 @@
 ### BE-06-01 — Notification model và API đọc
 
 - **Phụ thuộc:** BE-04-05, D-07.
-- **Thực hiện:** Định nghĩa mapping event nghiệp vụ → `Notification.type`, người nhận và payload tối thiểu. `GET /api/notifications` phân trang, `unreadOnly`, unread count; read-one/read-all chỉ cho recipient. Khi actor/chủ trì thay đổi, tính người nhận từ trạng thái đã commit. Notification liên kết task/chat nhưng endpoint không tiết lộ nội dung entity nếu quyền đã thay đổi.
+- **Thực hiện:** Định nghĩa mapping event nghiệp vụ → `Notification.type`, người nhận và payload tối thiểu. `GET /api/notifications` phân trang, `unreadOnly`, unread count; read-one/read-all chỉ cho recipient. Khi actor/chủ trì thay đổi, tính người nhận từ trạng thái đã commit. Notification liên kết task; endpoint không tiết lộ task nếu quyền đã thay đổi.
 - **Đầu ra:** Notification service, API và bảng recipient matrix.
 - **Hoàn thành khi:** Không gửi cho người không liên quan; gọi read notification người khác bị chặn; dữ liệu còn sau đăng xuất hoặc restart.
 
 ### BE-06-02 — Ghi notification nguyên tử và phát socket sau commit
 
 - **Phụ thuộc:** BE-06-01, BE-04-05.
-- **Thực hiện:** Trong command workflow, ghi task/event/notification trong transaction. Dùng outbox hoặc cơ chế post-commit có khả năng lấy lại khi phát socket lỗi; xác định idempotency key cho notification theo event + recipient. Socket.IO xác thực phiên khi handshake và kiểm tra lại quyền room `user_{id}`/`task_{id}`; room chat triển khai P1.
+- **Thực hiện:** Trong command workflow, ghi task/event/notification trong transaction. Dùng outbox hoặc cơ chế post-commit có khả năng lấy lại khi phát socket lỗi; xác định idempotency key cho notification theo event + recipient. Socket.IO xác thực phiên khi handshake và kiểm tra lại quyền room `user_{id}`/`task_{id}`.
 - **Đầu ra:** Publisher/retry và event payload versioned.
 - **Hoàn thành khi:** Rollback không phát socket; socket lỗi không làm mất notification; không thể join room của user/task khác.
 

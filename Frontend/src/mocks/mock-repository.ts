@@ -1,9 +1,6 @@
 import type {
     AppSettings,
     ApprovalDecision,
-    ChatMessage,
-    ChatRoom,
-    ChatRoomMember,
     CreateAssigneeRequestInput,
     CreateDeadlineRequestInput,
     CreateTaskInput,
@@ -98,6 +95,7 @@ export class MockRepository {
                     Array.isArray(parsed.tasks) &&
                     Array.isArray(parsed.projects)
                 ) {
+                    // Keep legacy chat records intact in localStorage; they are hidden from active views below.
                     this.db = parsed;
                     return this.db;
                 }
@@ -290,6 +288,7 @@ export class MockRepository {
                 | "email"
                 | "phoneNumber"
                 | "department"
+                | "avatarUrl"
                 | "username"
             >
         >,
@@ -425,6 +424,9 @@ export class MockRepository {
             ...(updates.phoneNumber !== undefined
                 ? { phoneNumber: updates.phoneNumber.trim() }
                 : {}),
+            ...(updates.avatarUrl !== undefined
+                ? { avatarUrl: updates.avatarUrl?.trim() || null }
+                : {}),
             ...(updates.status !== undefined && actor?.role === "MANAGER"
                 ? { status: updates.status }
                 : {}),
@@ -485,6 +487,26 @@ export class MockRepository {
             temporaryPassword: tempPassword,
             message: `Đã đặt lại mật khẩu thành công cho ${user.displayName}`,
         };
+    }
+
+    public async changePassword(
+        currentPassword: string,
+        newPassword: string,
+    ): Promise<void> {
+        await this.delay();
+        this.checkFailure();
+        if (!currentPassword) {
+            throw new DomainError(
+                "VALIDATION",
+                "Vui lòng nhập mật khẩu hiện tại",
+            );
+        }
+        if (newPassword.length < 8 || !/[0-9]/.test(newPassword)) {
+            throw new DomainError(
+                "VALIDATION",
+                "Mật khẩu mới phải có ít nhất 8 ký tự và chứa ít nhất một chữ số",
+            );
+        }
     }
 
     // --- Projects ---
@@ -3064,7 +3086,11 @@ export class MockRepository {
     public async getNotifications(recipientId?: Id): Promise<Notification[]> {
         await this.delay();
         this.checkFailure();
-        const all = this.getDb().notifications;
+        const all = this.getDb().notifications.filter(
+            (notification) =>
+                String(notification.type) !== "CHAT_MESSAGE" &&
+                String(notification.entityType) !== "CHAT",
+        );
         if (recipientId) {
             return all
                 .filter((n) => n.recipientId === recipientId)
@@ -3082,7 +3108,12 @@ export class MockRepository {
         await this.delay();
         this.checkFailure();
         const db = this.getDb();
-        const idx = db.notifications.findIndex((n) => n.id === id);
+        const idx = db.notifications.findIndex(
+            (n) =>
+                n.id === id &&
+                String(n.type) !== "CHAT_MESSAGE" &&
+                String(n.entityType) !== "CHAT",
+        );
         if (idx === -1)
             throw new DomainError("NOT_FOUND", "Không tìm thấy thông báo");
 
@@ -3102,7 +3133,12 @@ export class MockRepository {
         const db = this.getDb();
         const nowIso = toIsoUtc();
         db.notifications.forEach((n) => {
-            if (n.recipientId === recipientId && !n.readAt) {
+            if (
+                n.recipientId === recipientId &&
+                !n.readAt &&
+                String(n.type) !== "CHAT_MESSAGE" &&
+                String(n.entityType) !== "CHAT"
+            ) {
                 n.readAt = nowIso;
             }
         });
@@ -3154,7 +3190,9 @@ export class MockRepository {
     ): Promise<FileLink[]> {
         await this.delay();
         this.checkFailure();
-        let links = this.getDb().fileLinks;
+        let links = this.getDb().fileLinks.filter(
+            (link) => String(link.entityType) !== "MESSAGE",
+        );
         if (entityType) {
             links = links.filter((l) => l.entityType === entityType);
         }
@@ -3237,200 +3275,6 @@ export class MockRepository {
         db.fileLinks.splice(linkIdx, 1);
         this.persist();
         this.notify();
-    }
-
-    // --- Chat ---
-
-    public async getChatRooms(userId?: Id): Promise<ChatRoom[]> {
-        await this.delay();
-        this.checkFailure();
-        const db = this.getDb();
-        if (!userId) return [...db.chatRooms];
-
-        const joinedRoomIds = new Set(
-            db.chatMembers
-                .filter((m) => m.userId === userId)
-                .map((m) => m.roomId),
-        );
-        return db.chatRooms
-            .filter((r) => joinedRoomIds.has(r.id))
-            .map((r) => ({ ...r }));
-    }
-
-    public async getChatMembers(roomId: Id): Promise<ChatRoomMember[]> {
-        await this.delay();
-        this.checkFailure();
-        return this.getDb()
-            .chatMembers.filter((m) => m.roomId === roomId)
-            .map((m) => ({ ...m }));
-    }
-
-    public async getChatMessages(roomId: Id): Promise<ChatMessage[]> {
-        await this.delay();
-        this.checkFailure();
-        return this.getDb()
-            .chatMessages.filter((m) => m.roomId === roomId && !m.deletedAt)
-            .map((m) => ({ ...m }))
-            .sort(
-                (a, b) =>
-                    new Date(a.createdAt).getTime() -
-                    new Date(b.createdAt).getTime(),
-            );
-    }
-
-    public async sendChatMessage(
-        roomId: Id,
-        body: string,
-        senderId: Id,
-    ): Promise<ChatMessage> {
-        await this.delay();
-        this.checkFailure();
-        const trimmed = body.trim();
-        if (!trimmed)
-            throw new DomainError(
-                "VALIDATION",
-                "Nội dung tin nhắn không được trống",
-            );
-
-        const db = this.getDb();
-        const isMember = db.chatMembers.some(
-            (m) => m.roomId === roomId && m.userId === senderId,
-        );
-        if (!isMember) {
-            throw new DomainError(
-                "FORBIDDEN",
-                "Bạn không phải thành viên của cuộc hội thoại này",
-            );
-        }
-
-        const nowIso = toIsoUtc();
-        const newMsg: ChatMessage = {
-            id: `m_${Date.now()}`,
-            roomId,
-            senderId,
-            body: trimmed,
-            createdAt: nowIso,
-            editedAt: null,
-            deletedAt: null,
-        };
-
-        db.chatMessages.push(newMsg);
-
-        // Update sender's lastReadAt
-        const senderMember = db.chatMembers.find(
-            (m) => m.roomId === roomId && m.userId === senderId,
-        );
-        if (senderMember) {
-            senderMember.lastReadAt = nowIso;
-        }
-
-        // Notify other members
-        const otherMembers = db.chatMembers.filter(
-            (m) => m.roomId === roomId && m.userId !== senderId,
-        );
-        const sender = db.users.find((u) => u.id === senderId);
-        otherMembers.forEach((m) => {
-            db.notifications.push({
-                id: `n_${Date.now()}_chat_${m.userId}`,
-                recipientId: m.userId,
-                type: "CHAT_MESSAGE",
-                title: `Tin nhắn mới từ ${sender?.displayName || "Đồng nghiệp"}`,
-                body:
-                    trimmed.length > 60
-                        ? `${trimmed.slice(0, 60)}...`
-                        : trimmed,
-                entityType: "CHAT",
-                entityId: roomId,
-                createdAt: nowIso,
-                readAt: null,
-            });
-        });
-
-        this.persist();
-        this.notify();
-        return { ...newMsg };
-    }
-
-    public async markChatRoomAsRead(roomId: Id, userId: Id): Promise<void> {
-        await this.delay();
-        this.checkFailure();
-        const db = this.getDb();
-        const member = db.chatMembers.find(
-            (m) => m.roomId === roomId && m.userId === userId,
-        );
-        const nowIso = toIsoUtc();
-        if (member) {
-            member.lastReadAt = nowIso;
-        }
-        // Also mark related notifications as read
-        db.notifications.forEach((n) => {
-            if (
-                n.recipientId === userId &&
-                n.entityType === "CHAT" &&
-                n.entityId === roomId &&
-                !n.readAt
-            ) {
-                n.readAt = nowIso;
-            }
-        });
-        this.persist();
-        this.notify();
-    }
-
-    public async createChatRoom(
-        kind: "DIRECT" | "GROUP",
-        title: string | null,
-        memberUserIds: Id[],
-        actorId: Id,
-    ): Promise<ChatRoom> {
-        await this.delay();
-        this.checkFailure();
-        const db = this.getDb();
-        const nowIso = toIsoUtc();
-
-        // If DIRECT, check if existing room between the two users
-        if (kind === "DIRECT" && memberUserIds.length > 0) {
-            const otherId = memberUserIds[0];
-            const existingRoom = db.chatRooms.find((r) => {
-                if (r.kind !== "DIRECT") return false;
-                const members = db.chatMembers.filter((m) => m.roomId === r.id);
-                const uids = members.map((m) => m.userId);
-                return (
-                    uids.includes(actorId) &&
-                    uids.includes(otherId) &&
-                    uids.length === 2
-                );
-            });
-            if (existingRoom) {
-                return { ...existingRoom };
-            }
-        }
-
-        const roomId = `r_${Date.now()}`;
-        const newRoom: ChatRoom = {
-            id: roomId,
-            kind,
-            title:
-                kind === "GROUP" ? title?.trim() || "Nhóm trao đổi mới" : null,
-            createdAt: nowIso,
-        };
-        db.chatRooms.push(newRoom);
-
-        // Add members
-        const allMemberIds = Array.from(new Set([actorId, ...memberUserIds]));
-        allMemberIds.forEach((uid, idx) => {
-            db.chatMembers.push({
-                id: `rm_${Date.now()}_${idx}`,
-                roomId,
-                userId: uid,
-                lastReadAt: uid === actorId ? nowIso : null,
-                joinedAt: nowIso,
-            });
-        });
-
-        this.persist();
-        this.notify();
-        return { ...newRoom };
     }
 
     public async triggerMockReminders(

@@ -42,7 +42,6 @@ export function CalendarPage() {
   const [selectedMobileDate, setSelectedMobileDate] = useState<Date>(() => new Date());
 
   const loadData = async () => {
-    setIsLoading(true);
     try {
       const [tList, pList] = await Promise.all([
         workspaceRepository.getTasks(),

@@ -17,6 +17,6 @@ Phạm vi này chạy với `VITE_DATA_MODE=api`; `workspaceRepository` chọn `
 | `/profile` | `GET/PATCH /auth/me`, `POST /auth/change-password` | Chỉ thay đổi hồ sơ phiên hiện tại. |
 | `/settings` | MANAGER: `GET/PATCH /settings`, `GET /audit-logs`, `GET /backup` | API bảo vệ settings, audit và backup metadata ở vai trò MANAGER; thay đổi cấu hình có audit. |
 
-`/personal-tasks`, `/projects`, `/projects/:id`, `/calendar`, `/recurrence`, `/chat` và các điều khiển P1 còn lại được đặt sau `MockOnlyRoute`/feature gate. Chúng chưa được tính vào API P0; fixture hiện không có task PERSONAL. `/ui-kit` là công cụ prototype, không thuộc API nghiệp vụ.
+`/personal-tasks`, `/projects`, `/projects/:id`, `/calendar`, `/recurrence` và các điều khiển P1 còn lại được đặt sau `MockOnlyRoute`/feature gate. Chúng chưa được tính vào API P0; fixture hiện không có task PERSONAL. Module chat đã được gỡ khỏi sản phẩm. `/ui-kit` là công cụ prototype, không thuộc API nghiệp vụ.
 
 Kiểm tra tích hợp: `Frontend/scripts/check-phase08.mjs` tải chính `HttpRepository` qua Vite SSR, so sánh các operation/DTO với OpenAPI và gọi API thật cho journey, quyền, lỗi, KPI, audit, settings và tệp COMMENT. Kết quả: [biên bản nghiệm thu](./ACCEPTANCE.md).

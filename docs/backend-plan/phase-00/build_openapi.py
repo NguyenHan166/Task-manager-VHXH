@@ -83,7 +83,7 @@ schemas = {
     "TaskDeadlineRequest": model({"id": UUID, "taskId": UUID, "requestedById": UUID, "proposedDueAt": UTC, "reason": string(), "status": string(enum=["PENDING", "APPROVED", "REJECTED"]), "decidedById": {**UUID, "nullable": True}, "decidedAt": {**UTC, "nullable": True}, "decisionReason": string(nullable=True), "createdAt": UTC}, ("id", "taskId", "requestedById", "proposedDueAt", "reason", "status", "createdAt")),
     "TaskAssigneeRequest": model({"id": UUID, "taskId": UUID, "requestedById": UUID, "proposedAssigneeId": UUID, "reason": string(), "status": string(enum=["PENDING", "APPROVED", "REJECTED"]), "decidedById": {**UUID, "nullable": True}, "decidedAt": {**UTC, "nullable": True}, "decisionReason": string(nullable=True), "createdAt": UTC}, ("id", "taskId", "requestedById", "proposedAssigneeId", "reason", "status", "createdAt")),
     "FileObject": model({"id": UUID, "originalName": string(), "mimeType": string(), "sizeBytes": integer(minimum=0), "uploadedById": UUID, "status": string(enum=["UPLOADING", "READY", "REMOVED"]), "createdAt": UTC}, ("id", "originalName", "mimeType", "sizeBytes", "uploadedById", "status", "createdAt"), description="R2 objectKey is server-only and never included in public responses."),
-    "Notification": model({"id": UUID, "type": string(enum=["TASK_ASSIGNED", "TASK_UPDATED", "TASK_DUE_SOON", "TASK_DUE", "TASK_OVERDUE", "SUBMISSION_RECEIVED", "SUBMISSION_WITHDRAWN", "SUBMISSION_RETURNED", "SUBMISSION_APPROVED", "DEADLINE_REQUESTED", "ASSIGNEE_REQUESTED", "REQUEST_DECIDED", "COMMENT_ADDED", "TEAM_INVITED", "CHAT_MESSAGE"]), "title": string(), "body": string(), "taskId": {**UUID, "nullable": True}, "task": {"allOf": [model({"id": UUID, "code": string(), "title": string()}, ("id", "code", "title"))], "nullable": True}, "createdAt": UTC, "readAt": {**UTC, "nullable": True}}, ("id", "type", "title", "body", "taskId", "task", "createdAt", "readAt"), description="Recipient-only projection. If current task ACL no longer allows access, taskId is null and title/body are generalized."),
+    "Notification": model({"id": UUID, "type": string(enum=["TASK_ASSIGNED", "TASK_UPDATED", "TASK_DUE_SOON", "TASK_DUE", "TASK_OVERDUE", "SUBMISSION_RECEIVED", "SUBMISSION_WITHDRAWN", "SUBMISSION_RETURNED", "SUBMISSION_APPROVED", "DEADLINE_REQUESTED", "ASSIGNEE_REQUESTED", "REQUEST_DECIDED", "COMMENT_ADDED", "TEAM_INVITED"]), "title": string(), "body": string(), "taskId": {**UUID, "nullable": True}, "task": {"allOf": [model({"id": UUID, "code": string(), "title": string()}, ("id", "code", "title"))], "nullable": True}, "createdAt": UTC, "readAt": {**UTC, "nullable": True}}, ("id", "type", "title", "body", "taskId", "task", "createdAt", "readAt"), description="Recipient-only projection. If current task ACL no longer allows access, taskId is null and title/body are generalized."),
     "AppSettings": model({"workspaceName": string(), "timezone": string(enum=["Asia/Ho_Chi_Minh"]), "defaultDueHour": integer(minimum=0, maximum=23), "reminderBeforeHours": integer(minimum=1), "maxFileSizeMb": integer(minimum=1)}, ("workspaceName", "timezone", "defaultDueHour", "reminderBeforeHours", "maxFileSizeMb")),
     "AuditLog": model({"id": UUID, "actorId": {**UUID, "nullable": True}, "kind": string(), "entityType": string(), "entityId": string(), "before": {"type": "object", "nullable": True, "additionalProperties": True}, "after": {"type": "object", "nullable": True, "additionalProperties": True}, "createdAt": UTC}, ("id", "kind", "entityType", "entityId", "createdAt")),
     "BackupStatus": model({"lastAttemptAt": {**UTC, "nullable": True}, "lastSuccessAt": {**UTC, "nullable": True}, "status": string(enum=["NEVER", "SUCCEEDED", "FAILED", "RUNNING"]), "retentionDays": integer(example=30), "lastRestoreDrillAt": {**UTC, "nullable": True}}, ("status", "retentionDays"), description="No object key, signed URL, DB dump or credentials."),
@@ -91,8 +91,6 @@ schemas = {
     "Project": model({"id": UUID, "name": string(), "description": string(), "ownerId": UUID, "startAt": {**UTC, "nullable": True}, "endAt": {**UTC, "nullable": True}, "status": string(enum=["ACTIVE", "ARCHIVED"]), "createdAt": UTC}, ("id", "name", "description", "ownerId", "status", "createdAt")),
     "RecurrenceRule": model({"id": UUID, "title": string(), "description": string(), "ownerId": UUID, "scope": string(enum=["ALL", "CUSTOM"]), "assigneeIds": array(UUID), "priority": PRIORITY, "frequency": string(enum=["WEEKLY", "MONTHLY"]), "dueAfterHours": integer(minimum=1), "nextRunAt": UTC, "active": {"type": "boolean"}, "createdAt": UTC}, ("id", "title", "ownerId", "scope", "assigneeIds", "frequency", "dueAfterHours", "nextRunAt", "active")),
     "RecurrenceInstance": model({"id": UUID, "ruleId": UUID, "periodKey": string(), "taskIds": array(UUID), "createdAt": UTC}, ("id", "ruleId", "periodKey", "taskIds", "createdAt")),
-    "ChatRoom": model({"id": UUID, "kind": string(enum=["DIRECT", "GROUP"]), "title": string(nullable=True), "createdAt": UTC}, ("id", "kind", "createdAt")),
-    "ChatMessage": model({"id": UUID, "roomId": UUID, "senderId": UUID, "body": string(), "createdAt": UTC, "editedAt": {**UTC, "nullable": True}, "deletedAt": {**UTC, "nullable": True}}, ("id", "roomId", "senderId", "body", "createdAt")),
     "AuthSession": model({"accessToken": string(), "expiresInSeconds": integer(example=28800), "user": ref("User")}, ("accessToken", "expiresInSeconds", "user")),
     "UserRecord": {"oneOf": [ref("User"), ref("DirectoryUser")]},
     "CreateUserResult": model({"user": ref("User"), "temporaryPassword": string()}, ("user",), description="temporaryPassword appears only when the server generated it and is returned once."),
@@ -115,7 +113,7 @@ schemas = {
     "TaskDetail": model({"task": ref("Task"), "participants": array(ref("TaskParticipant")), "files": array(ref("FileObject")), "latestSubmission": {"allOf": [ref("TaskSubmission")], "nullable": True}, "historyCounts": model({"comments": integer(minimum=0), "submissions": integer(minimum=0), "approvals": integer(minimum=0), "events": integer(minimum=0)}, ("comments", "submissions", "approvals", "events"))}, ("task", "participants", "files", "historyCounts"), description="Histories are fetched through paginated subresource endpoints."),
 }
 
-for item in ("User", "Task", "TaskComment", "TaskSubmission", "TaskApproval", "TaskEvent", "TaskDeadlineRequest", "TaskAssigneeRequest", "FileObject", "Notification", "AuditLog", "Project", "RecurrenceRule", "RecurrenceInstance", "ChatRoom", "ChatMessage"):
+for item in ("User", "Task", "TaskComment", "TaskSubmission", "TaskApproval", "TaskEvent", "TaskDeadlineRequest", "TaskAssigneeRequest", "FileObject", "Notification", "AuditLog", "Project", "RecurrenceRule", "RecurrenceInstance"):
     schemas[f"Page{item}"] = page(item)
 schemas["PageNotification"] = model({"items": array(ref("Notification")), "unreadCount": integer(minimum=0), "hasMore": {"type": "boolean"}, "latestCursor": string(nullable=True), "nextCursor": string(nullable=True)}, ("items", "unreadCount", "hasMore", "latestCursor", "nextCursor"))
 schemas["PageUser"]["properties"]["items"]["items"] = {
@@ -144,7 +142,7 @@ schemas.update({
     "ApprovalInput": model({"submissionId": UUID, "reason": string()}, ("submissionId",)),
     "ReturnInput": model({"submissionId": UUID, "reason": string(min_length=1)}, ("submissionId", "reason")),
     "CommentInput": model({"body": string(min_length=1, max_length=4000)}, ("body",), description="Nonblank text on an active published OFFICIAL task."),
-    "UploadUrlInput": model({"originalName": string(), "mimeType": string(), "sizeBytes": integer(minimum=1), "entityType": string(enum=["TASK", "COMMENT"]), "entityId": UUID}, ("originalName", "mimeType", "sizeBytes", "entityType", "entityId"), description="P0 task files are staged on TASK before submission; COMMENT attachments target the comment. Backend validates the declared size, MIME and filename before issuing a short-lived signed PUT URL. MESSAGE opens in P1."),
+    "UploadUrlInput": model({"originalName": string(), "mimeType": string(), "sizeBytes": integer(minimum=1), "entityType": string(enum=["TASK", "COMMENT"]), "entityId": UUID}, ("originalName", "mimeType", "sizeBytes", "entityType", "entityId"), description="Task files are staged on TASK before submission; COMMENT attachments target the comment. Backend validates the declared size, MIME and filename before issuing a short-lived signed PUT URL."),
     "CompleteFileInput": model({"fileId": UUID}, ("fileId",)),
     "SettingsInput": model({"workspaceName": string(), "defaultDueHour": integer(minimum=0, maximum=23), "reminderBeforeHours": integer(minimum=1), "maxFileSizeMb": integer(minimum=1)}),
     "InvitationDecision": model({"decision": string(enum=["ACCEPTED", "DECLINED"])}, ("decision",)),
@@ -157,8 +155,6 @@ schemas.update({
     "UpdateProjectInput": model({"name": string(), "description": string(), "startAt": UTC, "endAt": UTC, "status": string(enum=["ACTIVE", "ARCHIVED"])}),
     "RecurrenceRuleInput": model({"title": string(), "description": string(), "scope": string(enum=["ALL", "CUSTOM"]), "assigneeIds": array(UUID), "priority": PRIORITY, "frequency": string(enum=["WEEKLY", "MONTHLY"]), "dueAfterHours": integer(minimum=1)}, ("title", "scope", "priority", "frequency", "dueAfterHours")),
     "UpdateRecurrenceRuleInput": model({"title": string(), "description": string(), "scope": string(enum=["ALL", "CUSTOM"]), "assigneeIds": array(UUID), "priority": PRIORITY, "frequency": string(enum=["WEEKLY", "MONTHLY"]), "dueAfterHours": integer(minimum=1)}),
-    "ChatRoomInput": model({"kind": string(enum=["DIRECT", "GROUP"]), "title": string(), "memberIds": array(UUID)}, ("kind", "memberIds")),
-    "ChatMessageInput": model({"body": string()}, ("body",)),
 })
 for schema_name, field_name in [
     ("LoginInput", "password"),
@@ -277,7 +273,7 @@ add("GET", "/tasks/{id}/events", "listTaskEvents", "Tasks", "PageTaskEvent", par
 
 add("POST", "/files/upload-url", "getUploadUrl", "Files", "UploadTicket", request="UploadUrlInput", created=True, description="Checks current write ACL, 20 MB default limit, MIME/extension allowlist and creates UPLOADING metadata. Task attachments are staged on TASK and moved to SUBMISSION on submit. Never accepts uploadedById or objectKey.")
 add("POST", "/files/complete", "completeFile", "Files", "FileObject", request="CompleteFileInput", description="HEAD/size/type/checksum verification before READY.")
-add("GET", "/files", "listFiles", "Files", "PageFileObject", params=PAGE + [query("entityType", string(enum=["TASK", "SUBMISSION", "COMMENT"])), query("entityId", UUID), query("search")], description="ACL is applied to the linked task before filtering, counting and pagination. MESSAGE opens in P1.")
+add("GET", "/files", "listFiles", "Files", "PageFileObject", params=PAGE + [query("entityType", string(enum=["TASK", "SUBMISSION", "COMMENT"])), query("entityId", UUID), query("search")], description="ACL is applied to the linked task before filtering, counting and pagination.")
 add("GET", "/files/{id}/download-url", "getDownloadUrl", "Files", "DownloadTicket", params=[path_id()], description="Rechecks entity ACL; REMOVED files return 404.")
 add("DELETE", "/files/{id}", "removeFile", "Files", "Success", params=[path_id()], description="Soft REMOVED; object cleanup after 90 days if no valid links.")
 
@@ -322,21 +318,16 @@ add("DELETE", "/recurrence-rules/{id}", "deleteRecurrenceRule", "P1 Recurrence",
 add("POST", "/recurrence-rules/{id}/toggle", "toggleRecurrenceRule", "P1 Recurrence", "RecurrenceRule", phase="P1", params=[path_id()])
 add("POST", "/recurrence-rules/{id}/generate", "generateRecurrenceNext", "P1 Recurrence", "RecurrenceGenerateResult", phase="P1", params=[path_id()])
 add("GET", "/recurrence-instances", "listRecurrenceInstances", "P1 Recurrence", "PageRecurrenceInstance", phase="P1", params=PAGE + [query("ruleId", UUID)])
-add("GET", "/chat/rooms", "listChatRooms", "P1 Chat", "PageChatRoom", phase="P1", params=PAGE)
-add("POST", "/chat/rooms", "createChatRoom", "P1 Chat", "ChatRoom", phase="P1", request="ChatRoomInput", created=True)
-add("GET", "/chat/rooms/{id}/messages", "listChatMessages", "P1 Chat", "PageChatMessage", phase="P1", params=[path_id(), query("beforeId", UUID), query("limit", integer(minimum=1, maximum=100))])
-add("POST", "/chat/rooms/{id}/messages", "sendChatMessage", "P1 Chat", "ChatMessage", phase="P1", params=[path_id()], request="ChatMessageInput", created=True)
-add("POST", "/chat/rooms/{id}/read", "markChatRoomRead", "P1 Chat", "Success", phase="P1", params=[path_id()])
 
 spec = {
     "openapi": "3.0.3",
     "info": {"title": "Office Workspace Backend Contract", "version": "1.0.0", "description": "Phase 00 contract, approved D-01–D-11. P1 operations are reserved and gated until Phase 09."},
     "servers": [{"url": "/api", "description": "Same-origin API base; deployment host is environment-specific"}],
-    "tags": [{"name": name} for name in ["Auth", "Users", "Tasks", "Workflow", "Files", "Notifications", "Reports", "Operations", "P1 Tasks", "P1 Requests", "P1 Projects", "P1 Recurrence", "P1 Chat"]],
+    "tags": [{"name": name} for name in ["Auth", "Users", "Tasks", "Workflow", "Files", "Notifications", "Reports", "Operations", "P1 Tasks", "P1 Requests", "P1 Projects", "P1 Recurrence"]],
     "security": [{"bearerAuth": []}],
     "paths": paths,
     "components": {"securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}, "refreshCookie": {"type": "apiKey", "in": "cookie", "name": "refreshToken"}}, "schemas": schemas},
-    "x-socket-events": {"serverToClient": ["notification:new", "task:updated", "message:new", "message:updated"], "clientToServer": ["room:join", "room:leave"], "sourceOfTruth": "REST and durable DB records; rooms are server ACL checked"},
+    "x-socket-events": {"serverToClient": ["notification:new", "task:updated"], "clientToServer": ["room:join", "room:leave"], "sourceOfTruth": "REST and durable DB records; task rooms are server ACL checked"},
 }
 
 out = Path(__file__).with_name("openapi.v1.json")

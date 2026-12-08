@@ -7,7 +7,7 @@ import { Prisma } from '@prisma/client';
 import { createHash, createHmac, randomInt } from 'node:crypto';
 import { PrismaService } from '../../../database/prisma.service';
 import { ZaloApi } from './zalo-api';
-import { DAY, preferences, privateText, ZALO_TITLES } from './zalo-domain';
+import { DAY, privateText } from './zalo-domain';
 
 export async function zaloLock(tx: Prisma.TransactionClient, key: number) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(71304, ${key}::integer)`;
@@ -38,8 +38,6 @@ export class ZaloAccountService {
       linked,
       linkedAt: linked ? link?.linkedAt : null,
       enabled: link?.enabled ?? true,
-      preferences: preferences(link?.preferences),
-      types: ZALO_TITLES,
     };
   }
 
@@ -91,13 +89,13 @@ export class ZaloAccountService {
     return { linked: false };
   }
 
-  async savePreferences(userId: string, enabled: boolean, values: unknown) {
-    const data = { enabled, preferences: preferences(values) };
-    await this.db.zaloLink.upsert({
-      where: { userId },
-      create: { userId, ...data },
-      update: data,
+  async resumeNotifications(userId: string) {
+    this.requireEnabled();
+    const result = await this.db.zaloLink.updateMany({
+      where: { userId, botId: this.api.botId, chatId: { not: null } },
+      data: { enabled: true },
     });
+    if (!result.count) throw new ConflictException('Hãy liên kết Zalo trước.');
     return this.status(userId);
   }
 
@@ -206,6 +204,7 @@ export class ZaloAccountService {
         botId: this.api.botId,
         chatId: message.chatId,
         linkedAt,
+        enabled: true,
         lastError: null,
         lastSentAt: null,
       };

@@ -16,7 +16,7 @@
 ### BE-02-02 — Policy RBAC và ACL dùng chung
 
 - **Phụ thuộc:** BE-00-02, BE-02-01.
-- **Thực hiện:** Tạo guard cho `MANAGER`, `DEPUTY_MANAGER`, `STAFF` và policy bản ghi dùng trong tasks/files/chat/reports. Định nghĩa quyền đọc danh bạ phục vụ giao việc riêng với quyền vào trang quản trị `/members`. Quyết định một chính sách `403`/`404` chống dò ID và áp dụng nhất quán.
+- **Thực hiện:** Tạo guard cho `MANAGER`, `DEPUTY_MANAGER`, `STAFF` và policy bản ghi dùng trong tasks/files/reports. Định nghĩa quyền đọc danh bạ phục vụ giao việc riêng với quyền vào trang quản trị `/members`. Quyết định một chính sách `403`/`404` chống dò ID và áp dụng nhất quán.
 - **Đầu ra:** Policy API, bảng mapping action → rule, helper truy vấn scoped.
 - **Hoàn thành khi:** Gọi API trực tiếp bằng STAFF/DEPUTY đến endpoint Manager-only bị từ chối; policy task chưa dựa vào nút FE hoặc actorId client gửi lên.
 

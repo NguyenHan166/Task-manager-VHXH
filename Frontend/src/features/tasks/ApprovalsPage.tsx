@@ -89,7 +89,6 @@ export function ApprovalsPage() {
   const [isDecidingAssignee, setIsDecidingAssignee] = useState(false);
 
   const loadData = async () => {
-    setIsLoading(true);
     try {
       const [allTasks, allUsers, allSubs, allApps, allDeadlines, allAssignees, allFiles] = await Promise.all([
         workspaceRepository.getTasks(),

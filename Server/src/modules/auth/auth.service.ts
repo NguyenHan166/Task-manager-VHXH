@@ -220,7 +220,10 @@ export class AuthService {
     userId: string,
     input: OwnProfileDto,
   ): Promise<SafeUser> {
-    if (!Object.keys(input).length) {
+    const data = Object.fromEntries(
+      Object.entries(input).filter(([, value]) => value !== undefined),
+    ) as Prisma.UserUpdateInput;
+    if (!Object.keys(data).length) {
       throw new BadRequestException({
         code: 'VALIDATION',
         message: 'At least one profile field is required',
@@ -228,7 +231,7 @@ export class AuthService {
     }
     const user = await this.prisma.user.update({
       where: { id: userId },
-      data: input,
+      data,
     });
     return toSafeUser(user);
   }

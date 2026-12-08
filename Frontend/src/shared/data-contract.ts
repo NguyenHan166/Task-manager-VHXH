@@ -189,10 +189,10 @@ export interface TaskEvent {
 export interface Notification {
   id: Id;
   recipientId: Id;
-  type: "TASK_ASSIGNED" | "TASK_UPDATED" | "TASK_DUE_SOON" | "TASK_OVERDUE" | "SUBMISSION_RECEIVED" | "SUBMISSION_WITHDRAWN" | "SUBMISSION_RETURNED" | "SUBMISSION_APPROVED" | "DEADLINE_REQUESTED" | "ASSIGNEE_REQUESTED" | "REQUEST_DECIDED" | "COMMENT_ADDED" | "TEAM_INVITED" | "CHAT_MESSAGE";
+  type: "TASK_ASSIGNED" | "TASK_UPDATED" | "TASK_DUE_SOON" | "TASK_OVERDUE" | "SUBMISSION_RECEIVED" | "SUBMISSION_WITHDRAWN" | "SUBMISSION_RETURNED" | "SUBMISSION_APPROVED" | "DEADLINE_REQUESTED" | "ASSIGNEE_REQUESTED" | "REQUEST_DECIDED" | "COMMENT_ADDED" | "TEAM_INVITED";
   title: string;
   body: string;
-  entityType: "TASK" | "CHAT";
+  entityType: "TASK";
   entityId: Id;
   isOverdueDigest?: boolean;
   hasPendingInvitation?: boolean;
@@ -220,33 +220,8 @@ export interface FileObject {
 export interface FileLink {
   id: Id;
   fileId: Id;
-  entityType: "TASK" | "SUBMISSION" | "COMMENT" | "MESSAGE";
+  entityType: "TASK" | "SUBMISSION" | "COMMENT";
   entityId: Id;
-}
-
-export interface ChatRoom {
-  id: Id;
-  kind: "DIRECT" | "GROUP";
-  title: string | null;
-  createdAt: IsoDateTime;
-}
-
-export interface ChatRoomMember {
-  id: Id;
-  roomId: Id;
-  userId: Id;
-  lastReadAt: IsoDateTime | null;
-  joinedAt: IsoDateTime;
-}
-
-export interface ChatMessage {
-  id: Id;
-  roomId: Id;
-  senderId: Id;
-  body: string;
-  createdAt: IsoDateTime;
-  editedAt: IsoDateTime | null;
-  deletedAt: IsoDateTime | null;
 }
 
 export interface AppSettings {
@@ -274,9 +249,6 @@ export interface MockDb {
   notifications: Notification[];
   files: FileObject[];
   fileLinks: FileLink[];
-  chatRooms: ChatRoom[];
-  chatMembers: ChatRoomMember[];
-  chatMessages: ChatMessage[];
   settings: AppSettings;
 }
 

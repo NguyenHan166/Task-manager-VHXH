@@ -43,7 +43,7 @@ Tiếp tục trên dự án hiện tại. Dựng các màn hình quản lý và 
      - Cho phép nhập mật khẩu mới hoặc bấm "Sinh mã tự động" để tạo mật khẩu tạm thời.
      - Tự động phát sinh thông báo chuông cho thành viên và cho phép Quản trị viên bấm "Sao chép mật khẩu" gửi trực tiếp.
   4. **Khóa / Mở khóa tài khoản**:
-     - Khi bị khóa (`LOCKED`), tài khoản không thể đăng nhập hoặc lựa chọn trong danh sách demo. Dữ liệu công việc, tin nhắn, nhật ký lịch sử đã giao vẫn được bảo lưu toàn vẹn.
+     - Khi bị khóa (`LOCKED`), tài khoản không thể đăng nhập hoặc lựa chọn trong danh sách demo. Dữ liệu công việc và nhật ký lịch sử đã giao vẫn được bảo lưu toàn vẹn.
      - **Quy tắc an toàn 1 (Self-lock prevention)**: Quản trị viên không thể tự khóa tài khoản của chính mình (`u.id === currentUser.id`).
      - **Quy tắc an toàn 2 (Last active manager)**: Không thể khóa Trưởng phòng hoạt động cuối cùng của hệ thống.
   5. **Xem chi tiết hồ sơ & Thống kê tải công việc (Workload Analytics)**:

@@ -74,8 +74,6 @@ export function ProjectDetailPage() {
 
   const loadData = async () => {
     if (!id || !currentUser) return;
-    setIsLoading(true);
-    setIsForbidden(false);
     try {
       const [proj, allTasks, allParts] = await Promise.all([
         workspaceRepository.getProjectById(id),
@@ -84,6 +82,7 @@ export function ProjectDetailPage() {
       ]);
 
       if (!proj) {
+        setIsForbidden(false);
         setProject(null);
         return;
       }
@@ -99,21 +98,18 @@ export function ProjectDetailPage() {
         return;
       }
 
+      setIsForbidden(false);
       setProject(proj);
       setTasks(allTasks);
       setParticipants(allParts);
-
-      setNameInput(proj.name);
-      setDescInput(proj.description || "");
-      setStartInput(proj.startAt ? proj.startAt.slice(0, 10) : "");
-      setEndInput(proj.endAt ? proj.endAt.slice(0, 10) : "");
-      setStatusInput(proj.status);
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
+    setIsLoading(true);
+    setIsForbidden(false);
     loadData();
     const unsub = workspaceRepository.subscribe(loadData);
     return unsub;
@@ -350,7 +346,14 @@ export function ProjectDetailPage() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setShowEditModal(true)}
+                  onClick={() => {
+                    setNameInput(project.name);
+                    setDescInput(project.description ?? "");
+                    setStartInput(project.startAt?.slice(0, 10) ?? "");
+                    setEndInput(project.endAt?.slice(0, 10) ?? "");
+                    setStatusInput(project.status);
+                    setShowEditModal(true);
+                  }}
                   className="gap-1.5 text-xs"
                 >
                   <Edit className="w-3.5 h-3.5" /> Sửa thông tin

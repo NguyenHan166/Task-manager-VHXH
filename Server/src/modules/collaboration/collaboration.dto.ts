@@ -78,32 +78,6 @@ export class ToggleRecurrenceDto {
   @IsBoolean() active!: boolean;
 }
 
-export class ChatRoomInputDto {
-  @IsIn(['DIRECT', 'GROUP']) kind!: 'DIRECT' | 'GROUP';
-  @IsOptional() @Transform(trim) @IsString() @MaxLength(120)
-  title?: string | null;
-  @IsArray() @ArrayMaxSize(100) @ArrayUnique() @IsUUID(undefined, { each: true })
-  memberIds!: string[];
-}
-
-export class ChatMessageInputDto {
-  @Transform(trim) @IsString() @MinLength(1) @MaxLength(10_000)
-  body!: string;
-  @IsOptional() @IsArray() @ArrayMaxSize(10) @ArrayUnique() @IsUUID(undefined, { each: true })
-  fileIds?: string[];
-}
-
-export class ChatHistoryQueryDto {
-  @Type(() => Number) @IsInt() @Min(1)
-  page = 1;
-  @Type(() => Number) @IsInt() @Min(1) @Max(100)
-  pageSize = 50;
-  @IsOptional() @IsDateString({ strict: true }) before?: string;
-  @IsOptional() @IsDateString({ strict: true }) after?: string;
-  @IsOptional() @Transform(trim) @IsString() @MaxLength(200)
-  search?: string;
-}
-
 export class DeadlineRequestInputDto {
   @IsDateString({ strict: true }) proposedDueAt!: string;
   @Transform(trim) @IsString() @MinLength(1) @MaxLength(2_000)

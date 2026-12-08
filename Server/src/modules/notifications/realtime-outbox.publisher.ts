@@ -12,8 +12,6 @@ type ClaimedOutboxRow = {
   taskId: string | null;
   recipientId: string | null;
   notificationId: string | null;
-  messageId: string | null;
-  chatRoomId: string | null;
   createdAt: Date;
   attempts: number;
 };
@@ -40,7 +38,19 @@ export class RealtimeOutboxPublisher {
           WITH picked AS (
             SELECT id
             FROM realtime_outbox
-            WHERE delivered_at IS NULL AND next_attempt_at <= NOW()
+            WHERE delivered_at IS NULL
+              AND next_attempt_at <= NOW()
+              AND type <> 'MESSAGE_NEW'
+              AND (
+                type <> 'NOTIFICATION_NEW'
+                OR EXISTS (
+                  SELECT 1
+                  FROM notifications
+                  WHERE notifications.id = realtime_outbox.notification_id
+                    AND notifications.type <> 'CHAT_MESSAGE'
+                    AND notifications.chat_room_id IS NULL
+                )
+              )
             ORDER BY created_at, id
             FOR UPDATE SKIP LOCKED
             LIMIT 100
@@ -56,8 +66,6 @@ export class RealtimeOutboxPublisher {
                     queued.task_id AS "taskId",
                     queued.recipient_id AS "recipientId",
                     queued.notification_id AS "notificationId",
-                    queued.message_id AS "messageId",
-                    queued.chat_room_id AS "chatRoomId",
                     queued.created_at AS "createdAt",
                     queued.attempts
         `,
@@ -85,16 +93,6 @@ export class RealtimeOutboxPublisher {
             await this.gateway.publishTaskUpdated(
               item.taskId,
               item.businessEventId,
-              item.createdAt,
-            );
-          } else if (
-            item.type === RealtimeOutboxType.MESSAGE_NEW &&
-            item.messageId && item.chatRoomId
-          ) {
-            await this.gateway.publishChatMessage(
-              item.chatRoomId,
-              item.messageId,
-              item.id,
               item.createdAt,
             );
           }

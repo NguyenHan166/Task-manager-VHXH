@@ -1,4 +1,5 @@
-import { cn } from "../../shared/utils";
+import { useEffect, useState } from "react";
+import { cn, sanitizeAvatarUrl } from "../../shared/utils";
 import type { User } from "../../shared/data-contract";
 
 export interface UserAvatarProps {
@@ -17,6 +18,13 @@ export function UserAvatar({
   showRoleBadge = false,
 }: UserAvatarProps) {
   const displayName = user?.displayName || name || "Người dùng";
+  const avatarUrl = sanitizeAvatarUrl(user?.avatarUrl);
+  const [imageFailed, setImageFailed] = useState(false);
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [avatarUrl]);
+
   const initials = displayName
     .split(" ")
     .filter(Boolean)
@@ -41,10 +49,10 @@ export function UserAvatar({
     : "Chuyên viên";
 
   return (
-    <div className="relative inline-block">
+    <div className="relative inline-block shrink-0">
       <div
         className={cn(
-          "rounded-full flex items-center justify-center font-semibold select-none border border-border shadow-xs",
+          "rounded-full overflow-hidden flex items-center justify-center font-semibold select-none border border-border shadow-xs",
           isManager
             ? "bg-teal-700 text-white"
             : isDeputy
@@ -55,7 +63,16 @@ export function UserAvatar({
         )}
         title={`${displayName} (${user?.jobTitle || defaultRoleTitle})`}
       >
-        {initials}
+        {avatarUrl && !imageFailed ? (
+          <img
+            src={avatarUrl}
+            alt={displayName}
+            onError={() => setImageFailed(true)}
+            className="w-full h-full object-cover"
+          />
+        ) : (
+          initials
+        )}
       </div>
       {showRoleBadge && user && (
         <span

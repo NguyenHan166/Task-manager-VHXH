@@ -77,7 +77,6 @@ export function ReportsPage() {
     >("WORKLOAD");
 
     const loadData = async (reportFilters: Record<string, string | number | boolean | null | undefined>) => {
-        setIsLoading(true);
         try {
             if (isMockMode) {
                 const [allTasks, allProjects, allParticipants] = await Promise.all([
@@ -195,6 +194,7 @@ export function ReportsPage() {
     }, [timeRange, customFrom, customTo, filterAssigneeId, filterProjectId, filterPriority, filterStatus, timeBounds]);
 
     useEffect(() => {
+        setIsLoading(true);
         void loadData(reportFilters);
         const unsub = workspaceRepository.subscribe(() => void loadData(reportFilters));
         return unsub;

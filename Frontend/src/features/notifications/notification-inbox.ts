@@ -7,9 +7,6 @@ export function getNotificationAction(notification: Notification) {
     return { label: "Xem lời mời", to: "/tasks#pending-invitations" };
   }
   if (notification.entityId) {
-    if (notification.entityType === "CHAT") {
-      return { label: "Mở chat", to: `/chat?roomId=${encodeURIComponent(notification.entityId)}` };
-    }
     return { label: "Xem việc", to: `/tasks/${encodeURIComponent(notification.entityId)}` };
   }
   if (notification.isOverdueDigest) {
