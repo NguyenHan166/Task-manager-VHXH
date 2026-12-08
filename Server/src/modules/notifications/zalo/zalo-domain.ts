@@ -13,6 +13,7 @@ export const ZALO_TITLES = {
   ASSIGNEE_CHANGED: 'Thay đổi người thực hiện',
   SUBMISSION_RECEIVED: 'Đã nộp kết quả',
   SUBMISSION_RETURNED: 'Kết quả bị trả lại',
+  DUE_TOMORROW: 'Nhắc hạn trước 1 ngày',
   DUE_TODAY: 'Nhiệm vụ đến hạn hôm nay',
   OVERDUE: 'Nhiệm vụ quá hạn',
   ANNOUNCEMENT: 'Thông báo chung',

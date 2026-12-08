@@ -15,6 +15,7 @@ import {
   UserAvatar,
   EmptyState,
   DatePicker,
+  DropdownSelect,
   PaginationBar,
   useToast,
 } from "../../components/ui";
@@ -655,42 +656,73 @@ export function TasksPage() {
                 <span>Bộ lọc khác</span><ChevronDown className="h-3.5 w-3.5 group-open:rotate-180" />
               </summary>
               <div className="mt-3 grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
-                <select aria-label="Lọc loại công việc" value={typeFilter} onChange={(event) => updateParams({ type: event.target.value, page: "1" })} className="h-9 w-full rounded-lg border border-border bg-white px-2.5 text-xs sm:w-auto">
-                  <option value="ALL">Mọi loại công việc</option>
-                  <option value="OFFICIAL">Việc chính thức</option>
-                  <option value="TEAM">Việc nhóm</option>
-                  <option value="PERSONAL">Việc cá nhân</option>
-                </select>
-                <select aria-label="Lọc trạng thái" value={statusFilter} onChange={(event) => updateParams({ status: event.target.value, page: "1" })} className="h-9 w-full rounded-lg border border-border bg-white px-2.5 text-xs sm:w-auto">
-                  <option value="ALL">Mọi trạng thái</option>
-                  <option value="TODO">Chưa làm</option>
-                  <option value="IN_PROGRESS">Đang làm</option>
-                  <option value="IN_REVIEW">Chờ duyệt</option>
-                  <option value="DONE">Hoàn thành</option>
-                  <option value="DRAFT">Bản nháp</option>
-                  <option value="CANCELLED">Đã hủy</option>
-                </select>
-                <select aria-label="Lọc mức ưu tiên" value={priorityFilter} onChange={(event) => updateParams({ priority: event.target.value, page: "1" })} className="h-9 w-full rounded-lg border border-border bg-white px-2.5 text-xs sm:w-auto">
-                  <option value="ALL">Mọi mức ưu tiên</option>
-                  <option value="URGENT">Khẩn cấp</option>
-                  <option value="HIGH">Cao</option>
-                  <option value="NORMAL">Bình thường</option>
-                  <option value="LOW">Thấp</option>
-                </select>
-                <select aria-label="Lọc dự án" value={projectId} onChange={(event) => updateParams({ projectId: event.target.value, page: "1" })} className="h-9 w-full rounded-lg border border-border bg-white px-2.5 text-xs sm:w-auto">
-                  <option value="ALL">Mọi dự án</option>
-                  {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-                </select>
-                {isLeader && <select aria-label="Lọc người nhận" value={primaryAssigneeId} onChange={(event) => updateParams({ primaryAssigneeId: event.target.value, page: "1" })} className="h-9 w-full rounded-lg border border-border bg-white px-2.5 text-xs sm:w-auto">
-                  <option value="ALL">Mọi người nhận</option>
-                  {users.map((user) => <option key={user.id} value={user.id}>{user.displayName}</option>)}
-                </select>}
-                <select aria-label="Sắp xếp công việc" value={`${sortBy}:${sortDirection}`} onChange={(event) => { const [nextSortBy, nextDirection] = event.target.value.split(":"); updateParams({ sortBy: nextSortBy, sortDirection: nextDirection, page: "1" }); }} className="h-9 w-full rounded-lg border border-border bg-white px-2.5 text-xs sm:w-auto">
-                  <option value="UPDATED_AT:DESC">Mới cập nhật</option>
-                  <option value="DUE_AT:ASC">Hạn gần nhất</option>
-                  <option value="PRIORITY:DESC">Ưu tiên cao nhất</option>
-                  <option value="CREATED_AT:DESC">Mới tạo</option>
-                </select>
+                <DropdownSelect
+                  ariaLabel="Lọc loại công việc"
+                  size="sm"
+                  value={typeFilter}
+                  onChange={(value) => updateParams({ type: value, page: "1" })}
+                  options={[
+                    { value: "ALL", label: "Mọi loại công việc" },
+                    { value: "OFFICIAL", label: "Việc chính thức" },
+                    { value: "TEAM", label: "Việc nhóm" },
+                    { value: "PERSONAL", label: "Việc cá nhân" },
+                  ]}
+                  className="w-full sm:w-auto sm:min-w-[165px]"
+                />
+                <DropdownSelect
+                  ariaLabel="Lọc mức ưu tiên"
+                  size="sm"
+                  value={priorityFilter}
+                  onChange={(value) => updateParams({ priority: value, page: "1" })}
+                  options={[
+                    { value: "ALL", label: "Mọi mức ưu tiên" },
+                    { value: "URGENT", label: "Khẩn cấp" },
+                    { value: "HIGH", label: "Cao" },
+                    { value: "NORMAL", label: "Bình thường" },
+                    { value: "LOW", label: "Thấp" },
+                  ]}
+                  className="w-full sm:w-auto sm:min-w-[155px]"
+                />
+                <DropdownSelect
+                  ariaLabel="Lọc dự án"
+                  size="sm"
+                  value={projectId}
+                  onChange={(value) => updateParams({ projectId: value, page: "1" })}
+                  options={[
+                    { value: "ALL", label: "Mọi dự án" },
+                    ...projects.map((project) => ({ value: project.id, label: project.name })),
+                  ]}
+                  className="w-full sm:w-auto sm:min-w-[150px]"
+                />
+                {isLeader && (
+                  <DropdownSelect
+                    ariaLabel="Lọc người nhận"
+                    size="sm"
+                    value={primaryAssigneeId}
+                    onChange={(value) => updateParams({ primaryAssigneeId: value, page: "1" })}
+                    options={[
+                      { value: "ALL", label: "Mọi người nhận" },
+                      ...users.map((user) => ({ value: user.id, label: user.displayName })),
+                    ]}
+                    className="w-full sm:w-auto sm:min-w-[160px]"
+                  />
+                )}
+                <DropdownSelect
+                  ariaLabel="Sắp xếp công việc"
+                  size="sm"
+                  value={`${sortBy}:${sortDirection}`}
+                  onChange={(value) => {
+                    const [nextSortBy, nextDirection] = value.split(":");
+                    updateParams({ sortBy: nextSortBy, sortDirection: nextDirection, page: "1" });
+                  }}
+                  options={[
+                    { value: "UPDATED_AT:DESC", label: "Mới cập nhật" },
+                    { value: "DUE_AT:ASC", label: "Hạn gần nhất" },
+                    { value: "PRIORITY:DESC", label: "Ưu tiên cao nhất" },
+                    { value: "CREATED_AT:DESC", label: "Mới tạo" },
+                  ]}
+                  className="w-full sm:w-auto sm:min-w-[155px]"
+                />
               </div>
             </details>
             {activeFiltersCount > 0 && <button type="button" onClick={clearAllFilters} className="inline-flex items-center gap-1 py-1.5 text-xs font-semibold text-brand-700 hover:underline"><X className="h-3.5 w-3.5" /> Xóa bộ lọc</button>}

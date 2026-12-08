@@ -76,7 +76,7 @@ async function resizeAvatarImage(file: File): Promise<string> {
 }
 
 export function ProfilePage() {
-  const { currentUser, isManager, isDeputy, isLeader, users, switchUser, refreshSession, logout } = useSession();
+  const { currentUser, isManager, isSystemAdmin, isDeputy, isLeader, users, switchUser, refreshSession, logout } = useSession();
   const { showToast } = useToast();
   const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -275,12 +275,16 @@ export function ProfilePage() {
               <div className="mt-2.5">
                 <span
                   className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold ${
-                    isManager
+                    isSystemAdmin
+                      ? "bg-violet-100 text-violet-800 border border-violet-200"
+                      : isManager
                       ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                      : isDeputy
+                      ? "bg-indigo-100 text-indigo-800 border border-indigo-200"
                       : "bg-blue-100 text-blue-800 border border-blue-200"
                   }`}
                 >
-                  {isManager ? "Trưởng phòng" : isDeputy ? "Phó phòng" : "Chuyên viên"}
+                  {isSystemAdmin ? "Quản trị hệ thống" : isManager ? "Trưởng phòng" : isDeputy ? "Phó phòng" : "Chuyên viên"}
                 </span>
               </div>
             </div>

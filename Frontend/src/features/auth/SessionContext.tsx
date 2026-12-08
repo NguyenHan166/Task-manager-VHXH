@@ -14,6 +14,7 @@ export interface SessionContextValue {
   currentUserId: string;
   users: User[];
   isManager: boolean;
+  isSystemAdmin: boolean;
   isDeputy: boolean;
   isLeader: boolean;
   isAdmin: boolean;
@@ -80,12 +81,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       const me = await apiClient.request<User>("/auth/me");
-      const visibleUsers = me.role === "MANAGER" || me.role === "DEPUTY_MANAGER"
+      const visibleUsers = me.role === "MANAGER" || me.role === "SYSTEM_ADMIN" || me.role === "DEPUTY_MANAGER"
         ? await httpRepository.getUsers()
         : [me];
       setCurrentUser(me);
       setUsers(visibleUsers);
-      httpRepository.setIdentity(me as User & { status: "ACTIVE" | "LOCKED"; role: "MANAGER" | "DEPUTY_MANAGER" | "STAFF" });
+      httpRepository.setIdentity(me as User & { status: "ACTIVE" | "LOCKED"; role: "MANAGER" | "SYSTEM_ADMIN" | "DEPUTY_MANAGER" | "STAFF" });
     } catch (err) {
       if (err instanceof ApiError) setError(err.toAppError());
       else setError({ code: "NETWORK_ERROR", message: err instanceof Error ? err.message : "Không thể kiểm tra phiên đăng nhập" });
@@ -109,12 +110,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     try {
       await apiClient.login(email, password);
       const me = await apiClient.request<User>("/auth/me");
-      const visibleUsers = me.role === "MANAGER" || me.role === "DEPUTY_MANAGER"
+      const visibleUsers = me.role === "MANAGER" || me.role === "SYSTEM_ADMIN" || me.role === "DEPUTY_MANAGER"
         ? await httpRepository.getUsers()
         : [me];
       setCurrentUser(me);
       setUsers(visibleUsers);
-      httpRepository.setIdentity(me as User & { status: "ACTIVE" | "LOCKED"; role: "MANAGER" | "DEPUTY_MANAGER" | "STAFF" });
+      httpRepository.setIdentity(me as User & { status: "ACTIVE" | "LOCKED"; role: "MANAGER" | "SYSTEM_ADMIN" | "DEPUTY_MANAGER" | "STAFF" });
     } catch (err) {
       if (err instanceof ApiError) setError(err.toAppError());
       throw err;
@@ -180,9 +181,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       currentUserId: currentUser?.id || (isMockMode ? mockUserId : ""),
       users,
       isManager: currentUser?.role === "MANAGER",
+      isSystemAdmin: currentUser?.role === "SYSTEM_ADMIN",
       isDeputy: currentUser?.role === "DEPUTY_MANAGER",
       isLeader: currentUser?.role === "MANAGER" || currentUser?.role === "DEPUTY_MANAGER",
-      isAdmin: currentUser?.role === "MANAGER",
+      isAdmin: currentUser?.role === "MANAGER" || currentUser?.role === "SYSTEM_ADMIN",
       isStaff: currentUser?.role === "STAFF",
       isLoading,
       error,

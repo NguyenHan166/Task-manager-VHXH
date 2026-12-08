@@ -1,13 +1,11 @@
-import { useEffect, useRef, useState } from "react";
 import {
-  Check,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
 } from "lucide-react";
 import { cn } from "../../shared/utils";
+import { DropdownSelect } from "./DropdownSelect";
 
 export interface PaginationBarProps {
   currentPage: number;
@@ -49,47 +47,12 @@ export function PaginationBar({
   onPageSizeChange,
   className,
 }: PaginationBarProps) {
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [openUpward, setOpenUpward] = useState(true);
-  const menuContainerRef = useRef<HTMLDivElement | null>(null);
-
   const safeTotalPages = Math.max(1, totalPages);
   const safeCurrentPage = Math.min(Math.max(1, currentPage), safeTotalPages);
   const pageTokens = buildPageTokens(safeCurrentPage, safeTotalPages);
   const normalizedOptions = pageSizeOptions.includes(pageSize)
     ? pageSizeOptions
     : [...pageSizeOptions, pageSize].sort((a, b) => a - b);
-
-  useEffect(() => {
-    if (!isMenuOpen) return;
-
-    const handlePointerDown = (event: MouseEvent) => {
-      if (menuContainerRef.current && !menuContainerRef.current.contains(event.target as Node)) {
-        setIsMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setIsMenuOpen(false);
-      }
-    };
-
-    document.addEventListener("mousedown", handlePointerDown);
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handlePointerDown);
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isMenuOpen]);
-
-  const handleToggleMenu = () => {
-    if (!isMenuOpen && menuContainerRef.current) {
-      const rect = menuContainerRef.current.getBoundingClientRect();
-      const spaceBelow = window.innerHeight - rect.bottom;
-      setOpenUpward(spaceBelow < 200);
-    }
-    setIsMenuOpen((prev) => !prev);
-  };
 
   return (
     <nav
@@ -103,66 +66,16 @@ export function PaginationBar({
         {onPageSizeChange && (
           <div className="inline-flex items-center gap-2.5 text-sm text-text-secondary">
             <span className="whitespace-nowrap font-medium">Hiển thị:</span>
-            <div ref={menuContainerRef} className="relative">
-              <button
-                type="button"
-                aria-haspopup="listbox"
-                aria-expanded={isMenuOpen}
-                aria-label="Số lượng hiển thị mỗi trang"
-                onClick={handleToggleMenu}
-                className={cn(
-                  "inline-flex h-9 min-w-[118px] items-center justify-between gap-2 rounded-lg border bg-white px-3 text-sm font-medium text-text-primary shadow-2xs transition",
-                  isMenuOpen
-                    ? "border-brand-700 ring-2 ring-brand-700/15"
-                    : "border-border hover:border-brand-700/50 hover:bg-slate-50/70"
-                )}
-              >
-                <span>{pageSize} / trang</span>
-                <ChevronDown
-                  className={cn(
-                    "h-4 w-4 shrink-0 text-text-secondary transition-transform duration-150",
-                    isMenuOpen && "rotate-180 text-brand-700"
-                  )}
-                />
-              </button>
-
-              {isMenuOpen && (
-                <ul
-                  role="listbox"
-                  aria-label="Chọn số lượng hiển thị mỗi trang"
-                  className={cn(
-                    "absolute left-0 z-30 min-w-full overflow-hidden rounded-xl border border-border bg-white p-1 shadow-lg",
-                    openUpward ? "bottom-full mb-1.5" : "top-full mt-1.5"
-                  )}
-                >
-                  {normalizedOptions.map((option) => {
-                    const isSelected = option === pageSize;
-                    return (
-                      <li key={option} role="option" aria-selected={isSelected}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsMenuOpen(false);
-                            if (option !== pageSize) {
-                              onPageSizeChange(option);
-                            }
-                          }}
-                          className={cn(
-                            "flex h-9 w-full items-center justify-between gap-3 rounded-lg px-2.5 text-sm transition whitespace-nowrap",
-                            isSelected
-                              ? "bg-brand-50 font-semibold text-brand-800"
-                              : "font-medium text-text-primary hover:bg-slate-50"
-                          )}
-                        >
-                          <span>{option} / trang</span>
-                          {isSelected && <Check className="h-4 w-4 shrink-0 text-brand-700" />}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
+            <DropdownSelect
+              ariaLabel="Số lượng hiển thị mỗi trang"
+              value={String(pageSize)}
+              options={normalizedOptions.map((option) => ({
+                value: String(option),
+                label: `${option} / trang`,
+              }))}
+              onChange={(nextValue) => onPageSizeChange(Number(nextValue))}
+              className="min-w-[118px]"
+            />
           </div>
         )}
       </div>

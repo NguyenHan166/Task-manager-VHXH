@@ -29,8 +29,8 @@ export function RoleRouteGuard({
         <ForbiddenPage
           message={
             isDeputy
-              ? `Tính năng "${featureName || "này"}" thuộc khối Quản trị hệ thống, chỉ dành riêng cho Trưởng phòng (kiêm Quản trị hệ thống). Phó phòng có đầy đủ quyền điều hành chuyên môn nhưng không có quyền quản trị.`
-              : `Tính năng "${featureName || "này"}" thuộc khối Quản trị hệ thống, chỉ dành riêng cho Trưởng phòng. Chuyên viên không được cấp quyền truy cập.`
+              ? `Tính năng "${featureName || "này"}" thuộc khối Quản trị hệ thống, chỉ dành cho Quản trị hệ thống hoặc Trưởng phòng. Phó phòng có đầy đủ quyền điều hành chuyên môn nhưng không có quyền quản trị.`
+              : `Tính năng "${featureName || "này"}" thuộc khối Quản trị hệ thống, chỉ dành cho Quản trị hệ thống hoặc Trưởng phòng. Chuyên viên không được cấp quyền truy cập.`
           }
           resourceName={featureName}
         />

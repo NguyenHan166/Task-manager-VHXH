@@ -25,7 +25,7 @@ import { ZaloTaskSummaries } from './zalo-task-summaries';
 const MAX_ATTEMPTS = 5;
 const SENDING_LEASE_MS = 60_000;
 const EXPLICIT_KINDS = new Set(['TEST', 'LINKED']);
-const REMINDER_KINDS = new Set(['DUE_TODAY', 'OVERDUE']);
+const REMINDER_KINDS = new Set(['DUE_TOMORROW', 'DUE_TODAY', 'OVERDUE']);
 const CLOCK = new Intl.DateTimeFormat('vi-VN', {
   dateStyle: 'short',
   timeStyle: 'short',
@@ -43,6 +43,7 @@ export const DEFAULT_TEMPLATES: Record<string, string> = {
     '{title}\nĐồng chí có kết quả công việc mới được nộp.\n{task_code}',
   SUBMISSION_RETURNED:
     '{title}\nKết quả nhiệm vụ cần được bổ sung.\n{task_code}',
+  DUE_TOMORROW: '{title}\n{summary}',
   DUE_TODAY: '{title}\n{summary}',
   OVERDUE: '{title}\n{summary}',
   DEFAULT: '{title}\n{task_code}\n{deadline}\n{summary}',

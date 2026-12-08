@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { Prisma, User } from '@prisma/client';
+import { Prisma, User, UserRole } from '@prisma/client';
 import { compare, hash } from 'bcryptjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { PrismaService } from '../../database/prisma.service';
@@ -61,10 +61,23 @@ export class AuthService {
     password: string,
     userAgent?: string,
   ): Promise<AuthResult> {
-    const canonicalEmail = email.trim().toLowerCase();
-    const user = await this.prisma.user.findUnique({
-      where: { email: canonicalEmail },
-    });
+    const loginName = email.trim().toLowerCase();
+    const configuredSystemAdminEmail =
+      this.config.get<string>('SYSTEM_ADMIN_EMAIL')?.trim().toLowerCase() ||
+      (this.config.get<string>('APP_ENV') === 'local'
+        ? 'admin@example.com'
+        : '');
+    const canonicalEmail =
+      loginName === 'admin' ? configuredSystemAdminEmail : loginName;
+    const user = canonicalEmail
+      ? await this.prisma.user.findUnique({
+          where: { email: canonicalEmail },
+        })
+      : null;
+    if (loginName === 'admin' && user?.role !== UserRole.SYSTEM_ADMIN) {
+      await this.writeFailedLoginAudit();
+      throw invalidCredentials();
+    }
     const candidateHash = user?.passwordHash ?? (await this.dummyPasswordHash);
     const passwordMatches = await compare(password, candidateHash);
     if (!user || !passwordMatches || user.status !== 'ACTIVE') {

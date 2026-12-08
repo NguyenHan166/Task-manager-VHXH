@@ -9,6 +9,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 import { MaxBcryptPasswordBytes } from '../../common/validation/password-byte-limit.validator';
 
@@ -16,7 +17,10 @@ export class LoginDto {
   @Transform(({ value }) =>
     typeof value === 'string' ? value.trim().toLowerCase() : value,
   )
+  @ValidateIf((input: LoginDto) => input.email !== 'admin')
   @IsEmail()
+  @IsString()
+  @MinLength(1)
   @MaxLength(254)
   email!: string;
 

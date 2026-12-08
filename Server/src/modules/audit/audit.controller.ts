@@ -11,7 +11,7 @@ import { AuditService } from './audit.service';
 export class AuditController {
   constructor(private readonly audit: AuditService) {}
 
-  @Roles(UserRole.MANAGER)
+  @Roles(UserRole.MANAGER, UserRole.SYSTEM_ADMIN)
   @Get()
   list(@CurrentUser() actor: AuthenticatedUser, @Query() query: AuditQueryDto) {
     return this.audit.list(actor, query);

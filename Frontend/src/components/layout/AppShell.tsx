@@ -47,7 +47,7 @@ import {
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "office_workspace_sidebar_collapsed";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { currentUser, isManager, isDeputy, users, switchUser, logout, isMockMode } = useSession();
+  const { currentUser, isManager, isSystemAdmin, isDeputy, users, switchUser, logout, isMockMode } = useSession();
   const sidebarCounts = useSidebarCounts(currentUser?.id);
   const { settings } = useWorkspaceSettings();
   const location = useLocation();
@@ -262,6 +262,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { label: "Tiện ích", path: "/utilities", icon: Wrench },
     { label: "Thành viên", path: "/members", icon: Users },
     { label: "Cài đặt / Nhật ký", path: "/settings", icon: Settings },
+    { label: "Nhật ký lỗi", path: "/admin/errors", icon: Shield },
+    { label: "Vận hành", path: "/admin/operations", icon: Settings },
+    { label: "Tích hợp Zalo", path: "/settings/zalo", icon: Bell },
+  ];
+
+  const systemAdminNavItems = [
+    { label: "Vận hành", path: "/admin/operations", icon: LayoutDashboard },
+    { label: "Nhật ký lỗi", path: "/admin/errors", icon: Shield },
+    { label: "Tích hợp Zalo", path: "/settings/zalo", icon: Bell },
+    { label: "Thành viên", path: "/members", icon: Users },
+    { label: "Cài đặt / Nhật ký", path: "/settings", icon: Settings },
+    { label: "Hồ sơ", path: "/profile", icon: UserIcon },
   ];
 
   // DEPUTY: Gồm toàn bộ quyền điều hành của Trưởng phòng nhưng KHÔNG CÓ Quản trị thành viên & Cài đặt hệ thống
@@ -293,7 +305,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { label: "Hồ sơ", path: "/profile", icon: UserIcon },
   ];
 
-  const currentNavItems = isManager ? managerNavItems : isDeputy ? deputyNavItems : staffNavItems;
+  const currentNavItems = isSystemAdmin
+    ? systemAdminNavItems
+    : isManager
+      ? managerNavItems
+      : isDeputy
+        ? deputyNavItems
+        : staffNavItems;
   const showSidebarTooltip = (
     event: React.MouseEvent<HTMLElement> | React.FocusEvent<HTMLElement>,
     label: string,
@@ -366,7 +384,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <nav id="desktop-sidebar-navigation" className={`min-h-0 flex-1 py-4 space-y-1 overflow-y-auto ${sidebarCollapsed ? "px-2" : "px-3"}`}>
           {!sidebarCollapsed && (
             <div className="text-sm font-semibold text-text-primary px-3 mb-2">
-              {isManager ? "Quản trị & Điều hành" : isDeputy ? "Điều hành & Phê duyệt" : "Không gian Chuyên viên"}
+              {isSystemAdmin ? "Quản trị hệ thống" : isManager ? "Quản trị & Điều hành" : isDeputy ? "Điều hành & Phê duyệt" : "Không gian Chuyên viên"}
             </div>
           )}
 
@@ -446,7 +464,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {currentUser?.displayName}
               </div>
               <div className="text-[10px] text-text-muted flex items-center gap-1">
-                {isManager ? (
+                {isSystemAdmin ? (
+                  <span className="text-violet-700 font-semibold flex items-center gap-0.5">
+                    <Shield className="w-2.5 h-2.5" /> Quản trị hệ thống
+                  </span>
+                ) : isManager ? (
                   <span className="text-emerald-700 font-semibold flex items-center gap-0.5">
                     <Shield className="w-2.5 h-2.5" /> Trưởng phòng
                   </span>
@@ -696,7 +718,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     {currentUser?.displayName}
                   </div>
                   <div className="text-[10px] text-text-muted">
-                    {isManager ? "Trưởng phòng" : isDeputy ? "Phó phòng" : "Chuyên viên"}
+                    {isSystemAdmin ? "Quản trị hệ thống" : isManager ? "Trưởng phòng" : isDeputy ? "Phó phòng" : "Chuyên viên"}
                   </div>
                 </div>
                 <ChevronDown className="w-3.5 h-3.5 text-text-muted hidden sm:block" />
@@ -712,8 +734,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </div>
                     <div className="text-[11px] text-text-muted">
                       {currentUser?.jobTitle} •{" "}
-                      <span className={isManager ? "text-emerald-700 font-semibold" : isDeputy ? "text-indigo-700 font-semibold" : "text-blue-700 font-semibold"}>
-                        {isManager ? "Trưởng phòng" : isDeputy ? "Phó phòng" : "Chuyên viên"}
+                      <span className={isSystemAdmin ? "text-violet-700 font-semibold" : isManager ? "text-emerald-700 font-semibold" : isDeputy ? "text-indigo-700 font-semibold" : "text-blue-700 font-semibold"}>
+                        {isSystemAdmin ? "Quản trị hệ thống" : isManager ? "Trưởng phòng" : isDeputy ? "Phó phòng" : "Chuyên viên"}
                       </span>
                     </div>
                   </div>
@@ -755,7 +777,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                               }`}
                             >
                               <span className="truncate">
-                                {u.displayName} ({isLocked ? "Đã khóa" : u.role === "MANAGER" ? "Trưởng phòng" : "Chuyên viên"})
+                                {u.displayName} ({isLocked ? "Đã khóa" : u.role === "SYSTEM_ADMIN" ? "Quản trị hệ thống" : u.role === "MANAGER" ? "Trưởng phòng" : u.role === "DEPUTY_MANAGER" ? "Phó phòng" : "Chuyên viên"})
                               </span>
                               {isAct && <Check className="w-3.5 h-3.5 text-brand-700 shrink-0" />}
                             </button>
@@ -829,7 +851,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {mobileMenuOpen && (
           <div className="lg:hidden sticky top-16 z-20 max-h-[calc(100dvh-4rem)] overflow-y-auto bg-surface/90 backdrop-blur-sm border-b border-border p-4 space-y-1 shadow-lg">
             <div className="text-[10px] font-bold text-text-muted uppercase tracking-wider px-3 mb-2">
-              {isManager ? "Quản trị & Điều hành (Manager)" : "Không gian Chuyên viên (Staff)"}
+              {isSystemAdmin ? "Quản trị hệ thống" : isManager ? "Quản trị & Điều hành (Manager)" : isDeputy ? "Điều hành & Phê duyệt" : "Không gian Chuyên viên (Staff)"}
             </div>
 
             {currentNavItems.map((item) => {

@@ -19,14 +19,18 @@ export function ForbiddenPage({
   const { currentUser, isManager, switchUser } = useSession();
 
   const roleText =
-    currentUser?.role === "MANAGER"
+    currentUser?.role === "SYSTEM_ADMIN"
+      ? "Quản trị hệ thống"
+      : currentUser?.role === "MANAGER"
       ? "Trưởng phòng - Kiêm quản trị"
       : currentUser?.role === "DEPUTY_MANAGER"
       ? "Phó phòng - Điều hành, không quản trị"
       : "Chuyên viên";
 
   const roleColor =
-    currentUser?.role === "MANAGER"
+    currentUser?.role === "SYSTEM_ADMIN"
+      ? "text-violet-700"
+      : currentUser?.role === "MANAGER"
       ? "text-emerald-700"
       : currentUser?.role === "DEPUTY_MANAGER"
       ? "text-indigo-700"
@@ -72,9 +76,9 @@ export function ForbiddenPage({
                   {roleText}
                 </span>
               </div>
-              {!isManager && (
+              {!isManager && currentUser?.role !== "SYSTEM_ADMIN" && (
                 <p className="text-[11px] text-text-muted pt-1 border-t border-border/60">
-                  Gợi ý kiểm thử: Chuyển sang tài khoản <strong>Nguyễn Văn An (Trưởng phòng)</strong> qua Dev Tools để có đầy đủ quyền Quản trị hệ thống.
+                    Gợi ý kiểm thử: Dùng tài khoản <strong>Quản trị hệ thống</strong> hoặc <strong>Trưởng phòng</strong> để mở các chức năng quản trị.
                 </p>
               )}
             </div>

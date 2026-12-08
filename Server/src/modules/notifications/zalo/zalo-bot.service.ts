@@ -131,7 +131,12 @@ export class ZaloBotService {
         (kind === 'APPROVALS'
           ? 'Tài khoản không có quyền xem danh sách phê duyệt.'
           : 'Hiện không có nhiệm vụ phù hợp.'),
-      kind === 'APPROVALS' && actor.role !== 'STAFF' ? '/approvals' : '/tasks',
+      kind === 'APPROVALS' &&
+      (actor.role === 'MANAGER' || actor.role === 'DEPUTY_MANAGER')
+        ? '/approvals'
+        : actor.role === 'SYSTEM_ADMIN'
+          ? '/settings'
+        : '/tasks',
     );
   }
 }

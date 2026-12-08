@@ -325,7 +325,11 @@ export class TasksService {
       ];
       if (activeIds.length) {
         const activeUsers = await tx.user.findMany({
-          where: { id: { in: activeIds }, status: UserStatus.ACTIVE },
+          where: {
+            id: { in: activeIds },
+            status: UserStatus.ACTIVE,
+            role: { not: UserRole.SYSTEM_ADMIN },
+          },
           select: { id: true },
         });
         if (activeUsers.length !== activeIds.length) {

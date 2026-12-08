@@ -2,7 +2,7 @@
 
 ## Luồng hoạt động
 
-Task Manager lưu thông báo nghiệp vụ như hiện tại. Khi outbox realtime của ứng dụng phát sự kiện, hệ thống đồng thời đưa tin đủ điều kiện vào hàng đợi Zalo riêng trong PostgreSQL. Hàng đợi được xử lý cùng nhịp publisher realtime, không cần cron gửi Zalo riêng. Khóa duy nhất theo sự kiện và người nhận ngăn gửi trùng. Trước mỗi lần gửi, worker kiểm tra lại liên kết, quyền xem, tùy chọn, giờ yên lặng và hạn mức. Lỗi Zalo được lưu riêng cho quản trị viên và không chặn giao việc, sửa việc hoặc phê duyệt.
+Task Manager lưu thông báo nghiệp vụ như hiện tại. Khi outbox realtime của ứng dụng phát sự kiện, hệ thống đồng thời đưa tin đủ điều kiện vào hàng đợi Zalo riêng trong PostgreSQL. Hàng đợi được xử lý cùng nhịp publisher realtime, không cần cron gửi Zalo riêng. Khóa duy nhất theo sự kiện và người nhận ngăn gửi trùng. Trước mỗi lần gửi, worker kiểm tra lại liên kết, quyền xem, loại thông báo đã chọn và hạn mức. Lỗi Zalo được lưu riêng cho quản trị viên và không chặn giao việc, sửa việc hoặc phê duyệt.
 
 Ứng dụng gửi tin qua [Zalo Bot Platform](https://docs.zaloplatforms.com/zalo-bot). Tin chỉ gửi qua cuộc trò chuyện riêng đã được xác minh lúc liên kết. Các thông báo tự động dùng mã công việc, mốc thời gian, số liệu tổng hợp và liên kết yêu cầu đăng nhập. Chỉ nhập thông tin được phép chia sẻ qua Zalo khi soạn tin thủ công.
 
@@ -47,8 +47,8 @@ Webhook phải truy cập được qua Internet. Zalo gửi secret trong header 
 - Trưởng phòng vào **Cài đặt → Tích hợp Zalo** để xem kết nối, hạn mức, người dùng, trạng thái giao nhận và nhật ký. Có bộ lọc, CSV trang hiện tại, hủy tin chờ và gửi lại các lỗi đủ điều kiện.
 - Trong **Gửi thông báo**, chọn người qua bảng Người dùng hoặc chọn theo vai trò/tất cả tài khoản đủ điều kiện. Xem trước và xác nhận. Có thể đặt giờ theo giờ Việt Nam hoặc để trống để xếp hàng gửi ngay.
 - Trong **Thiết lập và mẫu tin**, có thể đặt giới hạn hằng ngày/tháng và mẫu tin. Đánh dấu khẩn khi gửi thông báo chung vẫn được dùng để ưu tiên trong hàng đợi.
-- Các loại tin công việc đang dùng gồm được giao nhiệm vụ, cập nhật nhiệm vụ, nộp kết quả, kết quả bị trả lại, được giao nhiệm vụ phối hợp, được bổ sung vào nhiệm vụ đang thực hiện, thay đổi người thực hiện, đến hạn hôm nay và quá hạn. Các lựa chọn loại tin đã lưu từ trước vẫn được áp dụng.
-- Bot gửi thông báo tự động cả ngoài giờ và cuối tuần. Nhắc hạn được rà mỗi 30 phút và gộp theo loại tin, mỗi người tối đa một bản nhắc mỗi loại mỗi ngày. Sự kiện công việc được đưa vào hàng đợi theo outbox thông báo app và xử lý theo nhịp publisher realtime 5 giây. Local nhận lệnh bot bằng long polling. Môi trường có HTTPS công khai nên dùng webhook để bỏ polling.
+- Các loại tin công việc đang dùng gồm được giao nhiệm vụ, cập nhật nhiệm vụ, nộp kết quả, kết quả bị trả lại, được giao nhiệm vụ phối hợp, được bổ sung vào nhiệm vụ đang thực hiện, thay đổi người thực hiện, nhắc hạn trước 1 ngày, đến hạn hôm nay và quá hạn. Các lựa chọn loại tin đã lưu từ trước vẫn được áp dụng.
+- Bot gửi thông báo tự động cả ngoài giờ và cuối tuần. Nhắc hạn trước 1 ngày, đến hạn hôm nay và quá hạn được rà mỗi 30 phút, gộp theo loại tin và mỗi người nhận tối đa một bản nhắc mỗi loại mỗi ngày. Sự kiện công việc được đưa vào hàng đợi theo outbox thông báo app và xử lý theo nhịp publisher realtime 5 giây. Local nhận lệnh bot bằng long polling. Môi trường có HTTPS công khai nên dùng webhook để bỏ polling.
 - Các lệnh Zalo `/help`, `/link`, `/congviec`, `/homnay`, `/deadline`, `/quahan`, `/lichhop`, `/pheduyet`, `/thongbao`, `/test`, `/unlink` chỉ tra cứu hoặc hướng dẫn. Trang lịch hiện tổng hợp hạn nhiệm vụ, nên không phát sự kiện tạo, sửa, hủy hoặc nhắc họp độc lập.
 - Lệnh tra cứu như `/deadline` hoặc `/quahan` vẫn trả kết quả khi người dùng chủ động gọi bot. Bình luận và đính kèm tệp không nằm trong danh sách thông báo tự động hiện tại.
 

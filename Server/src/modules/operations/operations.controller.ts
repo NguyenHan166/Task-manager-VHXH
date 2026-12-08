@@ -1,10 +1,12 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Query } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
 import { UserRole } from '@prisma/client';
 import { Roles } from '../../common/auth/auth.decorators';
 import { PrismaService } from '../../database/prisma.service';
 import { OperationsMetricsService } from '../observability/operations-metrics.service';
 import { BackupService } from './backup.service';
+import { SystemErrorLogService } from '../observability/system-error-log.service';
+import { SystemErrorLogQueryDto } from './operations.dto';
 
 @Controller()
 @SkipThrottle({ login: true })
@@ -13,9 +15,10 @@ export class OperationsController {
     private readonly prisma: PrismaService,
     private readonly metrics: OperationsMetricsService,
     private readonly backup: BackupService,
+    private readonly errors: SystemErrorLogService,
   ) {}
 
-  @Roles(UserRole.MANAGER)
+  @Roles(UserRole.MANAGER, UserRole.SYSTEM_ADMIN)
   @Get('operations/metrics')
   async metricsSnapshot() {
     const [database] = await this.prisma.$queryRaw<
@@ -33,9 +36,15 @@ export class OperationsController {
     };
   }
 
-  @Roles(UserRole.MANAGER)
+  @Roles(UserRole.MANAGER, UserRole.SYSTEM_ADMIN)
   @Get('backup')
   backupStatus() {
     return this.backup.getStatus();
+  }
+
+  @Roles(UserRole.MANAGER, UserRole.SYSTEM_ADMIN)
+  @Get('operations/errors')
+  errorsList(@Query() query: SystemErrorLogQueryDto) {
+    return this.errors.list(query);
   }
 }

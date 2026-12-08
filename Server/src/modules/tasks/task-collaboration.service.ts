@@ -31,7 +31,8 @@ const conflict = (message: string) => new ConflictException({ code: 'CONFLICT', 
 const forbidden = (message: string) => new ForbiddenException({ code: 'FORBIDDEN', message });
 const missing = () => new NotFoundException({ code: 'NOT_FOUND', message: 'Task not found' });
 const publicTask = (task: Task) => ({ ...task });
-const leader = (actor: AuthenticatedUser) => actor.role !== UserRole.STAFF;
+const leader = (actor: AuthenticatedUser) =>
+  actor.role === UserRole.MANAGER || actor.role === UserRole.DEPUTY_MANAGER;
 
 @Injectable()
 export class TaskCollaborationService {
@@ -49,6 +50,9 @@ export class TaskCollaborationService {
   }
 
   async create(actor: AuthenticatedUser, input: CreateTaskDto) {
+    if (actor.role === UserRole.SYSTEM_ADMIN) {
+      throw forbidden('System administrators do not create or receive work tasks');
+    }
     if (input.type === TaskType.OFFICIAL) return null;
     if (input.parentTaskId) throw bad('Create subtasks through the parent task endpoint');
     if (input.dueAt && input.dueDate) throw bad('Provide either dueAt or dueDate, not both');
@@ -63,7 +67,7 @@ export class TaskCollaborationService {
     if (project && project.status !== 'ACTIVE') throw conflict('Archived projects cannot receive new tasks');
     if (project && !leader(actor) && project.ownerId !== actor.id) throw forbidden('Only project owner or leaders can add tasks to this project');
     const ids = [...new Set([...participants, ...(input.primaryAssigneeId ? [input.primaryAssigneeId] : [])])];
-    const activeUsers = ids.length ? await this.prisma.user.count({ where: { id: { in: ids }, status: UserStatus.ACTIVE } }) : 0;
+    const activeUsers = ids.length ? await this.prisma.user.count({ where: { id: { in: ids }, status: UserStatus.ACTIVE, role: { not: UserRole.SYSTEM_ADMIN } } }) : 0;
     if (activeUsers !== ids.length) throw bad('Assignee and participants must be active users');
     const dueAt = await this.resolveDueAt(input);
     const now = new Date();
@@ -211,7 +215,7 @@ export class TaskCollaborationService {
     if (!leader(actor)) throw forbidden('Only leaders can convert TEAM tasks');
     return this.commandP1(actor, taskId, async (tx, task) => {
       if (task.type !== TaskType.TEAM || task.status === TaskStatus.DONE || task.status === TaskStatus.CANCELLED) throw conflict('Only an active TEAM task can be converted');
-      const assignee = await tx.user.findFirst({ where: { id: input.primaryAssigneeId, status: UserStatus.ACTIVE }, select: { id: true } });
+      const assignee = await tx.user.findFirst({ where: { id: input.primaryAssigneeId, status: UserStatus.ACTIVE, role: { not: UserRole.SYSTEM_ADMIN } }, select: { id: true } });
       if (!assignee) throw bad('The new primary assignee must be active');
       const oldCode = task.code;
       const newCode = await this.codes.allocate(tx, 'CV', new Date());
@@ -232,7 +236,7 @@ export class TaskCollaborationService {
         const grandparent = await tx.task.findUnique({ where: { id: parent.parentTaskId }, select: { parentTaskId: true } });
         if (grandparent?.parentTaskId) throw bad('Subtasks are limited to two levels');
       }
-      const assignee = await tx.user.findFirst({ where: { id: input.primaryAssigneeId, status: UserStatus.ACTIVE }, select: { id: true } });
+      const assignee = await tx.user.findFirst({ where: { id: input.primaryAssigneeId, status: UserStatus.ACTIVE, role: { not: UserRole.SYSTEM_ADMIN } }, select: { id: true } });
       if (!assignee) throw bad('Subtask assignee must be active');
       const dueAt = input.dueAt ? new Date(input.dueAt) : null;
       if (dueAt && parent.dueAt && dueAt > parent.dueAt) throw bad('Subtask dueAt cannot be later than its parent');
@@ -267,7 +271,7 @@ export class TaskCollaborationService {
       const task = await tx.task.findFirst({ where: { id: taskId, AND: [this.access.readableTaskWhere(actor)] } });
       if (!task) throw missing();
       if (task.type !== TaskType.OFFICIAL || task.primaryAssigneeId !== actor.id || (task.status !== TaskStatus.TODO && task.status !== TaskStatus.IN_PROGRESS)) throw forbidden('Only the primary assignee of an active OFFICIAL task can request an assignee change');
-      const target = await tx.user.findFirst({ where: { id: input.proposedAssigneeId, status: UserStatus.ACTIVE }, select: { id: true } });
+      const target = await tx.user.findFirst({ where: { id: input.proposedAssigneeId, status: UserStatus.ACTIVE, role: { not: UserRole.SYSTEM_ADMIN } }, select: { id: true } });
       if (!target) throw bad('The proposed assignee must be active');
       const pending = await tx.taskAssigneeRequest.findFirst({ where: { taskId, status: RequestStatus.PENDING }, select: { id: true } });
       if (pending) throw conflict('An assignee request is already pending for this task');

@@ -32,6 +32,8 @@ const DataQuickToolsApp = lazy(() => import("../features/utilities/DataQuickTool
 const QrCodeApp = lazy(() => import("../features/utilities/QrCodeApp").then((module) => ({ default: module.QrCodeApp })));
 const BankQrApp = lazy(() => import("../features/utilities/BankQrApp").then((module) => ({ default: module.BankQrApp })));
 const ZaloAdminPage = lazy(() => import("../features/notifications/ZaloAdminPage").then((module) => ({ default: module.ZaloAdminPage })));
+const SystemErrorLogsPage = lazy(() => import("../features/settings/SystemErrorLogsPage").then((module) => ({ default: module.SystemErrorLogsPage })));
+const SystemOperationsPage = lazy(() => import("../features/settings/SystemOperationsPage").then((module) => ({ default: module.SystemOperationsPage })));
 
 function UtilityLoading() {
   return <div className="flex min-h-64 items-center justify-center text-sm text-text-secondary">Đang mở tiện ích…</div>;
@@ -120,6 +122,8 @@ ReactDOM.createRoot(rootElement).render(
             {/* Notifications */}
             <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="/settings/zalo" element={<RoleRouteGuard adminOnly featureName="Tích hợp Zalo"><Suspense fallback={<UtilityLoading />}><ZaloAdminPage /></Suspense></RoleRouteGuard>} />
+            <Route path="/admin/errors" element={<RoleRouteGuard adminOnly featureName="Nhật ký lỗi hệ thống"><Suspense fallback={<UtilityLoading />}><SystemErrorLogsPage /></Suspense></RoleRouteGuard>} />
+            <Route path="/admin/operations" element={<RoleRouteGuard adminOnly featureName="Vận hành hệ thống"><Suspense fallback={<UtilityLoading />}><SystemOperationsPage /></Suspense></RoleRouteGuard>} />
 
             {/* User Profile */}
             <Route path="/profile" element={<ProfilePage />} />
@@ -151,6 +155,13 @@ function RequireSession() {
     return <div className="min-h-screen bg-canvas flex items-center justify-center text-sm text-text-secondary">Đang kiểm tra phiên đăng nhập…</div>;
   }
   if (!currentUser) return <Navigate to="/login" replace state={{ returnTo: location.pathname + location.search + location.hash }} />;
+  if (currentUser.role === "SYSTEM_ADMIN") {
+    const allowedRoutes = ["/settings", "/members", "/admin/errors", "/admin/operations", "/profile"];
+    const canOpenRoute = allowedRoutes.some((path) =>
+      location.pathname === path || location.pathname.startsWith(path + "/"),
+    );
+    if (!canOpenRoute) return <Navigate to="/settings" replace />;
+  }
   return <Outlet />;
 }
 

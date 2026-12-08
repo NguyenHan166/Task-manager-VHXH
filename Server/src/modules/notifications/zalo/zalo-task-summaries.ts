@@ -18,6 +18,7 @@ const DUE_DATE = new Intl.DateTimeFormat('vi-VN', {
 });
 
 export const ZALO_REMINDERS = [
+  'DUE_TOMORROW',
   'DUE_TODAY',
   'OVERDUE',
 ] as const;
@@ -44,14 +45,14 @@ export function reminderFilter(
   day: string,
 ): Prisma.TaskWhereInput {
   const today = localTime(day);
-  const plannedDays = { DUE_TODAY: 0 };
+  const plannedDays = { DUE_TOMORROW: 1, DUE_TODAY: 0 };
   const base: Prisma.TaskWhereInput = {
     archivedAt: null,
     primaryAssigneeId: actor.id,
     status: { in: [...ACTIVE_TASK_STATES] },
   };
   if (kind === 'OVERDUE') return { ...base, dueAt: { lt: today } };
-  const start = new Date(today.getTime() + plannedDays.DUE_TODAY * DAY);
+  const start = new Date(today.getTime() + plannedDays[kind] * DAY);
   return {
     ...base,
     dueAt: { gte: start, lt: new Date(start.getTime() + DAY) },

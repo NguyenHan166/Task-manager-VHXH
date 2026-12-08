@@ -40,9 +40,12 @@ export function UserAvatar({
   };
 
   const isManager = user?.role === "MANAGER";
+  const isSystemAdmin = user?.role === "SYSTEM_ADMIN";
   const isDeputy = user?.role === "DEPUTY_MANAGER";
 
-  const defaultRoleTitle = isManager
+  const defaultRoleTitle = isSystemAdmin
+    ? "Quản trị hệ thống"
+    : isManager
     ? "Trưởng phòng"
     : isDeputy
     ? "Phó phòng"
@@ -53,7 +56,9 @@ export function UserAvatar({
       <div
         className={cn(
           "rounded-full overflow-hidden flex items-center justify-center font-semibold select-none border border-border shadow-xs",
-          isManager
+          isSystemAdmin
+            ? "bg-violet-700 text-white"
+            : isManager
             ? "bg-teal-700 text-white"
             : isDeputy
             ? "bg-indigo-700 text-white"
@@ -78,14 +83,16 @@ export function UserAvatar({
         <span
           className={cn(
             "absolute -bottom-1 -right-1 text-[9px] font-bold px-1 rounded-full border",
-            isManager
+            isSystemAdmin
+              ? "bg-violet-600 text-white border-white"
+              : isManager
               ? "bg-emerald-600 text-white border-white"
               : isDeputy
               ? "bg-indigo-600 text-white border-white"
               : "bg-slate-600 text-white border-white"
           )}
         >
-          {isManager ? "TP" : isDeputy ? "PP" : "CV"}
+          {isSystemAdmin ? "AD" : isManager ? "TP" : isDeputy ? "PP" : "CV"}
         </span>
       )}
     </div>

@@ -185,6 +185,9 @@ export function MembersPage() {
   const activeManagersCount = useMemo(() => {
     return users.filter((u) => u.role === "MANAGER" && u.status === "ACTIVE").length;
   }, [users]);
+  const activeSystemAdminsCount = useMemo(() => {
+    return users.filter((u) => u.role === "SYSTEM_ADMIN" && u.status === "ACTIVE").length;
+  }, [users]);
 
   // Overall Statistics for top StatCards
   const statsOverview = useMemo(() => {
@@ -386,6 +389,10 @@ export function MembersPage() {
 
   // Handle Open Edit
   const handleOpenEdit = (user: User) => {
+    if (user.role === "SYSTEM_ADMIN") {
+      showToast("Tài khoản quản trị hệ thống chỉ sửa hồ sơ và mật khẩu trong mục Hồ sơ cá nhân.", "info");
+      return;
+    }
     setEditingUser(user);
     setEditDisplayName(user.displayName);
     setEditEmail(user.email || user.username);
@@ -399,6 +406,10 @@ export function MembersPage() {
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingUser || !currentUser) return;
+    if (editingUser.role === "SYSTEM_ADMIN") {
+      setEditError("Tài khoản quản trị hệ thống không thể thay đổi trong mục Thành viên.");
+      return;
+    }
 
     if (!editDisplayName.trim()) {
       setEditError("Họ và tên không được để trống");
@@ -461,6 +472,10 @@ export function MembersPage() {
 
   // Handle Open Reset Password Modal
   const handleOpenResetPassword = (user: User) => {
+    if (user.role === "SYSTEM_ADMIN") {
+      showToast("Hãy đổi mật khẩu tài khoản quản trị trong mục Hồ sơ cá nhân.", "info");
+      return;
+    }
     setResetPasswordUser(user);
     const autoTempPass = `Ows@${Math.floor(100000 + Math.random() * 900000)}`;
     setNewPasswordInput(autoTempPass);
@@ -520,6 +535,11 @@ export function MembersPage() {
   // Toggle Lock
   const handleConfirmToggleLock = async () => {
     if (!userToToggleLock || !currentUser) return;
+    if (userToToggleLock.role === "SYSTEM_ADMIN") {
+      showToast("Không thể khóa tài khoản quản trị hệ thống tại đây.", "error");
+      setUserToToggleLock(null);
+      return;
+    }
 
     const isLocking = userToToggleLock.status === "ACTIVE";
     const nextStatus: UserStatus = isLocking ? "LOCKED" : "ACTIVE";
@@ -549,6 +569,12 @@ export function MembersPage() {
   // Render role badge helper
   const renderRoleBadge = (role: UserRole) => {
     switch (role) {
+      case "SYSTEM_ADMIN":
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-violet-50 text-violet-800 border border-violet-200">
+            <Shield className="w-3 h-3 text-violet-600" /> Quản trị hệ thống
+          </span>
+        );
       case "MANAGER":
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
@@ -675,7 +701,8 @@ export function MembersPage() {
                 className="w-full h-9 px-2.5 rounded-btn bg-surface border border-border text-xs focus:ring-2 focus:ring-brand-700 outline-none"
               >
                 <option value="ALL">Tất cả vai trò</option>
-                <option value="MANAGER">Trưởng phòng - Quản trị hệ thống</option>
+                <option value="SYSTEM_ADMIN">Quản trị hệ thống</option>
+                <option value="MANAGER">Trưởng phòng</option>
                 <option value="DEPUTY_MANAGER">Phó phòng - Điều hành</option>
                 <option value="STAFF">Chuyên viên - Thực hiện</option>
               </select>
@@ -711,9 +738,10 @@ export function MembersPage() {
                   Tên đăng nhập hệ thống đồng bộ trực tiếp với Email công vụ của mỗi thành viên.
                 </CardDescription>
               </div>
-              <div className="flex items-center gap-2 text-xs text-text-muted">
+              <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs text-text-muted">
                 <Shield className="w-4 h-4 text-emerald-700" />
                 <span>Trưởng phòng hoạt động: <strong>{activeManagersCount}</strong></span>
+                <span className="text-violet-700">Quản trị hệ thống: <strong>{activeSystemAdminsCount}</strong></span>
               </div>
             </div>
           </CardHeader>
@@ -742,6 +770,7 @@ export function MembersPage() {
                   ) : (
                     filteredUsers.map((u) => {
                       const isSelf = u.id === currentUser?.id;
+                      const isSystemAdminUser = u.role === "SYSTEM_ADMIN";
                       const isManagerUser = u.role === "MANAGER";
                       const isLastActiveManager = isManagerUser && u.status === "ACTIVE" && activeManagersCount <= 1;
 
@@ -813,7 +842,7 @@ export function MembersPage() {
                                 Xem
                               </Button>
 
-                              <Button
+                              {!isSystemAdminUser && <Button
                                 variant="outline"
                                 size="sm"
                                 onClick={() => handleOpenEdit(u)}
@@ -822,9 +851,9 @@ export function MembersPage() {
                               >
                                 <Edit2 className="w-3 h-3" />
                                 Sửa
-                              </Button>
+                              </Button>}
 
-                              <Button
+                              {!isSystemAdminUser && <Button
                                 variant="outline"
                                 size="sm"
                                 onClick={() => handleOpenResetPassword(u)}
@@ -833,21 +862,23 @@ export function MembersPage() {
                               >
                                 <KeyRound className="w-3 h-3" />
                                 Mật khẩu
-                              </Button>
+                              </Button>}
 
                               {u.status === "ACTIVE" ? (
                                 <Button
                                   variant="outline"
                                   size="sm"
-                                  disabled={isSelf || isLastActiveManager}
+                                  disabled={isSelf || isLastActiveManager || isSystemAdminUser}
                                   onClick={() => setUserToToggleLock(u)}
                                   className={`h-7 px-2 text-[11px] gap-1 ${
-                                    isSelf || isLastActiveManager
+                                    isSelf || isLastActiveManager || isSystemAdminUser
                                       ? "opacity-40 cursor-not-allowed text-text-muted"
                                       : "text-danger hover:bg-red-50 hover:border-danger"
                                   }`}
                                   title={
-                                    isSelf
+                                    isSystemAdminUser
+                                      ? "Không thể khóa tài khoản quản trị hệ thống tại đây"
+                                      : isSelf
                                       ? "Không thể tự khóa tài khoản của chính mình"
                                       : isLastActiveManager
                                       ? "Không thể khóa Trưởng phòng duy nhất còn hoạt động"
@@ -861,9 +892,10 @@ export function MembersPage() {
                                 <Button
                                   variant="outline"
                                   size="sm"
+                                  disabled={isSystemAdminUser}
                                   onClick={() => setUserToToggleLock(u)}
                                   className="h-7 px-2 text-[11px] gap-1 text-emerald-700 hover:bg-emerald-50 hover:border-emerald-500"
-                                  title="Mở khóa tài khoản"
+                                  title={isSystemAdminUser ? "Không thể mở khóa tài khoản quản trị tại đây" : "Mở khóa tài khoản"}
                                 >
                                   <Unlock className="w-3 h-3" />
                                   Mở khóa
@@ -888,6 +920,7 @@ export function MembersPage() {
               ) : (
                 filteredUsers.map((u) => {
                   const isSelf = u.id === currentUser?.id;
+                  const isSystemAdminUser = u.role === "SYSTEM_ADMIN";
                   const isManagerUser = u.role === "MANAGER";
                   const isLastActiveManager = isManagerUser && u.status === "ACTIVE" && activeManagersCount <= 1;
 
@@ -956,7 +989,7 @@ export function MembersPage() {
                           Xem
                         </Button>
 
-                        <Button
+                        {!isSystemAdminUser && <Button
                           variant="outline"
                           size="sm"
                           onClick={() => handleOpenEdit(u)}
@@ -965,9 +998,9 @@ export function MembersPage() {
                         >
                           <Edit2 className="w-3 h-3 mr-1" />
                           Sửa
-                        </Button>
+                        </Button>}
 
-                        <Button
+                        {!isSystemAdminUser && <Button
                           variant="outline"
                           size="sm"
                           onClick={() => handleOpenResetPassword(u)}
@@ -976,16 +1009,16 @@ export function MembersPage() {
                         >
                           <KeyRound className="w-3 h-3 mr-1" />
                           M.khẩu
-                        </Button>
+                        </Button>}
 
                         {u.status === "ACTIVE" ? (
                           <Button
                             variant="outline"
                             size="sm"
-                            disabled={isSelf || isLastActiveManager}
+                            disabled={isSelf || isLastActiveManager || isSystemAdminUser}
                             onClick={() => setUserToToggleLock(u)}
                             className={`w-full text-[11px] h-8 px-1 ${
-                              isSelf || isLastActiveManager
+                              isSelf || isLastActiveManager || isSystemAdminUser
                                 ? "opacity-40 cursor-not-allowed"
                                 : "text-danger"
                             }`}
@@ -997,6 +1030,7 @@ export function MembersPage() {
                           <Button
                             variant="outline"
                             size="sm"
+                            disabled={isSystemAdminUser}
                             onClick={() => setUserToToggleLock(u)}
                             className="w-full text-[11px] h-8 px-1 text-emerald-700"
                           >
@@ -1178,6 +1212,9 @@ export function MembersPage() {
                       </div>
                     </label>
                   </div>
+                  <p className="mt-2 text-[11px] text-violet-700">
+                    Tài khoản Quản trị hệ thống được tạo riêng bằng lệnh khởi tạo và không thể cấp từ màn hình Thành viên.
+                  </p>
                 </div>
 
                 {/* Initial Password */}
@@ -1745,6 +1782,7 @@ export function MembersPage() {
 
               <div className="pt-3 flex items-center justify-between border-t border-border">
                 <div className="flex items-center gap-2">
+                  {detailUser?.role !== "SYSTEM_ADMIN" && <>
                   <Button
                     variant="outline"
                     size="sm"
@@ -1769,6 +1807,7 @@ export function MembersPage() {
                   >
                     <KeyRound className="w-3.5 h-3.5" /> Đặt lại mật khẩu
                   </Button>
+                  </>}
                 </div>
 
                 <Button

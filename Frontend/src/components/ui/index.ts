@@ -18,4 +18,5 @@ export * from "./TaskCard";
 export * from "./TimelineItem";
 export * from "./Breadcrumb";
 export * from "./DonutChart";
+export * from "./DropdownSelect";
 export * from "./PaginationBar";

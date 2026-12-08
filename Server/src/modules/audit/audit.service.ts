@@ -33,10 +33,13 @@ export class AuditService {
   constructor(private readonly prisma: PrismaService) {}
 
   async list(actor: AuthenticatedUser, query: AuditQueryDto) {
-    if (actor.role !== UserRole.MANAGER) {
+    if (
+      actor.role !== UserRole.MANAGER &&
+      actor.role !== UserRole.SYSTEM_ADMIN
+    ) {
       throw new ForbiddenException({
         code: 'FORBIDDEN',
-        message: 'Audit logs are available to managers only',
+        message: 'Audit logs are available to system administrators only',
       });
     }
     if (

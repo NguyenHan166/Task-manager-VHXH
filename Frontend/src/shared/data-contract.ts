@@ -4,7 +4,7 @@
 export type Id = string;
 export type IsoDateTime = string;
 
-export type UserRole = "MANAGER" | "DEPUTY_MANAGER" | "STAFF";
+export type UserRole = "MANAGER" | "SYSTEM_ADMIN" | "DEPUTY_MANAGER" | "STAFF";
 export type UserStatus = "ACTIVE" | "LOCKED";
 export type TaskType = "OFFICIAL" | "TEAM" | "PERSONAL";
 export type TaskStatus = "DRAFT" | "TODO" | "IN_PROGRESS" | "IN_REVIEW" | "DONE" | "CANCELLED";

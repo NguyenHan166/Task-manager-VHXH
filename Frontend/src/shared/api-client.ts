@@ -5,7 +5,7 @@ export interface AuthenticatedUser {
   username: string;
   email: string;
   displayName: string;
-  role: "MANAGER" | "DEPUTY_MANAGER" | "STAFF";
+  role: "MANAGER" | "SYSTEM_ADMIN" | "DEPUTY_MANAGER" | "STAFF";
   status: "ACTIVE" | "LOCKED";
   jobTitle: string;
   department?: string | null;

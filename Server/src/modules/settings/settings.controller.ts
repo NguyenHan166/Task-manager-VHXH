@@ -16,7 +16,7 @@ export class SettingsController {
     return this.settings.get();
   }
 
-  @Roles(UserRole.MANAGER)
+  @Roles(UserRole.MANAGER, UserRole.SYSTEM_ADMIN)
   @Patch()
   update(
     @CurrentUser() actor: AuthenticatedUser,

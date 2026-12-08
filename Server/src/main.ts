@@ -8,6 +8,7 @@ import { ApiExceptionFilter } from './common/http/api-exception.filter';
 import { requestIdMiddleware } from './common/http/request-id.middleware';
 import { RequestContextService } from './common/http/request-context.service';
 import { OperationsMetricsService } from './modules/observability/operations-metrics.service';
+import { SystemErrorLogService } from './modules/observability/system-error-log.service';
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);
@@ -48,7 +49,10 @@ async function bootstrap(): Promise<void> {
   );
   app.useGlobalInterceptors(new ApiEnvelopeInterceptor());
   app.useGlobalFilters(
-    new ApiExceptionFilter(app.get(OperationsMetricsService)),
+    new ApiExceptionFilter(
+      app.get(OperationsMetricsService),
+      app.get(SystemErrorLogService),
+    ),
   );
   await app.listen(Number(process.env.PORT), '0.0.0.0');
 }

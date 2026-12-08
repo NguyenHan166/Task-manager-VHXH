@@ -1373,7 +1373,9 @@ export class TasksWorkflowService {
     const active = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT id
       FROM users
-      WHERE id = ${userId}::uuid AND status = 'ACTIVE'::"UserStatus"
+      WHERE id = ${userId}::uuid
+        AND status = 'ACTIVE'::"UserStatus"
+        AND role <> 'SYSTEM_ADMIN'::"UserRole"
       FOR SHARE
     `;
     return active.length === 1;

@@ -14,6 +14,7 @@ npm run db:migrate
 npm run db:generate
 npm run db:seed
 npm run db:check
+npm run system-admin:bootstrap
 npm run dev
 ```
 
@@ -27,6 +28,8 @@ npm run db:studio
 
 Open **http://localhost:5556**. Prisma Studio shows `users`, `tasks`, submissions, approvals and every other table. The database credentials are already read from `.env`; no separate UI image or account is needed. The demo login password is stored as `DEMO_SEED_PASSWORD` in your ignored local `.env`.
 
+The local bootstrap command creates one separate `SYSTEM_ADMIN` account with login **`admin`** and password **`admin`**. It is intended for system settings, Zalo integration, member administration, operations and persistent 5xx logs; it is kept out of task assignment and leadership workflows. Existing `MANAGER` accounts retain their current permissions. The bootstrap is idempotent and does not replace a password or create a second system administrator. For staging/production, set `SYSTEM_ADMIN_EMAIL` and a `SYSTEM_ADMIN_PASSWORD` with at least 16 characters before running it; never use the local default there.
+
 ## Everyday commands
 
 | Command | Purpose |
@@ -38,6 +41,7 @@ Open **http://localhost:5556**. Prisma Studio shows `users`, `tasks`, submission
 | `npm run db:status` | Show migration status |
 | `npm run db:seed` | Idempotently load fake P0 users/tasks/relations |
 | `npm run db:check` | Compare row counts and KPI against Phase 00 fixture |
+| `npm run system-admin:bootstrap` | Create or verify the single system administrator account; local defaults to `admin` / `admin` |
 | `npm run db:studio` | Browse local DB at `http://localhost:5556` |
 | `npm run auth:check` | Run the localhost-only Phase 02 HTTP security matrix against a seeded disposable DB |
 | `npm run tasks:check` | Run the localhost-only Phase 03 task matrix against a seeded disposable DB |

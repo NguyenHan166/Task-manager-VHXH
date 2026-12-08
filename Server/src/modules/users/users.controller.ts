@@ -36,7 +36,7 @@ export class UsersController {
     return this.users.list(actor, query);
   }
 
-  @Roles(UserRole.MANAGER)
+  @Roles(UserRole.MANAGER, UserRole.SYSTEM_ADMIN)
   @Post()
   create(
     @CurrentUser() actor: AuthenticatedUser,
@@ -54,7 +54,7 @@ export class UsersController {
     return this.users.workload(actor, userId, query);
   }
 
-  @Roles(UserRole.MANAGER)
+  @Roles(UserRole.MANAGER, UserRole.SYSTEM_ADMIN)
   @Post(':id/reset-password')
   @HttpCode(HttpStatus.OK)
   resetPassword(
@@ -73,7 +73,7 @@ export class UsersController {
     return this.users.getById(actor, userId);
   }
 
-  @Roles(UserRole.MANAGER)
+  @Roles(UserRole.MANAGER, UserRole.SYSTEM_ADMIN)
   @Patch(':id')
   update(
     @CurrentUser() actor: AuthenticatedUser,

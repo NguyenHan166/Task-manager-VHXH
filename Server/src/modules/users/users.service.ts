@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -97,18 +98,19 @@ export class UsersService {
     actor: AuthenticatedUser,
     query: UserListQueryDto,
   ): Promise<Page<SafeUser | DirectoryUser>> {
-    const isManager = actor.role === UserRole.MANAGER;
-    if (!isManager && query.status && query.status !== UserStatus.ACTIVE) {
+    const isAdmin = this.access.canReadAdminUser(actor);
+    if (!isAdmin && query.status && query.status !== UserStatus.ACTIVE) {
       throw notFound();
     }
 
     const where: Prisma.UserWhereInput = {
-      ...(isManager
+      ...(isAdmin
         ? query.status
           ? { status: query.status }
           : {}
         : { status: UserStatus.ACTIVE }),
       ...(query.role ? { role: query.role } : {}),
+      ...(!isAdmin ? { NOT: { role: UserRole.SYSTEM_ADMIN } } : {}),
       ...(query.search
         ? {
             OR: [
@@ -132,7 +134,7 @@ export class UsersService {
 
     return {
       items: users.map((user) =>
-        isManager ? toSafeUser(user) : directoryProjection(user),
+        isAdmin ? toSafeUser(user) : directoryProjection(user),
       ),
       total,
       page: query.page,
@@ -146,7 +148,7 @@ export class UsersService {
   ): Promise<SafeUser | DirectoryUser> {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     this.access.assertVisibleUser(actor, user);
-    return actor.role === UserRole.MANAGER
+    return this.access.canReadAdminUser(actor)
       ? toSafeUser(user)
       : directoryProjection(user);
   }
@@ -155,6 +157,12 @@ export class UsersService {
     input: CreateUserDto,
     actorId: string,
   ): Promise<CreateUserResult> {
+    if (input.role === UserRole.SYSTEM_ADMIN) {
+      throw new ForbiddenException({
+        code: 'FORBIDDEN',
+        message: 'The system administrator account can only be provisioned by the bootstrap command',
+      });
+    }
     const generatedPassword = input.initialPassword
       ? undefined
       : this.newTemporaryPassword();
@@ -226,6 +234,18 @@ export class UsersService {
 
         const before = await tx.user.findUnique({ where: { id: userId } });
         if (!before) throw notFound();
+        if (before.role === UserRole.SYSTEM_ADMIN) {
+          throw new ForbiddenException({
+            code: 'FORBIDDEN',
+            message: 'The system administrator account cannot be changed through member management',
+          });
+        }
+        if (input.role === UserRole.SYSTEM_ADMIN) {
+          throw new ForbiddenException({
+            code: 'FORBIDDEN',
+            message: 'The system administrator account can only be provisioned by the bootstrap command',
+          });
+        }
         const updateData: Prisma.UserUpdateInput = {
           ...(input.displayName !== undefined
             ? { displayName: input.displayName }
@@ -259,7 +279,6 @@ export class UsersService {
             throw conflict('At least one ACTIVE Manager must remain');
           }
         }
-
         const securityChanged =
           before.role !== after.role ||
           before.status !== after.status ||
@@ -307,9 +326,15 @@ export class UsersService {
     const temporaryPassword = input.newPassword ?? this.newTemporaryPassword();
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true },
+      select: { id: true, role: true },
     });
     if (!user) throw notFound();
+    if (user.role === UserRole.SYSTEM_ADMIN) {
+      throw new ForbiddenException({
+        code: 'FORBIDDEN',
+        message: 'The system administrator must change their own password from their profile',
+      });
+    }
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
@@ -412,7 +437,7 @@ export class UsersService {
 
     return {
       user:
-        actor.role === UserRole.MANAGER
+        this.access.canReadAdminUser(actor)
           ? toSafeUser(user)
           : directoryProjection(user),
       primaryCount: primaryTasks.length,

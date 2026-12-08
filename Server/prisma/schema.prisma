@@ -9,6 +9,7 @@ datasource db {
 
 enum UserRole {
   MANAGER
+  SYSTEM_ADMIN
   DEPUTY_MANAGER
   STAFF
 }
@@ -729,4 +730,21 @@ model BackupRun {
   @@index([status, completedAt])
   @@index([expiredAt, completedAt])
   @@map("backup_runs")
+}
+
+model SystemErrorLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  requestId  String   @map("request_id") @db.VarChar(128)
+  actorId    String?  @map("actor_id") @db.Uuid
+  status     Int      @db.SmallInt
+  method     String   @db.VarChar(12)
+  path       String   @db.VarChar(512)
+  errorType  String   @map("error_type") @db.VarChar(120)
+  errorCode  String?  @map("error_code") @db.VarChar(100)
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  @@index([occurredAt, id])
+  @@index([status, occurredAt])
+  @@index([requestId])
+  @@map("system_error_logs")
 }

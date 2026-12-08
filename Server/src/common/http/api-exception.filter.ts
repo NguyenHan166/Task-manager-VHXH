@@ -8,6 +8,7 @@ import {
 import type { Response } from 'express';
 import type { RequestWithId } from './request-id.middleware';
 import { OperationsMetricsService } from '../../modules/observability/operations-metrics.service';
+import { SystemErrorLogService } from '../../modules/observability/system-error-log.service';
 
 type ErrorBody = {
   code?: string;
@@ -17,7 +18,10 @@ type ErrorBody = {
 
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
-  constructor(private readonly metrics: OperationsMetricsService) {}
+  constructor(
+    private readonly metrics: OperationsMetricsService,
+    private readonly errorLogs: SystemErrorLogService,
+  ) {}
 
   catch(exception: unknown, host: ArgumentsHost): void {
     const context = host.switchToHttp();
@@ -78,6 +82,25 @@ export class ApiExceptionFilter implements ExceptionFilter {
           ...(prismaCode ? { errorCode: prismaCode } : {}),
         })}\n`,
       );
+      const errorCode =
+        typeof detail.code === 'string'
+          ? detail.code
+          : typeof exception === 'object' &&
+              exception !== null &&
+              'code' in exception &&
+              typeof exception.code === 'string'
+            ? exception.code
+            : undefined;
+      void this.errorLogs.record({
+        requestId: request.requestId,
+        actorId: request.authUser?.id,
+        status,
+        method: request.method,
+        path: request.path,
+        errorType:
+          exception instanceof Error ? exception.name : 'UnknownError',
+        errorCode,
+      });
     }
     const fieldErrors = detail.fieldErrors
       ? Object.fromEntries(

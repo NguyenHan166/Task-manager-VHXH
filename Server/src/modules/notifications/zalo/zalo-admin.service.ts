@@ -349,6 +349,7 @@ export class ZaloAdminService {
     const user: Prisma.UserWhereInput = { status: 'ACTIVE' };
     if (
       input.role === 'MANAGER' ||
+      input.role === 'SYSTEM_ADMIN' ||
       input.role === 'DEPUTY_MANAGER' ||
       input.role === 'STAFF'
     )

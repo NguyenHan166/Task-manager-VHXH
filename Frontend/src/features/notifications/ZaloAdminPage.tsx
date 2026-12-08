@@ -10,7 +10,7 @@ const STATUSES: Record<string, string> = {
   PENDING: "Đang chờ", PROCESSING: "Đang gửi", SENT: "API đã nhận",
   FAILED: "Thất bại", SKIPPED: "Đã bỏ qua", CANCELLED: "Đã hủy",
 };
-const ROLES = { MANAGER: "Trưởng phòng", DEPUTY_MANAGER: "Phó phòng", STAFF: "Chuyên viên" };
+  const ROLES = { SYSTEM_ADMIN: "Quản trị hệ thống", MANAGER: "Trưởng phòng", DEPUTY_MANAGER: "Phó phòng", STAFF: "Chuyên viên" };
 interface Config {
   monthlyLimit: number; userDailyLimit: number;
 }

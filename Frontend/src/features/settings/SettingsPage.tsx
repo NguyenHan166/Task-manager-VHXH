@@ -7,6 +7,7 @@ import type {
   Task,
 } from "../../shared/data-contract";
 import { AppShell } from "../../components/layout/AppShell";
+import { apiClient } from "../../shared/api-client";
 import {
   Breadcrumb,
   PageHeader,
@@ -34,13 +35,32 @@ import {
   ShieldCheck,
   Send,
   Calendar,
+  RefreshCw,
 } from "lucide-react";
+
+interface ZaloOverviewSummary {
+  available: boolean;
+  botName: string;
+  polling: boolean;
+  total: number;
+  linked: number;
+  enabled: number;
+  sentToday: number;
+  sentMonth: number;
+  usedMonth: number;
+  states: Record<string, number>;
+  settings: { monthlyLimit: number };
+}
 
 export function SettingsPage() {
   const { currentUser, users, refreshSession } = useSession();
   const { showToast } = useToast();
 
   const [activeTab, setActiveTab] = useState<"SETTINGS" | "AUDIT_LOGS">("SETTINGS");
+  const [zaloOverview, setZaloOverview] = useState<ZaloOverviewSummary | null>(null);
+  const [zaloOverviewError, setZaloOverviewError] = useState("");
+  const [zaloOverviewLoading, setZaloOverviewLoading] = useState(false);
+  const [zaloOverviewVersion, refreshZaloOverview] = useState(0);
 
   // Settings State
   const [workspaceName, setWorkspaceName] = useState("");
@@ -98,6 +118,18 @@ export function SettingsPage() {
     const unsub = workspaceRepository.subscribe(loadSettingsAndEvents);
     return unsub;
   }, []);
+
+  useEffect(() => {
+    if (isMockMode) return;
+    let active = true;
+    setZaloOverviewLoading(true);
+    setZaloOverviewError("");
+    void apiClient.request<ZaloOverviewSummary>("/admin/zalo")
+      .then((result) => { if (active) setZaloOverview(result); })
+      .catch(() => { if (active) setZaloOverviewError("Không thể tải thông tin tích hợp Zalo."); })
+      .finally(() => { if (active) setZaloOverviewLoading(false); });
+    return () => { active = false; };
+  }, [zaloOverviewVersion]);
 
   // Save Settings
   const handleSaveSettings = async (e: React.FormEvent) => {
@@ -257,12 +289,70 @@ export function SettingsPage() {
     <AppShell>
       <div className="space-y-6">
         <Breadcrumb items={[{ label: "Cài đặt & Nhật ký" }]} />
-        {!isMockMode && <Link to="/settings/zalo" className="inline-flex items-center gap-2 rounded-btn border border-border bg-surface px-3 py-2 text-sm font-semibold text-brand-700"><Send className="h-4 w-4" /> Tích hợp Zalo</Link>}
-
         <PageHeader
           title="Cài đặt hệ thống & Nhật ký kiểm toán"
           subtitle="Cấu hình tham số vận hành không gian làm việc và tra cứu lịch sử sự kiện kiểm toán bất biến."
         />
+
+        {!isMockMode && (
+          <Card className="space-y-4 border-brand-100 p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-semibold text-text-primary">Tích hợp Zalo</h2>
+                <p className="text-sm text-text-secondary">{zaloOverview?.botName || "Quản trị thông báo riêng qua Zalo Bot"}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={zaloOverviewLoading}
+                  onClick={() => refreshZaloOverview((value) => value + 1)}
+                >
+                  <RefreshCw className={"mr-1.5 h-4 w-4 " + (zaloOverviewLoading ? "animate-spin" : "")} />
+                  Làm mới
+                </Button>
+                <Link to="/settings/zalo" className="inline-flex items-center rounded-btn bg-brand-700 px-3 py-2 text-sm font-semibold text-white hover:bg-brand-800">
+                  Quản trị chi tiết
+                </Link>
+              </div>
+            </div>
+            {zaloOverviewError && <p role="alert" className="text-sm text-danger">{zaloOverviewError}</p>}
+            {!zaloOverview && zaloOverviewLoading && <p role="status" className="text-sm text-text-secondary">Đang tải tổng quan Zalo…</p>}
+            {zaloOverview && <>
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {[
+                  ["Đã liên kết", String(zaloOverview.linked) + "/" + String(zaloOverview.total)],
+                  ["Chưa liên kết", zaloOverview.total - zaloOverview.linked],
+                  ["Đang bật", zaloOverview.enabled],
+                  ["Hàng đợi", (zaloOverview.states.PENDING ?? 0) + (zaloOverview.states.PROCESSING ?? 0)],
+                  ["API đã nhận hôm nay", zaloOverview.sentToday],
+                  ["API đã nhận tháng này", zaloOverview.sentMonth],
+                  ["Lỗi gửi", zaloOverview.states.FAILED ?? 0],
+                  ["Tỷ lệ API chấp nhận",
+                    (zaloOverview.states.SENT ?? 0) + (zaloOverview.states.FAILED ?? 0) > 0
+                      ? String(Math.round((zaloOverview.states.SENT ?? 0) * 100 / ((zaloOverview.states.SENT ?? 0) + (zaloOverview.states.FAILED ?? 0)))) + "%"
+                      : "—"],
+                  ["Hạn mức nội bộ ước tính", String(zaloOverview.usedMonth) + "/" + String(zaloOverview.settings.monthlyLimit)],
+                ].map(([name, value]) => (
+                  <Card key={name} className="p-3">
+                    <div className="text-xs text-text-secondary">{name}</div>
+                    <div className="text-lg font-semibold text-text-primary">{value}</div>
+                  </Card>
+                ))}
+              </div>
+              {zaloOverview.usedMonth >= zaloOverview.settings.monthlyLimit * 0.9 && (
+                <p role="status" className="text-sm text-amber-700">Sắp chạm hạn mức nội bộ. Tin tổng hợp có thể được hoãn.</p>
+              )}
+              <div className="flex flex-wrap items-center gap-2 rounded-btn border border-border/70 px-3 py-2">
+                <p className="text-sm">
+                  {zaloOverview.available
+                    ? (zaloOverview.polling ? "Kênh Zalo đang bật · Polling cục bộ" : "Kênh Zalo đang bật · Webhook")
+                    : "Kênh Zalo đang tắt"}
+                </p>
+              </div>
+            </>}
+          </Card>
+        )}
 
         {/* Tab switcher */}
         <div className="flex border-b border-border">
@@ -559,7 +649,7 @@ export function SettingsPage() {
                             <UserAvatar user={actor} size="sm" />
                             <div className="min-w-0">
                               <div className="truncate text-xs font-semibold text-text-primary">{actor?.displayName || ev.actorId}</div>
-                              <div className="mt-0.5 text-[10px] text-text-muted">{actor?.role === "MANAGER" ? "Trưởng phòng" : "Chuyên viên"}</div>
+                              <div className="mt-0.5 text-[10px] text-text-muted">{actor?.role === "SYSTEM_ADMIN" ? "Quản trị hệ thống" : actor?.role === "MANAGER" ? "Trưởng phòng" : actor?.role === "DEPUTY_MANAGER" ? "Phó phòng" : "Chuyên viên"}</div>
                             </div>
                           </div>
                           <div className="min-w-0">

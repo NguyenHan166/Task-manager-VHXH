@@ -91,7 +91,7 @@ export class ZaloController {
 }
 
 @Controller('admin/zalo')
-@Roles('MANAGER')
+@Roles('MANAGER', 'SYSTEM_ADMIN')
 @SkipThrottle({ login: true })
 export class ZaloAdminController {
   constructor(
@@ -211,7 +211,7 @@ export class ZaloAdminController {
             (id: unknown) => typeof id !== 'string' || !UUID.test(id),
           ))) ||
       (role !== undefined &&
-        !['MANAGER', 'DEPUTY_MANAGER', 'STAFF'].includes(String(role))) ||
+        !['SYSTEM_ADMIN', 'MANAGER', 'DEPUTY_MANAGER', 'STAFF'].includes(String(role))) ||
       (date && !Number.isFinite(date.getTime())) ||
       (confirmed === true &&
         (typeof requestId !== 'string' ||

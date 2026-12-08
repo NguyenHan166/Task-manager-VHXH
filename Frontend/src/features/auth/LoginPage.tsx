@@ -83,8 +83,8 @@ export function LoginPage() {
           )}
           <form onSubmit={handleApiLogin} className="space-y-4">
             <label className="block text-sm font-medium text-text-primary">
-              Email công vụ
-              <input autoComplete="username" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} className="mt-1 h-10 w-full rounded-btn border border-border bg-surface px-3 outline-none focus:ring-2 focus:ring-brand-700" />
+              Tài khoản hoặc email
+              <input autoComplete="username" type="text" required placeholder="admin hoặc email công vụ" value={email} onChange={(event) => setEmail(event.target.value)} className="mt-1 h-10 w-full rounded-btn border border-border bg-surface px-3 outline-none focus:ring-2 focus:ring-brand-700" />
             </label>
             <label className="block text-sm font-medium text-text-primary">
               Mật khẩu

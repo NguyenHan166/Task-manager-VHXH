@@ -13,7 +13,8 @@ import { CalendarQueryDto, ProjectInputDto, ProjectPatchDto } from './collaborat
 const bad = (message: string) => new BadRequestException({ code: 'VALIDATION', message });
 const forbidden = (message: string) => new ForbiddenException({ code: 'FORBIDDEN', message });
 const missing = () => new NotFoundException({ code: 'NOT_FOUND', message: 'Project not found' });
-const leader = (actor: AuthenticatedUser) => actor.role !== UserRole.STAFF;
+const leader = (actor: AuthenticatedUser) =>
+  actor.role === UserRole.MANAGER || actor.role === UserRole.DEPUTY_MANAGER;
 
 @Injectable()
 export class CollaborationService {
