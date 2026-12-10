@@ -515,7 +515,7 @@ export function ReportsPage() {
 
             // Metadata section
             lines.push(
-                "BÁO CÁO TIẾN ĐỘ VÀ CHỈ SỐ KPI ĐƠN VỊ - OFFICE WORKSPACE",
+                "BÁO CÁO TIẾN ĐỘ VÀ CHỈ SỐ KPI ĐƠN VỊ - HANTASK",
             );
             lines.push(`Thời điểm xuất báo cáo:,"${exportTime}"`);
             lines.push(`Người xuất:,"${exporterName} (${exporterRole})"`);
@@ -592,7 +592,7 @@ export function ReportsPage() {
             link.setAttribute("href", url);
             link.setAttribute(
                 "download",
-                `Bao_Cao_KPI_OfficeWorkspace_${cleanDate}.csv`,
+                `Bao_Cao_KPI_HanTask_${cleanDate}.csv`,
             );
             document.body.appendChild(link);
             link.click();

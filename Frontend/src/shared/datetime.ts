@@ -1,5 +1,5 @@
 /**
- * Clock helper and timezone formatter for Office Workspace.
+ * Clock helper and timezone formatter for HanTask.
  * Internal exchange format: ISO 8601 UTC.
  * Display format: Asia/Ho_Chi_Minh (UTC+7).
  */

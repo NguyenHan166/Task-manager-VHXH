@@ -181,7 +181,7 @@ export function UiKitPage() {
         {/* Page Header */}
         <PageHeader
           title="Hệ thống Thiết kế & UI Kit"
-          subtitle="Tài liệu trực quan về bảng màu, typography, khoảng cách và các thành phần giao diện dùng chung của Office Workspace."
+          subtitle="Tài liệu trực quan về bảng màu, typography, khoảng cách và các thành phần giao diện dùng chung của HanTask."
           badge={
             <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-brand-50 text-brand-700 border border-brand-100 flex items-center gap-1">
               <Sparkles className="w-3.5 h-3.5" /> Prompt 01A

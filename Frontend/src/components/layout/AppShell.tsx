@@ -1,16 +1,15 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useSession } from "../../features/auth/SessionContext";
-import { useWorkspaceSettings } from "../../features/tasks/use-tasks";
 import { UserAvatar } from "../ui/Avatar";
 import { FloatingNetworkBackground } from "../ui/FloatingNetworkBackground";
 import { workspaceRepository, httpRepository } from "../../shared/repository";
 import { mockRepository } from "../../mocks/mock-repository";
 import { setSidebarCounts, useSidebarCounts, type SidebarCountKey } from "../../shared/sidebar-counts";
 import { getNotificationAction, useNotificationInbox } from "../../features/notifications/notification-inbox";
+import { NotificationPopover } from "../../features/notifications/NotificationPopover";
 import { canSeeTask } from "../../shared/data-contract";
 import type { Task, Notification } from "../../shared/data-contract";
-import { formatRelativeVN } from "../../shared/datetime";
 import { StatusBadge } from "../ui/Badge";
 import { useToast } from "../ui/Toast";
 import { DevToolbar } from "../../features/dev/DevToolbar";
@@ -47,7 +46,6 @@ const SIDEBAR_COLLAPSED_STORAGE_KEY = "office_workspace_sidebar_collapsed";
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { currentUser, isManager, isSystemAdmin, isDeputy, users, switchUser, logout, isMockMode } = useSession();
   const sidebarCounts = useSidebarCounts(currentUser?.id);
-  const { settings } = useWorkspaceSettings();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -123,11 +121,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // Notification dropdown
   const [showNotifDropdown, setShowNotifDropdown] = useState(false);
+  const [notifUnreadOnly, setNotifUnreadOnly] = useState(false);
   const [isMarkingNotifications, setIsMarkingNotifications] = useState(false);
   const notifContainerRef = useRef<HTMLDivElement>(null);
   const notifButtonRef = useRef<HTMLButtonElement>(null);
   const { showToast } = useToast();
-  const notificationInbox = useNotificationInbox(currentUser?.id, 5);
+  const notificationInbox = useNotificationInbox(currentUser?.id, 10, notifUnreadOnly);
   const unreadCount = notificationInbox.page?.unreadCount ?? 0;
   const recentNotifs = notificationInbox.page?.items ?? [];
 
@@ -341,10 +340,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {!sidebarCollapsed && (
             <div className="min-w-0 flex-1">
               <div className="font-bold text-sm tracking-tight text-text-primary truncate">
-                Office Workspace
+                HanTask
               </div>
-              <div className="text-[11px] text-text-muted truncate">
-                {settings?.workspaceName || "Phòng Chuyên môn"}
+              <div className="text-[11px] text-text-secondary truncate">
+                A product by HanSYS
               </div>
             </div>
           )}
@@ -396,15 +395,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 className={`group relative flex items-center rounded-lg py-2 text-sm transition-all duration-200 ${sidebarCollapsed ? "justify-center px-0" : "gap-3 px-3.5"} ${
                   isActive
                     ? "bg-brand-700 font-semibold text-white shadow-sm"
-                    : "font-medium text-text-secondary hover:bg-white/65 hover:text-text-primary"
+                    : "font-medium text-text-primary hover:bg-white/75 hover:text-brand-700"
                 }`}
               >
-                <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg transition-colors ${isActive ? "text-white" : "text-text-muted group-hover:bg-white/80"}`}>
+                <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg transition-colors ${isActive ? "text-white" : "text-text-primary/80 group-hover:bg-white/80 group-hover:text-brand-700"}`}>
                   <Icon className="h-4 w-4" />
                 </span>
                 {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
                 {!sidebarCollapsed && getNavCount(item.path) !== undefined && (
-                  <span className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-semibold tabular-nums ${isActive ? "bg-white/15 text-white" : "bg-slate-100 text-text-muted group-hover:bg-brand-50 group-hover:text-brand-700"}`}>
+                  <span className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-semibold tabular-nums ${isActive ? "bg-white/15 text-white" : "bg-slate-100 text-text-primary/80 group-hover:bg-brand-50 group-hover:text-brand-700"}`}>
                     {getNavCount(item.path)}
                   </span>
                 )}
@@ -629,67 +628,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
               {/* Notification Popover */}
               {showNotifDropdown && (
-                <section id="notification-popover" aria-label="Thông báo gần đây" className="absolute inset-x-3 top-full z-50 mt-2 rounded-card border border-border bg-surface p-3 text-xs shadow-2xl sm:left-auto sm:right-0 sm:top-10 sm:w-96">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/80 pb-2">
-                    <span className="font-bold text-text-primary">Thông báo gần đây</span>
-                    <button
-                      type="button"
-                      onClick={() => void markAllNotifications()}
-                      disabled={unreadCount === 0 || isMarkingNotifications}
-                      className="min-h-8 text-xs font-medium text-brand-700 hover:underline disabled:text-text-secondary disabled:no-underline"
-                    >
-                      {isMarkingNotifications ? "Đang đánh dấu…" : "Đánh dấu tất cả đã đọc"}
-                    </button>
-                  </div>
-
-                  <div className="my-2 max-h-[min(20rem,calc(100dvh-13rem))] space-y-1 overflow-y-auto overscroll-contain">
-                    {notificationInbox.failed && (
-                      <div role="alert" className="flex flex-wrap items-center justify-between gap-2 p-2 text-danger">
-                        Không thể tải thông báo.
-                        <button type="button" onClick={notificationInbox.retry} className="min-h-8 font-semibold underline">Thử lại</button>
-                      </div>
-                    )}
-                    {notificationInbox.loading && <p role="status" className="p-4 text-center text-text-secondary">Đang tải thông báo…</p>}
-                    {notificationInbox.page && !notificationInbox.failed && recentNotifs.length === 0 && (
-                      <p className="p-4 text-center text-text-secondary">Chưa có thông báo.</p>
-                    )}
-                    {recentNotifs.map((n) => {
-                      const canOpen = !!getNotificationAction(n);
-                      const content = (
-                        <>
-                          <div className="font-semibold text-text-primary line-clamp-2 [overflow-wrap:anywhere]">{n.title}</div>
-                          <div className="text-text-secondary line-clamp-2 leading-relaxed [overflow-wrap:anywhere]">{n.body}</div>
-                          <div className="text-[11px] text-text-muted">
-                            <time dateTime={n.createdAt}>{formatRelativeVN(n.createdAt)}</time>
-                            {!n.readAt && <span className="font-semibold text-brand-700"> · Chưa đọc</span>}
-                          </div>
-                        </>
-                      );
-                      return canOpen || !n.readAt ? (
-                        <button
-                          key={n.id}
-                          type="button"
-                          onClick={() => void openRecentNotification(n)}
-                          className={`block w-full space-y-1 rounded p-2.5 text-left hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-700 ${
-                            !n.readAt ? "bg-brand-50/30" : ""
-                          }`}
-                        >
-                          {content}
-                        </button>
-                      ) : <div key={n.id} className="space-y-1 rounded p-2.5">{content}</div>;
-                    })}
-                  </div>
-
-                  <div className="pt-2 border-t border-border/80 text-center">
-                    <Link
-                      to="/notifications"
-                      onClick={() => setShowNotifDropdown(false)}
-                      className="text-xs font-semibold text-brand-700 hover:underline"
-                    >
-                      Xem toàn bộ thông báo →
-                    </Link>
-                  </div>
-                </section>
+                <NotificationPopover
+                  items={recentNotifs}
+                  unreadCount={unreadCount}
+                  unreadOnly={notifUnreadOnly}
+                  loading={notificationInbox.loading}
+                  failed={notificationInbox.failed}
+                  isMarkingAll={isMarkingNotifications}
+                  onChangeUnreadOnly={setNotifUnreadOnly}
+                  onRetry={notificationInbox.retry}
+                  onMarkAllRead={() => void markAllNotifications()}
+                  onOpenNotification={(notification) => void openRecentNotification(notification)}
+                  onClose={() => {
+                    setShowNotifDropdown(false);
+                    notifButtonRef.current?.focus();
+                  }}
+                />
               )}
             </div>
 
@@ -834,15 +788,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   className={`group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-all duration-200 ${
                     isActive
                       ? "bg-brand-700 font-semibold text-white shadow-sm"
-                      : "font-medium text-text-secondary hover:bg-white/65 hover:text-text-primary"
+                      : "font-medium text-text-primary hover:bg-white/75 hover:text-brand-700"
                   }`}
                 >
-                  <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${isActive ? "text-white" : "text-text-muted group-hover:bg-white/80"}`}>
+                  <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${isActive ? "text-white" : "text-text-primary/80 group-hover:bg-white/80 group-hover:text-brand-700"}`}>
                     <Icon className="h-4 w-4" />
                   </span>
                   <span className="min-w-0 flex-1 truncate">{item.label}</span>
                   {getNavCount(item.path) !== undefined && (
-                    <span className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-semibold tabular-nums ${isActive ? "bg-white/15 text-white" : "bg-slate-100 text-text-muted group-hover:bg-brand-50 group-hover:text-brand-700"}`}>
+                    <span className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-semibold tabular-nums ${isActive ? "bg-white/15 text-white" : "bg-slate-100 text-text-primary/80 group-hover:bg-brand-50 group-hover:text-brand-700"}`}>
                       {getNavCount(item.path)}
                     </span>
                   )}

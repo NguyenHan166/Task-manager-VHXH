@@ -2,6 +2,18 @@ import { useEffect, useState } from "react";
 import type { Notification, NotificationPage } from "../../shared/data-contract";
 import { httpRepository, isMockMode, workspaceRepository } from "../../shared/repository";
 
+export function formatNotificationBody(rawBody: string): string {
+  const withoutCode = rawBody
+    .replace(/\[[A-Z0-9]{2,8}-[A-Z0-9-]+\]\s*/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  if (!withoutCode) return rawBody.trim();
+  if (/^(đã|không|đang|sẽ)\s/i.test(withoutCode)) {
+    return `Công việc ${withoutCode.charAt(0).toLowerCase()}${withoutCode.slice(1)}`;
+  }
+  return `${withoutCode.charAt(0).toLocaleUpperCase("vi-VN")}${withoutCode.slice(1)}`;
+}
+
 export function getNotificationAction(notification: Notification) {
   if (notification.hasPendingInvitation) {
     return { label: "Xem lời mời", to: "/tasks#pending-invitations" };
@@ -10,7 +22,7 @@ export function getNotificationAction(notification: Notification) {
     return { label: "Xem việc", to: `/tasks/${encodeURIComponent(notification.entityId)}` };
   }
   if (notification.isOverdueDigest) {
-    return { label: "Xem danh sách quá hạn", to: "/tasks?type=OFFICIAL&isOverdue=true" };
+    return { label: "Xem danh sách", to: "/tasks?type=OFFICIAL&isOverdue=true" };
   }
   return null;
 }

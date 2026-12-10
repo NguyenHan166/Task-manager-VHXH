@@ -275,8 +275,11 @@ export function DatePicker({
       setInputError("");
       inputRef.current?.setCustomValidity("");
       onValidationChange?.(true);
-      if (clearable) onChange("");
-      else setInputValue(formatInputDate(value));
+      if (clearable) {
+        if (value !== "") onChange("");
+      } else {
+        setInputValue(formatInputDate(value));
+      }
       return true;
     }
 

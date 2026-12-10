@@ -73,7 +73,7 @@ export function LoginPage() {
             <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-brand-700 text-white">
               <Layers className="h-6 w-6" />
             </div>
-            <h1 className="text-xl font-bold text-text-primary">Đăng nhập Office Workspace</h1>
+            <h1 className="text-xl font-bold text-text-primary">Đăng nhập HanTask</h1>
             <p className="mt-1 text-sm text-text-secondary">Dùng tài khoản đã được cấp để tiếp tục.</p>
           </div>
           {(loginError || sessionError) && (
@@ -110,7 +110,7 @@ export function LoginPage() {
           </div>
           <div>
             <div className="font-bold text-base tracking-tight text-text-primary">
-              Office Workspace
+              HanTask
             </div>
             <div className="text-xs text-text-muted">
               Quản lý công việc nội bộ đơn vị
@@ -358,7 +358,7 @@ export function LoginPage() {
 
       {/* Footer */}
       <footer className="text-center py-4 text-xs text-text-muted border-t border-border/60">
-        Office Workspace • Ứng dụng Quản lý công việc nội bộ đơn vị • Thiết kế tương thích 1440px Desktop & 390px Mobile
+        HanTask • Ứng dụng Quản lý công việc nội bộ đơn vị • Thiết kế tương thích 1440px Desktop & 390px Mobile
       </footer>
     </div>
   );
