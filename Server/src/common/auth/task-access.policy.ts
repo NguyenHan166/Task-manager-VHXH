@@ -95,21 +95,49 @@ export class TaskAccessPolicy {
           };
     const activeTasks: Prisma.TaskWhereInput = {
       archivedAt: null,
+      parentTaskId: null,
       OR: [official, team, personal],
     };
-    if (!includeArchivedCompleted || actor.role !== 'MANAGER') {
-      return activeTasks;
-    }
+    const archivedRoot: Prisma.TaskWhereInput = {
+      parentTaskId: null,
+      archivedAt: { not: null },
+      type: 'OFFICIAL',
+      status: 'DONE',
+      approvedAt: { not: null },
+      approvedById: { not: null },
+    };
+    const includeArchived = includeArchivedCompleted && actor.role === 'MANAGER';
+    const subtaskMembers: Prisma.TaskWhereInput = {
+      OR: [
+        { createdById: actor.id },
+        { primaryAssigneeId: actor.id },
+        { participants: { some: { userId: actor.id, role: 'COLLABORATOR', invitationStatus: 'ACCEPTED' } } },
+        ...(actor.role === 'MANAGER' || actor.role === 'DEPUTY_MANAGER' ? [{ type: TaskType.OFFICIAL }] : []),
+      ],
+    };
+    const activeSubtaskRoot: Prisma.TaskWhereInput = {
+      AND: [activeTasks, subtaskMembers, { type: { in: ['OFFICIAL', 'TEAM'] }, status: { not: 'CANCELLED' } }],
+    };
+    const descendants = (root: Prisma.TaskWhereInput, archived: boolean): Prisma.TaskWhereInput => ({
+      archivedAt: archived ? { not: null } : null,
+      OR: [
+        { parent: { is: root } },
+        {
+          parent: {
+            is: {
+              archivedAt: archived ? { not: null } : null,
+              status: { not: 'CANCELLED' },
+              parent: { is: root },
+            },
+          },
+        },
+      ],
+    });
     return {
       OR: [
         activeTasks,
-        {
-          archivedAt: { not: null },
-          type: 'OFFICIAL',
-          status: 'DONE',
-          approvedAt: { not: null },
-          approvedById: { not: null },
-        },
+        descendants(activeSubtaskRoot, false),
+        ...(includeArchived ? [archivedRoot, descendants(archivedRoot, true)] : []),
       ],
     };
   }

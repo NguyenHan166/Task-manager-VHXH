@@ -27,6 +27,7 @@ type Reminder = (typeof ZALO_REMINDERS)[number];
 export function personalTasks(actor: AuthenticatedUser): Prisma.TaskWhereInput {
   return {
     archivedAt: null,
+    parentTaskId: null,
     OR: [
       { primaryAssigneeId: actor.id },
       { type: 'PERSONAL', createdById: actor.id },
@@ -48,6 +49,7 @@ export function reminderFilter(
   const plannedDays = { DUE_TOMORROW: 1, DUE_TODAY: 0 };
   const base: Prisma.TaskWhereInput = {
     archivedAt: null,
+    parentTaskId: null,
     primaryAssigneeId: actor.id,
     status: { in: [...ACTIVE_TASK_STATES] },
   };
@@ -72,7 +74,7 @@ export class ZaloTaskSummaries {
     now: Date,
     taskId?: string | null,
   ) {
-    const readable = this.access.readableTaskWhere(actor);
+    const readable = { AND: [{ parentTaskId: null }, this.access.readableTaskWhere(actor)] };
     const day = localClock(now).day;
     const today = localTime(day);
     const tomorrow = new Date(today.getTime() + DAY);

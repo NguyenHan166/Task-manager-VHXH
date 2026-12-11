@@ -187,8 +187,9 @@ export class EmailDeliveryService {
       JOIN users u ON u.id = n.recipient_id AND u.status = 'ACTIVE'
       JOIN email_preferences p ON p.user_id = n.recipient_id AND p.enabled
       LEFT JOIN task_events e ON e.id = n.business_event_id
-      LEFT JOIN tasks t ON t.id = n.task_id
+      LEFT JOIN tasks t ON t.id = COALESCE(n.task_id, e.task_id)
       WHERE n.id = ${notificationId}::uuid
+        AND t.parent_task_id IS NULL
         AND n.chat_room_id IS NULL
         AND n.type::text IN (${Prisma.join(EVENT_KINDS)})
         AND (e.actor_id IS NULL OR e.actor_id <> n.recipient_id)
@@ -217,7 +218,7 @@ export class EmailDeliveryService {
         CASE WHEN e.kind = 'ASSIGNEE_CHANGED' THEN 5 ELSE 0 END,
         e.created_at + interval '72 hours', e.created_at
       FROM task_events e
-      JOIN tasks t ON t.id = e.task_id AND t.archived_at IS NULL AND t.type <> 'PERSONAL'
+      JOIN tasks t ON t.id = e.task_id AND t.archived_at IS NULL AND t.parent_task_id IS NULL AND t.type <> 'PERSONAL'
       JOIN LATERAL (
         SELECT t.created_by_id AS user_id
         UNION SELECT t.primary_assignee_id
@@ -528,6 +529,10 @@ export class EmailDeliveryService {
         url = this.appLink(job.taskId ? `/tasks/${job.taskId}` : '/tasks');
       } else if (notification) {
         const task = notification.task;
+        if (task?.parentTaskId) {
+          await this.finish(job.id, EmailJobStatus.SKIPPED, 'SUBTASK');
+          return;
+        }
         const pendingInvitation =
           kind === 'TEAM_INVITED' &&
           task?.type === 'TEAM' &&
@@ -555,6 +560,7 @@ export class EmailDeliveryService {
       } else if (job.taskId) {
         const task = await this.db.task.findFirst({
           where: {
+            parentTaskId: null,
             AND: [{ id: job.taskId }, this.access.readableTaskWhere(actor)],
           },
           select: { id: true, code: true, dueAt: true },

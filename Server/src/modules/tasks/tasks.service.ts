@@ -25,6 +25,7 @@ import { RequestContextService } from '../../common/http/request-context.service
 import { TaskAccessPolicy } from '../../common/auth/task-access.policy';
 import { BusinessCodeService } from '../../database/business-code.service';
 import { PrismaService } from '../../database/prisma.service';
+import { getSubtaskScope } from './subtask-scope';
 import {
   type CommentDto,
   type CreateAssignmentDto,
@@ -127,6 +128,7 @@ export class TasksService {
       throw invalid('dueFrom must be earlier than or equal to dueTo');
     }
     const where: Prisma.TaskWhereInput = {
+      parentTaskId: null,
       AND: [
         query.archived
           ? {
@@ -193,50 +195,70 @@ export class TasksService {
         });
         if (!task) throw notFound();
 
-        const [links, latestSubmission] = await Promise.all([
-          tx.fileLink.findMany({
-            where: {
-              removedAt: null,
-              file: { status: FileStatus.READY },
-              OR: [
-                { taskId },
-                { submission: { is: { taskId } } },
-                { comment: { is: { taskId } } },
-              ],
-            },
-            select: {
-              file: {
-                select: {
-                  id: true,
-                  originalName: true,
-                  mimeType: true,
-                  sizeBytes: true,
-                  uploadedById: true,
-                  status: true,
-                  createdAt: true,
+        const [links, latestSubmission, subtasks, parentTask, scope] =
+          await Promise.all([
+            tx.fileLink.findMany({
+              where: {
+                removedAt: null,
+                file: { status: FileStatus.READY },
+                OR: [
+                  { taskId },
+                  { submission: { is: { taskId } } },
+                  { comment: { is: { taskId } } },
+                ],
+              },
+              select: {
+                file: {
+                  select: {
+                    id: true,
+                    originalName: true,
+                    mimeType: true,
+                    sizeBytes: true,
+                    uploadedById: true,
+                    status: true,
+                    createdAt: true,
+                  },
                 },
               },
-            },
-            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-          }),
-          tx.taskSubmission.findFirst({
-            where: { taskId },
-            include: {
-              fileLinks: {
-                where: {
-                  removedAt: null,
-                  file: { status: FileStatus.READY },
+              orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            }),
+            tx.taskSubmission.findFirst({
+              where: { taskId },
+              include: {
+                fileLinks: {
+                  where: {
+                    removedAt: null,
+                    file: { status: FileStatus.READY },
+                  },
+                  select: { fileId: true },
                 },
-                select: { fileId: true },
               },
-            },
-            orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }],
-          }),
-        ]);
+              orderBy: [{ submittedAt: 'desc' }, { id: 'desc' }],
+            }),
+            tx.task.findMany({
+              where: {
+                parentTaskId: task.id,
+                AND: [this.access.readableTaskWhere(actor, true)],
+              },
+              include: taskAttribution,
+              orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            }),
+            task.parentTaskId
+              ? tx.task.findFirst({
+                  where: this.visibleTaskWhere(actor, task.parentTaskId, true),
+                })
+              : null,
+            getSubtaskScope(tx, task),
+          ]);
 
         return {
           task: toPublicTask(task),
           participants: task.participants,
+          subtasks: subtasks.map(toPublicTask),
+          parentTask: parentTask ? toPublicTask(parentTask) : null,
+          canCreateSubtask: scope?.assignerId === actor.id,
+          subtaskAssigneeIds:
+            scope?.assignerId === actor.id ? scope.assigneeIds : [],
           files: links.map(({ file }) => ({
             ...file,
             sizeBytes: Number(file.sizeBytes),
@@ -630,7 +652,7 @@ export class TasksService {
       const recipientIds = [
         ...new Set(recipients.map((user) => user.id)),
       ].filter((id) => id !== actor.id);
-      if (recipientIds.length) {
+      if (!task.parentTaskId && recipientIds.length) {
         await tx.notification.createMany({
           data: recipientIds.map((recipientId) => ({
             recipientId,

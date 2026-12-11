@@ -23,6 +23,7 @@ import type {
   TaskParticipant,
   TaskQuery,
   TaskSubmission,
+  TaskTreeDetail,
   UpdateTaskInput,
   User,
 } from "./data-contract";
@@ -240,6 +241,20 @@ export class HttpRepository {
   async getTaskById(id: Id): Promise<Task | null> {
     const detail = await this.getTaskDetail(id);
     return detail.task ? asTask(detail.task as JsonRecord) : null;
+  }
+
+  async getTaskTree(id: Id, _viewer: User): Promise<TaskTreeDetail> {
+    const detail = await this.getTaskDetail(id);
+    return {
+      foundTask: detail.task ? asTask(detail.task as JsonRecord) : null,
+      parts: Array.isArray(detail.participants) ? detail.participants as TaskParticipant[] : [],
+      subtasks: Array.isArray(detail.subtasks) ? detail.subtasks.map(asTask) : [],
+      parentTask: detail.parentTask ? asTask(detail.parentTask as JsonRecord) : null,
+      canCreateSubtask: detail.canCreateSubtask === true,
+      subtaskAssigneeIds: Array.isArray(detail.subtaskAssigneeIds)
+        ? detail.subtaskAssigneeIds.filter((value): value is string => typeof value === "string")
+        : [],
+    };
   }
 
   async getUsers(): Promise<User[]> {

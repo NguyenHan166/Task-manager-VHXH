@@ -112,6 +112,7 @@ export class RemindersService
         status: { in: ACTIVE_STATUSES },
         dueAt: { not: null },
         archivedAt: null,
+        parentTaskId: null,
         ...(taskIds?.length ? { id: { in: taskIds } } : {}),
       },
       select: {

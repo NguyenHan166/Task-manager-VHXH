@@ -71,6 +71,15 @@ export interface Task {
   archivedAt: IsoDateTime | null;
 }
 
+export interface TaskTreeDetail {
+  foundTask: Task | null;
+  parts: TaskParticipant[];
+  subtasks: Task[];
+  parentTask: Task | null;
+  canCreateSubtask: boolean;
+  subtaskAssigneeIds: Id[];
+}
+
 export interface TaskParticipant {
   id: Id;
   taskId: Id;

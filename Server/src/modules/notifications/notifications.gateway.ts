@@ -122,7 +122,7 @@ export class NotificationsGateway
         },
       },
     });
-    if (!task || !this.access.canRead(identity.actor, task)) {
+    if (!task) {
       return { ok: false, code: 'NOT_FOUND' };
     }
     await client.join(taskRoom(task.id));
@@ -195,6 +195,7 @@ export class NotificationsGateway
         createdById: true,
         primaryAssigneeId: true,
         archivedAt: true,
+        parentTaskId: true,
         events: { where: { id: eventId }, select: { kind: true } },
         participants: {
           select: {
@@ -226,7 +227,18 @@ export class NotificationsGateway
         continue;
       }
       identity.actor = actor;
-      if (!this.access.canRead(actor, task)) {
+      const readable = task.parentTaskId
+        ? await this.prisma.task.findFirst({
+            where: { id: taskId, AND: [this.access.readableTaskWhere(actor)] },
+            select: { id: true },
+          })
+        : this.access.canRead(actor, task);
+      if (!readable) {
+        remote.emit('task:updated', {
+          ...payload,
+          version: null,
+          progressOnly: false,
+        });
         await remote.leave(taskRoom(taskId));
         continue;
       }

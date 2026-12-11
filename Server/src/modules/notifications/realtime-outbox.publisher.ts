@@ -48,9 +48,12 @@ export class RealtimeOutboxPublisher {
                 OR EXISTS (
                   SELECT 1
                   FROM notifications
+                  LEFT JOIN task_events ON task_events.id = notifications.business_event_id
+                  LEFT JOIN tasks ON tasks.id = COALESCE(notifications.task_id, task_events.task_id)
                   WHERE notifications.id = realtime_outbox.notification_id
                     AND notifications.type <> 'CHAT_MESSAGE'
                     AND notifications.chat_room_id IS NULL
+                    AND tasks.parent_task_id IS NULL
                 )
               )
             ORDER BY created_at, id

@@ -85,7 +85,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (!isMockMode || !currentUser) return;
     const updateCounts = () => {
       const snapshot = mockRepository.getSnapshot();
-      const visibleTasks = snapshot.tasks.filter((task) => canSeeTask(task, currentUser, snapshot.participants));
+      const visibleTasks = snapshot.tasks.filter((task) => !task.parentTaskId && canSeeTask(task, currentUser, snapshot.participants));
       const visibleProjects = snapshot.projects.filter((project) =>
         isManager || isDeputy || project.ownerId === currentUser.id ||
         snapshot.tasks.some((task) => task.projectId === project.id && canSeeTask(task, currentUser, snapshot.participants))

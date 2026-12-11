@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   CalendarDays,
   ChevronDown,
@@ -122,6 +123,7 @@ export function DatePicker({
   const [inputError, setInputError] = useState("");
   const [placement, setPlacement] = useState<"bottom" | "top">("bottom");
   const [popupMaxHeight, setPopupMaxHeight] = useState<number | null>(null);
+  const [popupCoords, setPopupCoords] = useState<{ top: number; left: number } | null>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -171,7 +173,10 @@ export function DatePicker({
   useEffect(() => {
     if (!isOpen) return;
     const closeOnOutsideClick = (event: PointerEvent) => {
-      if (!pickerRef.current?.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Node;
+      if (!pickerRef.current?.contains(target) && !popupRef.current?.contains(target)) {
+        setOpen(false);
+      }
     };
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") setOpen(false);
@@ -187,6 +192,7 @@ export function DatePicker({
   useLayoutEffect(() => {
     if (!isOpen) {
       setPopupMaxHeight(null);
+      setPopupCoords(null);
       setPlacement("bottom");
       return;
     }
@@ -197,11 +203,14 @@ export function DatePicker({
       if (!trigger || !popup) return;
 
       const viewportTop = window.visualViewport?.offsetTop ?? 0;
+      const viewportLeft = window.visualViewport?.offsetLeft ?? 0;
+      const viewportWidth = window.visualViewport?.width ?? window.innerWidth;
       const viewportHeight =
         window.visualViewport?.height ?? window.innerHeight;
       const viewportBottom = viewportTop + viewportHeight;
       const triggerRect = trigger.getBoundingClientRect();
       const gap = 8;
+      const margin = 12;
       const availableBelow = Math.max(
         0,
         viewportBottom - triggerRect.bottom - gap,
@@ -223,13 +232,30 @@ export function DatePicker({
             : "bottom";
       const availableSpace =
         nextPlacement === "top" ? availableAbove : availableBelow;
+      const nextMaxHeight = Math.max(
+        120,
+        Math.min(viewportHeight * 0.8, 544, availableSpace),
+      );
+      const renderedHeight = Math.min(popup.scrollHeight, nextMaxHeight);
+      const popupWidth = popup.offsetWidth || Math.min(352, viewportWidth - 48);
+
+      const rawLeft =
+        align === "right" ? triggerRect.right - popupWidth : triggerRect.left;
+      const clampedLeft = Math.max(
+        viewportLeft + margin,
+        Math.min(rawLeft, viewportLeft + viewportWidth - popupWidth - margin),
+      );
+      const nextTop =
+        nextPlacement === "top"
+          ? Math.max(viewportTop + margin, triggerRect.top - gap - renderedHeight)
+          : triggerRect.bottom + gap;
 
       setPlacement(nextPlacement);
-      setPopupMaxHeight(
-        Math.max(120, Math.min(viewportHeight * 0.8, 544, availableSpace)),
-      );
+      setPopupMaxHeight(nextMaxHeight);
+      setPopupCoords({ top: nextTop, left: clampedLeft });
     };
 
+    updatePosition();
     const frame = window.requestAnimationFrame(updatePosition);
     window.addEventListener("resize", updatePosition);
     window.addEventListener("scroll", updatePosition, true);
@@ -242,7 +268,7 @@ export function DatePicker({
       window.visualViewport?.removeEventListener("resize", updatePosition);
       window.visualViewport?.removeEventListener("scroll", updatePosition);
     };
-  }, [isOpen, calendarMonth]);
+  }, [isOpen, calendarMonth, align]);
 
   const selectDate = (dateValue: string) => {
     if ((minDate && dateValue < minDate) || (maxDate && dateValue > maxDate))
@@ -372,17 +398,23 @@ export function DatePicker({
         </p>
       )}
 
-      {isOpen && (
-        <div
-          ref={popupRef}
-          id={dialogId}
-          role="dialog"
-          aria-label={`Chọn ${label.toLocaleLowerCase("vi-VN")}`}
-          style={
-            popupMaxHeight ? { maxHeight: `${popupMaxHeight}px` } : undefined
-          }
-          className={`absolute ${align === "right" ? "right-0" : "left-0"} ${placement === "top" ? "bottom-full mb-2" : "top-full mt-2"} z-30 max-h-[min(80dvh,34rem)] w-[min(22rem,calc(100vw-3rem))] touch-pan-y overscroll-y-auto overflow-y-auto rounded-2xl border border-border bg-white p-3.5 font-normal shadow-xl sm:p-4`}
-        >
+      {isOpen &&
+        createPortal(
+          <div
+            ref={popupRef}
+            id={dialogId}
+            role="dialog"
+            aria-label={`Chọn ${label.toLocaleLowerCase("vi-VN")}`}
+            data-placement={placement}
+            style={{
+              position: "fixed",
+              top: popupCoords ? `${popupCoords.top}px` : "-9999px",
+              left: popupCoords ? `${popupCoords.left}px` : "-9999px",
+              visibility: popupCoords ? "visible" : "hidden",
+              ...(popupMaxHeight ? { maxHeight: `${popupMaxHeight}px` } : {}),
+            }}
+            className="z-[90] max-h-[min(80dvh,34rem)] w-[min(22rem,calc(100vw-1.5rem))] touch-pan-y overscroll-y-auto overflow-y-auto rounded-2xl border border-border bg-white p-3.5 font-normal shadow-xl sm:p-4"
+          >
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
@@ -493,8 +525,9 @@ export function DatePicker({
               </button>
             )}
           </div>
-        </div>
-      )}
+        </div>,
+          document.body,
+        )}
     </div>
   );
 }

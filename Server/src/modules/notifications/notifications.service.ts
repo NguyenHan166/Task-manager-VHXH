@@ -62,6 +62,15 @@ export class NotificationsService {
     private readonly access: TaskAccessPolicy,
   ) {}
 
+  private visibleInbox(recipientId: string): Prisma.NotificationWhereInput {
+    return {
+      recipientId,
+      type: { not: 'CHAT_MESSAGE' },
+      chatRoomId: null,
+      OR: [{ taskId: null }, { task: { is: { parentTaskId: null } } }],
+    };
+  }
+
   async list(actor: AuthenticatedUser, query: NotificationsQueryDto) {
     if (query.after && query.before) {
       throw new BadRequestException({
@@ -88,9 +97,7 @@ export class NotificationsService {
       });
     }
     const where: Prisma.NotificationWhereInput = {
-      recipientId: actor.id,
-      type: { not: 'CHAT_MESSAGE' },
-      chatRoomId: null,
+      ...this.visibleInbox(actor.id),
       ...(query.unreadOnly ? { readAt: null } : {}),
       ...(cursorFilter.length ? { AND: cursorFilter } : {}),
     };
@@ -164,7 +171,7 @@ export class NotificationsService {
     const continuation = items.at(-1);
     const latest = after ? continuation : items.at(0);
     const unreadCount = await this.prisma.notification.count({
-      where: { recipientId: actor.id, readAt: null, type: { not: 'CHAT_MESSAGE' }, chatRoomId: null },
+      where: { ...this.visibleInbox(actor.id), readAt: null },
     });
     return {
       items,
@@ -184,7 +191,7 @@ export class NotificationsService {
   unreadCount(recipientId: string) {
     return this.prisma.notification
       .count({
-        where: { recipientId, readAt: null, type: { not: 'CHAT_MESSAGE' }, chatRoomId: null },
+        where: { ...this.visibleInbox(recipientId), readAt: null },
       })
       .then((count) => ({ count }));
   }
@@ -193,20 +200,16 @@ export class NotificationsService {
     const now = new Date();
     await this.prisma.notification.updateMany({
       where: {
+        ...this.visibleInbox(recipientId),
         id: notificationId,
-        recipientId,
         readAt: null,
-        type: { not: 'CHAT_MESSAGE' },
-        chatRoomId: null,
       },
       data: { readAt: now },
     });
     const notification = await this.prisma.notification.findFirst({
       where: {
+        ...this.visibleInbox(recipientId),
         id: notificationId,
-        recipientId,
-        type: { not: 'CHAT_MESSAGE' },
-        chatRoomId: null,
       },
       select: { id: true, readAt: true },
     });
@@ -217,10 +220,8 @@ export class NotificationsService {
   async readAll(recipientId: string) {
     const result = await this.prisma.notification.updateMany({
       where: {
-        recipientId,
+        ...this.visibleInbox(recipientId),
         readAt: null,
-        type: { not: 'CHAT_MESSAGE' },
-        chatRoomId: null,
       },
       data: { readAt: new Date() },
     });

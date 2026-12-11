@@ -24,6 +24,7 @@ import type { AuthenticatedUser } from '../../common/auth/auth.types';
 import { RequestContextService } from '../../common/http/request-context.service';
 import { TaskAccessPolicy } from '../../common/auth/task-access.policy';
 import { PrismaService } from '../../database/prisma.service';
+import { archiveSubtasks, isWorkTreeAssignee, publishTreeUpdate } from './subtask-scope';
 import {
   AdjustTaskDto,
   DecideApprovalDto,
@@ -627,6 +628,9 @@ export class TasksWorkflowService {
         if (!(await this.lockActiveUser(tx, input.primaryAssigneeId))) {
           throw invalid('The new primary assignee must be ACTIVE');
         }
+        if (!(await isWorkTreeAssignee(tx, task, input.primaryAssigneeId))) {
+          throw invalid('Người thực hiện việc con phải thuộc nhóm thực hiện việc cha.');
+        }
         primaryAssigneeId = input.primaryAssigneeId;
       }
       if (!dueAt || !primaryAssigneeId) {
@@ -774,7 +778,7 @@ export class TasksWorkflowService {
       }, now);
       const event = await this.event(tx, actor, task, 'RECALLED', 'Trưởng phòng đã thu hồi công việc về bản nháp.',
         { status: task.status }, { status: TaskStatus.DRAFT }, now);
-      if (recipientIds.length) {
+      if (!task.parentTaskId && recipientIds.length) {
         const activeUsers = await tx.user.findMany({ where: { id: { in: recipientIds }, status: UserStatus.ACTIVE }, select: { id: true } });
         await tx.notification.createMany({
           data: activeUsers.map(({ id }) => ({ recipientId: id, taskId: null, type: NotificationType.TASK_UPDATED,
@@ -802,7 +806,7 @@ export class TasksWorkflowService {
   private async archiveTask(actor: AuthenticatedUser, taskId: string, mode: 'cancel' | 'finish') {
     return this.prisma.$transaction(async (tx) => {
       const task = await tx.task.findFirst({
-        where: { id: taskId, archivedAt: null },
+        where: { id: taskId, AND: [this.access.readableTaskWhere(actor)] },
       });
       if (!task) throw notFound();
       if (task.type === TaskType.PERSONAL) {
@@ -868,6 +872,7 @@ export class TasksWorkflowService {
       if (changed.count !== 1) {
         throw conflict('Task changed while the command was running');
       }
+      const archivedSubtasks = await archiveSubtasks(tx, task.id, now);
 
       if (mode === 'cancel') {
         await tx.fileLink.updateMany({
@@ -913,6 +918,7 @@ export class TasksWorkflowService {
         { status: task.status, archivedAt: null },
         { status: task.status, archivedAt: now.toISOString() },
         now,
+        archivedSubtasks,
       );
 
       await tx.auditLog.create({
@@ -936,7 +942,7 @@ export class TasksWorkflowService {
         task.primaryAssigneeId,
         ...collaborators.map(({ userId }) => userId),
       ].filter((id): id is string => Boolean(id) && id !== actor.id);
-      if (task.status !== TaskStatus.DRAFT && recipientIds.length) {
+      if (!task.parentTaskId && task.status !== TaskStatus.DRAFT && recipientIds.length) {
         const activeUsers = await tx.user.findMany({
           where: { id: { in: [...new Set(recipientIds)] }, status: UserStatus.ACTIVE },
           select: { id: true },
@@ -975,6 +981,11 @@ export class TasksWorkflowService {
         }
       }
       return { success: true, id: task.id, code: task.code };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }).catch((error: unknown) => {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+        throw conflict('Công việc vừa thay đổi. Vui lòng thử lại.');
+      }
+      throw error;
     });
   }
 
@@ -1326,6 +1337,7 @@ export class TasksWorkflowService {
     before: Prisma.InputJsonObject,
     after: Prisma.InputJsonObject,
     createdAt: Date,
+    descendantIds: string[] = [],
   ) {
     const event = await tx.taskEvent.create({
       data: {
@@ -1339,15 +1351,7 @@ export class TasksWorkflowService {
         requestId: this.requestContext.currentRequestId(),
       },
     });
-    await tx.realtimeOutbox.create({
-      data: {
-        type: 'TASK_UPDATED',
-        idempotencyKey: `task:${event.id}`,
-        businessEventId: event.id,
-        taskId: task.id,
-        createdAt,
-      },
-    });
+    await publishTreeUpdate(tx, task, event.id, createdAt, descendantIds);
     return event;
   }
 
@@ -1389,6 +1393,7 @@ export class TasksWorkflowService {
     now: Date,
     groups: NotificationGroup[],
   ): Promise<void> {
+    if (task.parentTaskId) return;
     const pending = groups.flatMap((group) =>
       group.recipientIds
         .filter((recipientId) => recipientId !== actorId)

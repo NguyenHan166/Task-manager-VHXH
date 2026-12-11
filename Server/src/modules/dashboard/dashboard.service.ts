@@ -123,7 +123,7 @@ export class DashboardService {
   private async sidebarCounts(actor: AuthenticatedUser) {
     const isLeader =
       actor.role === UserRole.MANAGER || actor.role === UserRole.DEPUTY_MANAGER;
-    const readableTasks = this.access.readableTaskWhere(actor);
+    const readableTasks: Prisma.TaskWhereInput = { AND: [{ parentTaskId: null }, this.access.readableTaskWhere(actor)] };
     const projectWhere: Prisma.ProjectWhereInput = isLeader
       ? {}
       : {
@@ -439,6 +439,7 @@ export class DashboardService {
   ): Prisma.TaskWhereInput {
     return {
       archivedAt: null,
+      parentTaskId: null,
       ...(filters.fromDate || filters.toDate
         ? {
             createdAt: {
@@ -478,6 +479,7 @@ export class DashboardService {
     const column = (name: string) =>
       Prisma.raw(alias ? `${alias}."${name}"` : `"${name}"`);
     const clauses: Prisma.Sql[] = [
+      Prisma.sql`${column('parent_task_id')} IS NULL`,
       Prisma.sql`${column('archived_at')} IS NULL`,
     ];
     if (type) clauses.push(Prisma.sql`${column('type')} = ${type}::"TaskType"`);

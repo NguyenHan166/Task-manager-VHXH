@@ -260,7 +260,7 @@ export class ReportsService {
   ): Prisma.TaskWhereInput {
     const filters: Prisma.TaskWhereInput[] = [
       this.access.readableTaskWhere(actor),
-      { archivedAt: null },
+      { archivedAt: null, parentTaskId: null },
     ];
     if (
       actor.role === UserRole.MANAGER ||

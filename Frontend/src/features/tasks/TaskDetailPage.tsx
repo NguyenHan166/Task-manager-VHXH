@@ -5,8 +5,8 @@ import { useSession } from "../auth/SessionContext";
 import { workspaceRepository, httpRepository, isMockMode } from "../../shared/repository";
 import { ApiError } from "../../shared/api-client";
 import type { RepositoryChange } from "../../shared/http-repository";
-import { canSeeTask } from "../../shared/data-contract";
 import { joinTaskRoom } from "../../shared/realtime";
+import { SubtaskDetailDialog } from "./SubtaskDetailDialog";
 import type {
   Task,
   User,
@@ -40,6 +40,7 @@ import {
   UserAvatar,
   TimelineItem,
   ConfirmDialog,
+  DatePicker,
   Input,
   Textarea,
   Select,
@@ -79,6 +80,33 @@ import {
   Archive,
 } from "lucide-react";
 
+function toVnDateAndTime(iso?: string | null): { date: string; time: string } {
+  if (!iso) return { date: "", time: "17:00" };
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return { date: "", time: "17:00" };
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Ho_Chi_Minh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(parsed);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return {
+    date: `${values.year}-${values.month}-${values.day}`,
+    time: `${values.hour}:${values.minute}`,
+  };
+}
+
+function fromVnDateAndTime(date: string, time: string): string {
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return "";
+  const safeTime = /^\d{2}:\d{2}$/.test(time) ? time : "17:00";
+  const parsed = new Date(`${date}T${safeTime}:00+07:00`);
+  return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString();
+}
+
 export function TaskDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { currentUser } = useSession();
@@ -112,8 +140,10 @@ function TaskDetail({ id }: { id?: string }) {
 
   // Subtasks & Hierarchy state
   const [subtasks, setSubtasks] = useState<Task[]>([]);
+  const [selectedSubtaskId, setSelectedSubtaskId] = useState<string | null>(null);
   const [parentTask, setParentTask] = useState<Task | null>(null);
-  const [grandParentTask, setGrandParentTask] = useState<Task | null>(null);
+  const [canCreateSubtask, setCanCreateSubtask] = useState(false);
+  const [subtaskAssigneeIds, setSubtaskAssigneeIds] = useState<string[]>([]);
 
   // Subtask modal state
   const [showAddSubtaskModal, setShowAddSubtaskModal] = useState(false);
@@ -158,6 +188,8 @@ function TaskDetail({ id }: { id?: string }) {
 
   const [showDeadlineModal, setShowDeadlineModal] = useState(false);
   const [proposedDueDate, setProposedDueDate] = useState("");
+  const [proposedDueTime, setProposedDueTime] = useState("17:00");
+  const [proposedDueDateValid, setProposedDueDateValid] = useState(true);
   const [deadlineReason, setDeadlineReason] = useState("");
 
   const [showCancelModal, setShowCancelModal] = useState(false);
@@ -166,7 +198,9 @@ function TaskDetail({ id }: { id?: string }) {
   const [showPublishModal, setShowPublishModal] = useState(false);
 
   const [showManagerEditModal, setShowManagerEditModal] = useState(false);
-  const [editDueAt, setEditDueAt] = useState("");
+  const [editDueDate, setEditDueDate] = useState("");
+  const [editDueTime, setEditDueTime] = useState("17:00");
+  const [editDueDateValid, setEditDueDateValid] = useState(true);
   const [editAssigneeId, setEditAssigneeId] = useState("");
   const [editPriority, setEditPriority] = useState<TaskPriority>("NORMAL");
   const [managerEditReason, setManagerEditReason] = useState("");
@@ -220,21 +254,14 @@ function TaskDetail({ id }: { id?: string }) {
 
     const readTask = async () => {
       try {
-        const [foundTask, parts] = await Promise.all([
-          workspaceRepository.getTaskById(taskId),
-          workspaceRepository.getParticipants(taskId),
-        ]);
+        const detail = await workspaceRepository.getTaskTree(taskId, viewer);
         if (!active) return null;
-        const pendingInvitation = parts.some(
-          (part) => part.userId === viewer.id && part.invitationStatus === "PENDING",
-        );
-        const forbidden = !!foundTask && !canSeeTask(foundTask, viewer, parts) && !pendingInvitation;
-        setIsForbidden(forbidden);
-        if (!foundTask || forbidden) {
+        setIsForbidden(false);
+        if (!detail.foundTask) {
           showTask(null);
           return null;
         }
-        return { foundTask, parts };
+        return { ...detail, foundTask: detail.foundTask };
       } catch (error) {
         if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
           if (active) {
@@ -253,7 +280,7 @@ function TaskDetail({ id }: { id?: string }) {
       const { foundTask, parts } = result;
       const [
         allUsers, allEvents, taskComments, taskSubs, taskApps,
-        taskDeadlines, taskAssignees, allFiles, allTasks, taskProject,
+        taskDeadlines, taskAssignees, allFiles, taskProject,
       ] = await Promise.all([
         workspaceRepository.getUsers(),
         workspaceRepository.getEvents(taskId),
@@ -263,7 +290,6 @@ function TaskDetail({ id }: { id?: string }) {
         workspaceRepository.getDeadlineRequests(taskId),
         workspaceRepository.getAssigneeRequests(taskId),
         workspaceRepository.getFiles(),
-        workspaceRepository.getTasks(),
         foundTask.projectId ? workspaceRepository.getProjectById(foundTask.projectId) : null,
       ]);
       if (!active) return;
@@ -275,7 +301,6 @@ function TaskDetail({ id }: { id?: string }) {
       ]);
       if (!active) return;
 
-      const parent = allTasks.find((entry) => entry.id === foundTask.parentTaskId) ?? null;
       const linkedFileIds = new Set([...taskLinks, ...submissionLinkGroups.flat()].map((link) => link.fileId));
       const commentFilesById: Record<string, FileObject[]> = {};
       for (const [index, comment] of taskComments.entries()) {
@@ -292,9 +317,10 @@ function TaskDetail({ id }: { id?: string }) {
       setApprovals(taskApps);
       setDeadlineRequests(taskDeadlines);
       setAssigneeRequests(taskAssignees);
-      setSubtasks(allTasks.filter((entry) => entry.parentTaskId === taskId));
-      setParentTask(parent);
-      setGrandParentTask(allTasks.find((entry) => entry.id === parent?.parentTaskId) ?? null);
+      setSubtasks(result.subtasks);
+      setParentTask(result.parentTask);
+      setCanCreateSubtask(result.canCreateSubtask);
+      setSubtaskAssigneeIds(result.subtaskAssigneeIds);
       setProject(taskProject);
       setFiles(allFiles.filter((file) => linkedFileIds.has(file.id)));
       setCommentAttachments(commentFilesById);
@@ -306,6 +332,7 @@ function TaskDetail({ id }: { id?: string }) {
       const currentVersion = visibleTask.version;
       if (change.type === "task-progress") {
         const next = change.task;
+        if (next.id !== taskId) return loadAll();
         if (next.version === currentVersion && currentVersion !== undefined) return;
         // A version gap can include changes to related data.
         if (currentVersion === undefined || next.version !== currentVersion + 1) return loadAll();
@@ -640,11 +667,16 @@ function TaskDetail({ id }: { id?: string }) {
   // Action 8: Request Deadline Extension
   const handleRequestDeadline = async () => {
     if (!task || !currentUser) return;
-    if (!proposedDueDate) {
+    if (!proposedDueDateValid) {
+      showToast("Ngày đề xuất gia hạn chưa đúng định dạng dd/mm/yyyy.", "error");
+      return;
+    }
+    const nextProposedIso = fromVnDateAndTime(proposedDueDate, proposedDueTime);
+    if (!nextProposedIso) {
       showToast("Vui lòng chọn thời hạn đề xuất mới.", "error");
       return;
     }
-    if (task.dueAt && new Date(proposedDueDate).getTime() <= new Date(task.dueAt).getTime()) {
+    if (task.dueAt && new Date(nextProposedIso).getTime() <= new Date(task.dueAt).getTime()) {
       showToast("Thời hạn đề xuất phải lớn hơn hạn hiện tại.", "error");
       return;
     }
@@ -657,7 +689,7 @@ function TaskDetail({ id }: { id?: string }) {
       await workspaceRepository.createDeadlineRequest(
         task.id,
         {
-          proposedDueAt: new Date(proposedDueDate).toISOString(),
+          proposedDueAt: nextProposedIso,
           reason: deadlineReason.trim(),
         },
         currentUser.id
@@ -675,6 +707,11 @@ function TaskDetail({ id }: { id?: string }) {
   // Action 9: Manager Edit Task Details (dueAt, assignee, priority with reason)
   const handleManagerUpdateTask = async () => {
     if (!task || !currentUser) return;
+    if (!editDueDateValid) {
+      showToast("Ngày hoàn thành mới chưa đúng định dạng dd/mm/yyyy.", "error");
+      return;
+    }
+    const nextDueIso = editDueDate ? fromVnDateAndTime(editDueDate, editDueTime) : task.dueAt;
     if (!managerEditReason.trim()) {
       showToast("Bắt buộc nhập lý do điều chỉnh thông tin nhiệm vụ.", "error");
       return;
@@ -684,7 +721,7 @@ function TaskDetail({ id }: { id?: string }) {
       await workspaceRepository.managerUpdateTaskDetails(
         task.id,
         {
-          dueAt: editDueAt ? new Date(editDueAt).toISOString() : task.dueAt,
+          dueAt: nextDueIso || task.dueAt,
           primaryAssigneeId: editAssigneeId || task.primaryAssigneeId,
           priority: editPriority,
         },
@@ -910,7 +947,8 @@ function TaskDetail({ id }: { id?: string }) {
     return new Date(subtaskDueAtIso).getTime() > new Date(task.dueAt).getTime();
   }, [subtaskDueAtIso, task?.dueAt]);
 
-  const isAtMaxLevel = !!grandParentTask;
+  const isAtMaxLevel = Boolean(parentTask?.parentTaskId);
+  const subtaskAssignees = users.filter((user) => user.status !== "LOCKED" && subtaskAssigneeIds.includes(user.id));
 
   // Handle Team invitation response
   const handleRespondInvite = async (decision: "ACCEPTED" | "DECLINED") => {
@@ -1319,11 +1357,12 @@ function TaskDetail({ id }: { id?: string }) {
                   variant="outline"
                   size="sm"
                   onClick={() => {
-                    setProposedDueDate(
-                      task.dueAt
-                        ? new Date(new Date(task.dueAt).getTime() + 72 * 3600000).toISOString().slice(0, 16)
-                        : ""
-                    );
+                    const nextSuggested = task.dueAt
+                      ? toVnDateAndTime(new Date(new Date(task.dueAt).getTime() + 72 * 3600000).toISOString())
+                      : { date: "", time: "17:00" };
+                    setProposedDueDate(nextSuggested.date);
+                    setProposedDueTime(nextSuggested.time);
+                    setProposedDueDateValid(true);
                     setShowDeadlineModal(true);
                   }}
                   className="gap-1.5 text-text-secondary"
@@ -1338,7 +1377,10 @@ function TaskDetail({ id }: { id?: string }) {
                   variant="outline"
                   size="sm"
                   onClick={() => {
-                    setEditDueAt(task.dueAt ? task.dueAt.slice(0, 16) : "");
+                    const currentDue = toVnDateAndTime(task.dueAt);
+                    setEditDueDate(currentDue.date);
+                    setEditDueTime(currentDue.time);
+                    setEditDueDateValid(true);
                     setEditAssigneeId(task.primaryAssigneeId || "");
                     setEditPriority(task.priority);
                     setManagerEditReason("");
@@ -1742,13 +1784,13 @@ function TaskDetail({ id }: { id?: string }) {
                         )}
                       </div>
 
-                      {task.status !== "DONE" && task.status !== "CANCELLED" && !isAtMaxLevel && (isAssignee || isLeader || isCreator) && (
+                      {canCreateSubtask && subtaskAssignees.length > 0 && (
                         <Button
                           variant="primary"
                           size="sm"
                           className="gap-1.5"
                           onClick={() => {
-                            setSubtaskAssigneeId(task.primaryAssigneeId || currentUser?.id || "u02");
+                            setSubtaskAssigneeId(subtaskAssignees.find((user) => user.id === task.primaryAssigneeId)?.id ?? subtaskAssignees[0]?.id ?? "");
                             setSubtaskDueDate(task.dueAt ? task.dueAt.slice(0, 10) : "");
                             setSubtaskPriority(task.priority);
                             setShowAddSubtaskModal(true);
@@ -1770,12 +1812,12 @@ function TaskDetail({ id }: { id?: string }) {
                             Chia nhỏ nhiệm vụ thành các bước thực hiện độc lập, phân công người làm và thời hạn riêng.
                           </p>
                         </div>
-                        {!isAtMaxLevel && task.status !== "DONE" && task.status !== "CANCELLED" && (isAssignee || isLeader || isCreator) && (
+                        {canCreateSubtask && subtaskAssignees.length > 0 && (
                           <Button
                             variant="outline"
                             size="sm"
                             onClick={() => {
-                              setSubtaskAssigneeId(task.primaryAssigneeId || currentUser?.id || "u02");
+                              setSubtaskAssigneeId(subtaskAssignees.find((user) => user.id === task.primaryAssigneeId)?.id ?? subtaskAssignees[0]?.id ?? "");
                               setSubtaskDueDate(task.dueAt ? task.dueAt.slice(0, 10) : "");
                               setSubtaskPriority(task.priority);
                               setShowAddSubtaskModal(true);
@@ -1805,12 +1847,13 @@ function TaskDetail({ id }: { id?: string }) {
                                   <span className="font-mono text-xs font-bold text-text-primary bg-slate-100 px-2 py-0.5 rounded">
                                     {sub.code}
                                   </span>
-                                  <Link
-                                    to={`/tasks/${sub.id}`}
-                                    className="font-semibold text-sm text-text-primary hover:text-brand-700 hover:underline truncate"
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedSubtaskId(sub.id)}
+                                    className="min-w-0 text-left font-semibold text-sm text-text-primary hover:text-brand-700 hover:underline truncate"
                                   >
                                     {sub.title}
-                                  </Link>
+                                  </button>
                                   <StatusBadge status={sub.status} />
                                   <PriorityBadge priority={sub.priority} />
                                   {isSubOverdue && <OverdueBadge />}
@@ -1842,12 +1885,13 @@ function TaskDetail({ id }: { id?: string }) {
                                   {sub.dueAt ? formatDateTimeVN(sub.dueAt) : "Không có hạn"}
                                 </div>
 
-                                <Link
-                                  to={`/tasks/${sub.id}`}
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedSubtaskId(sub.id)}
                                   className="text-brand-700 hover:underline font-semibold text-xs ml-2"
                                 >
                                   Chi tiết →
-                                </Link>
+                                </button>
                               </div>
                             </div>
                           );
@@ -2267,6 +2311,16 @@ function TaskDetail({ id }: { id?: string }) {
         </div>
 
         {/* --- MODAL 1: CẬP NHẬT TIẾN ĐỘ & VƯỚNG MẮC (ASSIGNEE) --- */}
+        {selectedSubtaskId && currentUser && subtasks.find((item) => item.id === selectedSubtaskId) && (
+          <SubtaskDetailDialog
+            key={selectedSubtaskId}
+            task={subtasks.find((item) => item.id === selectedSubtaskId)!}
+            users={users}
+            currentUser={currentUser}
+            isLeader={isLeader}
+            onClose={() => setSelectedSubtaskId(null)}
+          />
+        )}
         <ConfirmDialog
           isOpen={showProgressModal}
           title="Cập nhật tiến độ & Tình trạng"
@@ -2554,13 +2608,29 @@ function TaskDetail({ id }: { id?: string }) {
         >
           <div className="space-y-3 pt-2 text-xs">
             <div>
-              <label className="block font-semibold text-text-primary mb-1">Thời hạn đề xuất mới *</label>
-              <input
-                type="datetime-local"
-                value={proposedDueDate}
-                onChange={(e) => setProposedDueDate(e.target.value)}
-                className="w-full h-10 px-3 rounded-btn bg-surface border border-border text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-brand-700"
-              />
+              <label className="block font-semibold text-text-primary mb-1.5">Thời hạn đề xuất mới *</label>
+              <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+                <DatePicker
+                  value={proposedDueDate}
+                  onChange={setProposedDueDate}
+                  label="Ngày đề xuất gia hạn"
+                  required
+                  onValidationChange={setProposedDueDateValid}
+                  size="sm"
+                />
+                <div className="relative min-w-0">
+                  <Clock className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-700" />
+                  <input
+                    type="time"
+                    lang="vi"
+                    aria-label="Giờ đề xuất gia hạn"
+                    step={60}
+                    value={proposedDueTime}
+                    onChange={(e) => setProposedDueTime(e.target.value || "17:00")}
+                    className="h-10 w-full min-w-0 rounded-lg border border-border bg-white pl-8 pr-2.5 text-xs font-medium text-text-primary shadow-sm outline-none transition hover:border-brand-300 focus:border-brand-700 focus:ring-4 focus:ring-brand-100"
+                  />
+                </div>
+              </div>
             </div>
             <Textarea
               label="Lý do xin gia hạn *"
@@ -2605,13 +2675,29 @@ function TaskDetail({ id }: { id?: string }) {
         >
           <div className="space-y-3 pt-2 text-xs">
             <div>
-              <label className="block font-semibold text-text-primary mb-1">Thời hạn hoàn thành mới</label>
-              <input
-                type="datetime-local"
-                value={editDueAt}
-                onChange={(e) => setEditDueAt(e.target.value)}
-                className="w-full h-10 px-3 rounded-btn bg-surface border border-border text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-brand-700"
-              />
+              <label className="block font-semibold text-text-primary mb-1.5">Thời hạn hoàn thành mới</label>
+              <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+                <DatePicker
+                  value={editDueDate}
+                  onChange={setEditDueDate}
+                  label="Ngày hoàn thành mới"
+                  onValidationChange={setEditDueDateValid}
+                  clearable
+                  size="sm"
+                />
+                <div className="relative min-w-0">
+                  <Clock className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-700" />
+                  <input
+                    type="time"
+                    lang="vi"
+                    aria-label="Giờ hoàn thành mới"
+                    step={60}
+                    value={editDueTime}
+                    onChange={(e) => setEditDueTime(e.target.value || "17:00")}
+                    className="h-10 w-full min-w-0 rounded-lg border border-border bg-white pl-8 pr-2.5 text-xs font-medium text-text-primary shadow-sm outline-none transition hover:border-brand-300 focus:border-brand-700 focus:ring-4 focus:ring-brand-100"
+                  />
+                </div>
+              </div>
             </div>
 
             <Select
@@ -2711,7 +2797,9 @@ function TaskDetail({ id }: { id?: string }) {
         <ConfirmDialog
           isOpen={showCancelModal}
           title="Thu hồi và ẩn công việc này?"
-          description="Công việc sẽ được ẩn khỏi danh sách hiện hành. Lịch sử xử lý được giữ lại; các liên kết tệp được gỡ và chuyển sang quy trình lưu trữ. Người nhận sẽ được thông báo."
+          description={task.parentTaskId
+            ? "Việc con này và các việc trực thuộc sẽ bị ẩn. Lịch sử xử lý được giữ lại."
+            : "Công việc và toàn bộ việc con sẽ bị ẩn. Lịch sử xử lý được giữ lại. Người nhận việc cha sẽ được thông báo."}
           confirmLabel="Xác nhận thu hồi"
           variant="danger"
           isLoading={isSubmittingAction}
@@ -2722,7 +2810,7 @@ function TaskDetail({ id }: { id?: string }) {
         <ConfirmDialog
           isOpen={showFinishModal}
           title="Xóa công việc này khỏi danh sách?"
-          description="Công việc đã hoàn thành sẽ được chuyển vào mục Lưu trữ và ẩn khỏi danh sách công việc. Lịch sử xử lý và các tệp đính kèm vẫn được giữ nguyên. Người nhận sẽ được thông báo."
+          description="Công việc và các việc con sẽ được lưu cùng nhau. Lịch sử xử lý và tệp đính kèm được giữ lại."
           confirmLabel="Xóa khỏi danh sách"
           variant="primary"
           isLoading={isSubmittingAction}
@@ -2877,7 +2965,7 @@ function TaskDetail({ id }: { id?: string }) {
                   value={subtaskAssigneeId}
                   onChange={(e) => setSubtaskAssigneeId(e.target.value)}
                 >
-                  {users.map((u) => (
+                  {subtaskAssignees.map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.displayName}
                     </option>

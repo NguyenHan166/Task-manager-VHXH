@@ -26,10 +26,12 @@ import type {
     TaskPriority,
     TaskStatus,
     TaskSubmission,
+    TaskTreeDetail,
     UpdateTaskInput,
     User,
     UserRole,
 } from "../shared/data-contract";
+import { canSeeTask } from "../shared/data-contract";
 import { createMockSeed } from "./mock-seed";
 import { DomainError } from "../shared/errors";
 import { toIsoUtc } from "../shared/datetime";
@@ -567,7 +569,7 @@ export class MockRepository {
     public async getTasks(): Promise<Task[]> {
         await this.delay();
         this.checkFailure();
-        return this.getDb().tasks.filter((task) => !task.archivedAt);
+        return this.getDb().tasks.filter((task) => !task.archivedAt && !task.parentTaskId);
     }
 
     public async getArchivedTasks(): Promise<Task[]> {
@@ -575,7 +577,7 @@ export class MockRepository {
         this.checkFailure();
         return this.getDb().tasks.filter(
             (task) =>
-                task.archivedAt &&
+                task.archivedAt && !task.parentTaskId &&
                 task.type === "OFFICIAL" &&
                 task.status === "DONE" &&
                 task.approvedAt &&
@@ -588,6 +590,37 @@ export class MockRepository {
         this.checkFailure();
         const task = this.getDb().tasks.find((t) => t.id === id);
         return task ? { ...task } : null;
+    }
+
+    public async getTaskTree(id: Id, viewer: User): Promise<TaskTreeDetail> {
+        const db = this.getDb();
+        const task = await this.getTaskById(id);
+        const empty: TaskTreeDetail = { foundTask: null, parentTask: null, parts: [], subtasks: [], canCreateSubtask: false, subtaskAssigneeIds: [] };
+        if (!task) return empty;
+        const parent = db.tasks.find((entry) => entry.id === task.parentTaskId) ?? null;
+        const root = db.tasks.find((entry) => entry.id === parent?.parentTaskId) ?? parent ?? task;
+        const rootParts = db.participants.filter((part) => part.taskId === root.id);
+        const assigneeIds = [...new Set([
+            ...(root.primaryAssigneeId ? [root.primaryAssigneeId] : []),
+            ...rootParts.filter((part) => part.role === "COLLABORATOR" && part.invitationStatus === "ACCEPTED").map((part) => part.userId),
+        ])];
+        const canReadChildren = root.createdById === viewer.id || assigneeIds.includes(viewer.id) ||
+            (root.type === "OFFICIAL" && (viewer.role === "MANAGER" || viewer.role === "DEPUTY_MANAGER"));
+        const archived = Boolean(root.archivedAt);
+        const canViewArchive = archived && viewer.role === "MANAGER" && root.status === "DONE" && Boolean(root.approvedAt && root.approvedById);
+        const parts = db.participants.filter((part) => part.taskId === id);
+        const hasInvitation = !parent && parts.some((part) => part.userId === viewer.id && part.invitationStatus === "PENDING");
+        if (archived ? !canViewArchive : !canSeeTask(root, viewer, rootParts) && !hasInvitation) return empty;
+        if (parent && (!canReadChildren || Boolean(task.archivedAt) !== archived || Boolean(parent.archivedAt) !== archived || root.status === "CANCELLED" || parent.status === "CANCELLED")) return empty;
+        return {
+            foundTask: task,
+            parentTask: parent,
+            parts,
+            subtasks: canReadChildren ? db.tasks.filter((entry) => entry.parentTaskId === id && Boolean(entry.archivedAt) === archived) : [],
+            canCreateSubtask: !parent?.parentTaskId && !archived && root.type !== "PERSONAL" && root.createdById === viewer.id &&
+                !["DONE", "CANCELLED"].includes(root.status) && !["DONE", "CANCELLED"].includes(task.status),
+            subtaskAssigneeIds: assigneeIds,
+        };
     }
 
     public async createTask(
@@ -1134,6 +1167,14 @@ export class MockRepository {
             archivedAt: nowIso,
             updatedAt: nowIso,
         };
+        const treeIds = new Set([taskId]);
+        for (let depth = 0; depth < 2; depth++) {
+            const children = db.tasks.filter((entry) => entry.parentTaskId && treeIds.has(entry.parentTaskId));
+            for (const child of children) treeIds.add(child.id);
+        }
+        db.tasks = db.tasks.map((entry) => treeIds.has(entry.id) && !entry.archivedAt
+            ? { ...entry, archivedAt: nowIso, updatedAt: nowIso }
+            : entry);
         db.events.push({
             id: `e_${Date.now()}_${mode}`,
             taskId,
@@ -1372,6 +1413,16 @@ export class MockRepository {
         const parent = db.tasks.find((t) => t.id === parentTaskId);
         if (!parent)
             throw new DomainError("NOT_FOUND", "Không tìm thấy nhiệm vụ cha");
+        const actor = db.users.find((user) => user.id === actorId);
+        const detail = actor ? await this.getTaskTree(parentTaskId, actor) : null;
+        if (!detail?.canCreateSubtask) throw new DomainError("FORBIDDEN", "Chỉ người giao việc cha được thêm việc con đang mở.");
+        if (!detail.subtaskAssigneeIds.includes(input.primaryAssigneeId) ||
+            !db.users.some((user) => user.id === input.primaryAssigneeId && user.status === "ACTIVE")) {
+            throw new DomainError("VALIDATION", "Người thực hiện phải thuộc nhóm thực hiện việc cha.");
+        }
+        if (input.dueAt && parent.dueAt && input.dueAt > parent.dueAt) {
+            throw new DomainError("VALIDATION", "Hạn việc con không được muộn hơn hạn việc cha.");
+        }
 
         // Check max 2 levels of subtasks
         if (parent.parentTaskId) {
@@ -1430,20 +1481,6 @@ export class MockRepository {
             after: { subtaskId: newTaskId, subCode },
             createdAt: nowIso,
         });
-
-        if (input.primaryAssigneeId !== actorId) {
-            db.notifications.push({
-                id: `n_${Date.now()}_sub`,
-                recipientId: input.primaryAssigneeId,
-                type: "TASK_ASSIGNED",
-                title: "Bạn được giao việc con mới",
-                body: `Việc con [${subCode}] ${newSubtask.title} (thuộc [${parent.code}])`,
-                entityType: "TASK",
-                entityId: newTaskId,
-                createdAt: nowIso,
-                readAt: null,
-            });
-        }
 
         this.persist();
         this.notify();
@@ -3086,10 +3123,13 @@ export class MockRepository {
     public async getNotifications(recipientId?: Id): Promise<Notification[]> {
         await this.delay();
         this.checkFailure();
-        const all = this.getDb().notifications.filter(
+        const db = this.getDb();
+        const subtaskIds = new Set(db.tasks.filter((task) => task.parentTaskId).map((task) => task.id));
+        const all = db.notifications.filter(
             (notification) =>
                 String(notification.type) !== "CHAT_MESSAGE" &&
-                String(notification.entityType) !== "CHAT",
+                String(notification.entityType) !== "CHAT" &&
+                !(notification.entityType === "TASK" && notification.entityId && subtaskIds.has(notification.entityId)),
         );
         if (recipientId) {
             return all

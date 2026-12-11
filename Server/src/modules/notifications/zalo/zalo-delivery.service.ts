@@ -128,8 +128,9 @@ export class ZaloDeliveryService {
       JOIN zalo_links l ON l.user_id = n.recipient_id AND l.bot_id = ${this.api.botId}
         AND l.chat_id IS NOT NULL AND l.enabled AND l.linked_at <= n.created_at
       LEFT JOIN task_events e ON e.id = n.business_event_id
-      LEFT JOIN tasks t ON t.id = n.task_id
+      LEFT JOIN tasks t ON t.id = COALESCE(n.task_id, e.task_id)
       WHERE n.type::text IN (${Prisma.join(EVENT_KINDS)})
+        AND t.parent_task_id IS NULL
         AND ${notificationId ? Prisma.sql`n.id = ${notificationId}::uuid` : Prisma.sql`n.created_at > now() - interval '24 hours'`}
         AND (e.actor_id IS NULL OR e.actor_id <> n.recipient_id)
         AND NOT EXISTS (SELECT 1 FROM zalo_jobs j
@@ -153,7 +154,7 @@ export class ZaloDeliveryService {
         END, t.id, CASE WHEN e.kind = 'ASSIGNEE_CHANGED' THEN 5 ELSE 0 END,
         e.created_at + interval '72 hours', e.created_at
       FROM task_events e
-      JOIN tasks t ON t.id = e.task_id AND t.archived_at IS NULL AND t.type <> 'PERSONAL'
+      JOIN tasks t ON t.id = e.task_id AND t.archived_at IS NULL AND t.parent_task_id IS NULL AND t.type <> 'PERSONAL'
       JOIN LATERAL (
         SELECT t.created_by_id AS user_id
         UNION SELECT t.primary_assignee_id
@@ -501,6 +502,7 @@ export class ZaloDeliveryService {
       ? await this.db.task.findFirst({
           where: {
             id: job.taskId,
+            parentTaskId: null,
             AND: [this.access.readableTaskWhere(actor)],
           },
           select: {
@@ -521,7 +523,7 @@ export class ZaloDeliveryService {
           taskId: job.taskId,
           userId: actor.id,
           invitationStatus: 'PENDING',
-          task: { archivedAt: null },
+          task: { archivedAt: null, parentTaskId: null },
         },
         select: { id: true },
       }));
