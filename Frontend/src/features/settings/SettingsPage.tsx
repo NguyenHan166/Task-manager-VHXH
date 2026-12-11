@@ -36,6 +36,7 @@ import {
   Send,
   Calendar,
   RefreshCw,
+  Palette,
 } from "lucide-react";
 
 interface ZaloOverviewSummary {
@@ -292,6 +293,15 @@ export function SettingsPage() {
         <PageHeader
           title="Cài đặt hệ thống & Nhật ký kiểm toán"
           subtitle="Cấu hình tham số vận hành không gian làm việc và tra cứu lịch sử sự kiện kiểm toán bất biến."
+          actions={
+            <Link
+              to="/ui-kit"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-xs font-semibold text-brand-700 transition-colors hover:bg-brand-100"
+            >
+              <Palette className="h-3.5 w-3.5" />
+              <span>UI Kit</span>
+            </Link>
+          }
         />
 
         {!isMockMode && (

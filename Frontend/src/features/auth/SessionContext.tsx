@@ -5,6 +5,7 @@ import { httpRepository } from "../../shared/repository";
 import { mockRepository } from "../../mocks/mock-repository";
 import { DomainError } from "../../shared/errors";
 import { disconnectRealtime, syncRealtimeSession } from "../../shared/realtime";
+import { setPwaNotificationBadge } from "../pwa/usePwaNotificationBadge";
 
 const SESSION_USER_STORAGE_KEY = "office_workspace_session_user_id";
 const DEFAULT_USER_ID = "u01";
@@ -43,6 +44,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [users, setUsers] = useState<User[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<AppError | null>(null);
+
+  useEffect(() => {
+    if (!isLoading && !currentUser) void setPwaNotificationBadge(0);
+  }, [isLoading, currentUser]);
 
   const fetchUsers = useCallback(async () => {
     if (!isMockMode) return;

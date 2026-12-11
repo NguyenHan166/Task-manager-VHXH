@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from "react-router-dom";
 import { SessionProvider } from "../features/auth/SessionContext";
 import { ToastProvider } from "../components/ui/Toast";
+import { PwaUpdateBanner } from "../features/pwa/PwaUpdateBanner";
 import { RoleRouteGuard } from "../features/auth/RoleRouteGuard";
 import { LoginPage } from "../features/auth/LoginPage";
 import { App } from "./App";
@@ -49,6 +50,7 @@ ReactDOM.createRoot(rootElement).render(
     <BrowserRouter>
       <SessionProvider>
         <ToastProvider>
+          <PwaUpdateBanner />
           <Routes>
             {/* Login / Demo account selector */}
             <Route path="/login" element={<LoginPage />} />

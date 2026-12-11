@@ -4,6 +4,7 @@ import { useSession } from "../auth/SessionContext";
 import { workspaceRepository, httpRepository, isMockMode } from "../../shared/repository";
 import { setSidebarCounts, type SidebarCounts } from "../../shared/sidebar-counts";
 import type { Task, TaskParticipant } from "../../shared/data-contract";
+import { TaskCreatorName } from "../tasks/TaskCreatorName";
 import {
   getStaffDashboardStats,
   getStaffTodoList,
@@ -254,11 +255,12 @@ export function StaffDashboard() {
                             {dueSoon && <DueSoonBadge className="px-2 py-0.5 text-[10px]" />}
                           </div>
                           <div className="truncate text-sm font-semibold text-text-primary">{t.title}</div>
-                          <div className="flex flex-wrap gap-x-3 text-[11px] text-text-muted">
+                          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-[11px] text-text-muted">
                             <span>{isAssignee ? "Chủ trì" : "Phối hợp"}</span>
                             <span className={overdue ? "font-semibold text-danger" : dueSoon ? "font-semibold text-amber-700" : ""}>
                               Hạn {t.dueAt ? formatRelativeVN(t.dueAt) : "chưa xác định"}
                             </span>
+                            <TaskCreatorName task={t} />
                           </div>
                         </div>
                         <div className="w-10 shrink-0 text-right">
@@ -338,11 +340,14 @@ export function StaffDashboard() {
                           <div
                             key={task.id}
                             onClick={() => navigate(`/tasks/${task.id}`)}
-                            className="p-1.5 rounded bg-slate-50 hover:bg-brand-50/60 cursor-pointer flex items-center justify-between transition-colors"
+                            className="flex cursor-pointer items-center justify-between gap-2 rounded bg-slate-50 p-1.5 transition-colors hover:bg-brand-50/60"
                           >
-                            <span className="truncate font-medium text-text-primary">
-                              [{task.code}] {task.title}
-                            </span>
+                            <div className="min-w-0">
+                              <div className="truncate font-medium text-text-primary">
+                                [{task.code}] {task.title}
+                              </div>
+                              <TaskCreatorName task={task} />
+                            </div>
                             <StatusBadge status={task.status} />
                           </div>
                         ))}

@@ -4,6 +4,7 @@ import { BlockedBadge, DueSoonBadge, OverdueBadge, PriorityBadge, StatusBadge } 
 import type { Project, Task, User } from "../../shared/data-contract";
 import { formatDateTimeVN, formatRelativeVN } from "../../shared/datetime";
 import { isTaskDueSoon, isTaskOverdue } from "./task-selectors";
+import { TaskCreatorName } from "./TaskCreatorName";
 
 type Props = {
   task: Task;
@@ -46,6 +47,7 @@ export function TaskListItem({ task, assignee, project, currentUserId, isLeader,
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-text-secondary">
             <PriorityBadge priority={task.priority} />
+            <TaskCreatorName task={task} />
             {project && <span className="inline-flex min-w-0 items-center gap-1"><FolderOpen className="h-3.5 w-3.5 shrink-0" /><span className="truncate">Dự án: {project.name}</span></span>}
             {roleLabel && <span className="text-text-secondary">Vai trò: <strong className={roleLabel === "Chủ trì chính" ? "text-brand-700" : "text-purple-700"}>{roleLabel}</strong></span>}
             {!roleLabel && (isLeader || task.primaryAssigneeId !== currentUserId) && <span className="inline-flex items-center gap-1 text-sm font-medium"><UserRound className="h-3.5 w-3.5" />Chủ trì: {assignee?.displayName || "Chưa phân công"}</span>}

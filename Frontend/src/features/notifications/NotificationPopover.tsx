@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { Notification } from "../../shared/data-contract";
 import { formatRelativeVN } from "../../shared/datetime";
+import { PwaBadgePermission } from "../pwa/PwaBadgePermission";
 import {
   formatNotificationBody,
   getNotificationAction,
@@ -179,6 +180,7 @@ export function NotificationPopover({
             <span>{isMarkingAll ? "Đang xử lý…" : "Đọc tất cả"}</span>
           </button>
         </div>
+        <PwaBadgePermission />
       </div>
 
       {/* List */}

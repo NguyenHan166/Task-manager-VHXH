@@ -28,6 +28,7 @@ import type {
 } from "./data-contract";
 import { ApiError, apiClient, type AuthenticatedUser } from "./api-client";
 import type { RealtimeTaskUpdate } from "./realtime";
+import { announceNotificationRead } from "./notification-read-channel";
 
 export type RepositoryChange =
   | { type: "task-progress"; task: Task }
@@ -88,6 +89,8 @@ function asTask(value: JsonRecord): Task {
     priority: value.priority as Task["priority"],
     progressPercent: Number(value.progressPercent ?? 0),
     createdById: String(value.createdById ?? ""),
+    creatorName: typeof value.creatorName === "string" ? value.creatorName : undefined,
+    assignedByName: typeof value.assignedByName === "string" ? value.assignedByName : undefined,
     primaryAssigneeId: typeof value.primaryAssigneeId === "string" ? value.primaryAssigneeId : null,
     projectId: typeof value.projectId === "string" ? value.projectId : null,
     parentTaskId: typeof value.parentTaskId === "string" ? value.parentTaskId : null,
@@ -609,7 +612,9 @@ export class HttpRepository {
   }
 
   async markNotificationAsRead(id: Id): Promise<Notification> {
+    const recipientId = this.identity?.id;
     const result = await apiClient.request<JsonRecord>(`/notifications/${encodeURIComponent(id)}/read`, { method: "POST" });
+    announceNotificationRead(recipientId);
     return this.changed({
       id: String(result.id), recipientId: this.identity?.id ?? "", type: "TASK_UPDATED",
       title: "", body: "", entityType: "TASK", entityId: "", createdAt: new Date(0).toISOString(),
@@ -618,7 +623,9 @@ export class HttpRepository {
   }
 
   async markAllNotificationsAsRead(_recipientId?: Id): Promise<void> {
+    const recipientId = this.identity?.id;
     await apiClient.request("/notifications/read-all", { method: "POST" });
+    announceNotificationRead(recipientId);
     this.notifyDataChanged();
   }
 

@@ -8,6 +8,10 @@ import { mockRepository } from "../../mocks/mock-repository";
 import { setSidebarCounts, useSidebarCounts, type SidebarCountKey } from "../../shared/sidebar-counts";
 import { getNotificationAction, useNotificationInbox } from "../../features/notifications/notification-inbox";
 import { NotificationPopover } from "../../features/notifications/NotificationPopover";
+import { useTabNotificationBadge } from "../../features/notifications/useTabNotificationBadge";
+import { PwaInstallModal } from "../../features/pwa/PwaInstallModal";
+import { usePwaInstall } from "../../features/pwa/usePwaInstall";
+import { usePwaNotificationBadge } from "../../features/pwa/usePwaNotificationBadge";
 import { canSeeTask } from "../../shared/data-contract";
 import type { Task, Notification } from "../../shared/data-contract";
 import { StatusBadge } from "../ui/Badge";
@@ -39,6 +43,7 @@ import {
   Archive,
   PanelLeftClose,
   PanelLeftOpen,
+  Download,
 } from "lucide-react";
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "office_workspace_sidebar_collapsed";
@@ -128,11 +133,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { showToast } = useToast();
   const notificationInbox = useNotificationInbox(currentUser?.id, 10, notifUnreadOnly);
   const unreadCount = notificationInbox.page?.unreadCount ?? 0;
+  useTabNotificationBadge(unreadCount);
+  usePwaNotificationBadge(notificationInbox.page?.unreadCount);
   const recentNotifs = notificationInbox.page?.items ?? [];
 
   // User menu dropdown
   const [showUserDropdown, setShowUserDropdown] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
+
+  // PWA Install Modal
+  const [showInstallModal, setShowInstallModal] = useState(false);
+  const { isInstalled } = usePwaInstall();
 
   const markAllNotifications = async () => {
     if (!currentUser || isMarkingNotifications) return;
@@ -582,14 +593,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           {/* Right actions */}
           <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-            {/* UI Kit Pill */}
-            <Link
-              to="/ui-kit"
-              className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full bg-brand-50 text-brand-700 border border-brand-100 hover:bg-brand-100 transition-colors"
-            >
-              <Palette className="w-3.5 h-3.5" />
-              UI Kit
-            </Link>
+            {/* PWA Install Button */}
+            {!isInstalled && (
+              <button
+                type="button"
+                onClick={() => setShowInstallModal(true)}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-2.5 sm:px-3 text-xs sm:text-sm font-semibold text-brand-700 transition-colors hover:bg-brand-100 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-100"
+                title="Cài đặt ứng dụng HanTask"
+              >
+                <Download className="h-4 w-4 shrink-0" />
+                <span>Cài đặt</span>
+              </button>
+            )}
 
             {/* Notification Bell with Dropdown */}
             <div
@@ -834,6 +849,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </main>
       </div>
+
+      {/* PWA Install Modal */}
+      <PwaInstallModal
+        isOpen={showInstallModal}
+        onClose={() => setShowInstallModal(false)}
+      />
 
       {/* Floating Developer Tools & Role Switcher */}
       {isMockMode && <DevToolbar />}

@@ -33,6 +33,7 @@ import {
 } from "../../components/ui";
 import { formatDateTimeVN } from "../../shared/datetime";
 import { TaskListItem } from "../tasks/TaskListItem";
+import { TaskCreatorName } from "../tasks/TaskCreatorName";
 import {
     FolderKanban,
     Clock,
@@ -522,9 +523,10 @@ export function ManagerDashboard() {
                                                         • Yêu cầu:{" "}
                                                         {t.deliverable}
                                                     </div>
+                                                    <TaskCreatorName task={t} />
                                                 </div>
 
-                                                <Link to="/approvals">
+                                                <Link to="/approvals" className="shrink-0">
                                                     <Button
                                                         variant="outline"
                                                         size="sm"

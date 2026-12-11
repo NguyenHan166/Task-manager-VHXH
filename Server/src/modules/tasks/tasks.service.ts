@@ -44,7 +44,25 @@ type Page<T> = {
   pageSize: number;
 };
 
-const toPublicTask = (task: Task) => ({
+const taskAttribution = {
+  creator: { select: { displayName: true } },
+  events: {
+    where: { kind: 'PUBLISHED' },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: 1,
+    select: { actor: { select: { displayName: true } } },
+  },
+} satisfies Prisma.TaskInclude;
+
+type TaskWithAttribution = Task &
+  Partial<
+    Pick<
+      Prisma.TaskGetPayload<{ include: typeof taskAttribution }>,
+      'creator' | 'events'
+    >
+  >;
+
+const toPublicTask = (task: TaskWithAttribution) => ({
   id: task.id,
   code: task.code,
   type: task.type,
@@ -55,6 +73,8 @@ const toPublicTask = (task: Task) => ({
   priority: task.priority,
   progressPercent: task.progressPercent,
   createdById: task.createdById,
+  creatorName: task.creator?.displayName,
+  assignedByName: task.events?.[0]?.actor.displayName,
   primaryAssigneeId: task.primaryAssigneeId,
   projectId: task.projectId,
   parentTaskId: task.parentTaskId,
@@ -124,6 +144,7 @@ export class TasksService {
       [
         this.prisma.task.findMany({
           where,
+          include: taskAttribution,
           orderBy: this.orderBy(query),
           skip: (query.page - 1) * query.pageSize,
           take: query.pageSize,
@@ -156,6 +177,7 @@ export class TasksService {
         const task = await tx.task.findFirst({
           where: this.visibleTaskWhere(actor, taskId, true),
           include: {
+            ...taskAttribution,
             participants: {
               orderBy: [{ invitedAt: 'asc' }, { id: 'asc' }],
             },

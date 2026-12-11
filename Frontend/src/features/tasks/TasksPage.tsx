@@ -19,6 +19,7 @@ import {
 } from "../../components/ui";
 import { TaskFilterBar } from "./TaskFilterBar";
 import { TaskListItem } from "./TaskListItem";
+import { TaskCreatorName } from "./TaskCreatorName";
 import { isTaskOverdue, isTaskDueSoon } from "./task-selectors";
 import type {
   Task,
@@ -676,12 +677,15 @@ export function TasksPage() {
                                   <PriorityBadge priority={task.priority} />
                                 </div>
 
-                                <Link
-                                  to={`/tasks/${task.id}`}
-                                  className="block text-sm font-semibold leading-5 text-text-primary hover:text-brand-700"
-                                >
-                                  {task.title}
-                                </Link>
+                                <div className="space-y-1">
+                                  <Link
+                                    to={`/tasks/${task.id}`}
+                                    className="block text-sm font-semibold leading-5 text-text-primary hover:text-brand-700"
+                                  >
+                                    {task.title}
+                                  </Link>
+                                  <TaskCreatorName task={task} />
+                                </div>
 
                                 {(overdue || task.isBlocked || dueSoon) && (
                                   <div className="flex flex-wrap gap-1.5">

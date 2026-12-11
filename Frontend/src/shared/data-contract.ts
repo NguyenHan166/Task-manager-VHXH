@@ -52,6 +52,8 @@ export interface Task {
   priority: TaskPriority;
   progressPercent: number; // integer 0..100
   createdById: Id;
+  creatorName?: string;
+  assignedByName?: string;
   primaryAssigneeId: Id | null;
   projectId: Id | null;
   parentTaskId: Id | null;

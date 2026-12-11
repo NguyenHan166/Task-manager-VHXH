@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Notification, NotificationPage } from "../../shared/data-contract";
+import { subscribeToNotificationReads } from "../../shared/notification-read-channel";
 import { httpRepository, isMockMode, workspaceRepository } from "../../shared/repository";
 
 export function formatNotificationBody(rawBody: string): string {
@@ -65,9 +66,17 @@ export function useNotificationInbox(userId: string | undefined, limit: number, 
 
     void load();
     const unsubscribe = workspaceRepository.subscribe(load);
+    const unsubscribeReads = isMockMode ? undefined : subscribeToNotificationReads(userId, load);
+    const refreshWhenVisible = () => {
+      if (!isMockMode && document.visibilityState === "visible") void load();
+    };
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+
     return () => {
       active = false;
       unsubscribe();
+      unsubscribeReads?.();
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
   }, [userId, limit, unreadOnly, before, key, retryCount]);
 
