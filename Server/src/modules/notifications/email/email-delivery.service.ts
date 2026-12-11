@@ -190,6 +190,7 @@ export class EmailDeliveryService {
       LEFT JOIN tasks t ON t.id = COALESCE(n.task_id, e.task_id)
       WHERE n.id = ${notificationId}::uuid
         AND t.parent_task_id IS NULL
+        AND t.type <> 'PERSONAL'
         AND n.chat_room_id IS NULL
         AND n.type::text IN (${Prisma.join(EVENT_KINDS)})
         AND (e.actor_id IS NULL OR e.actor_id <> n.recipient_id)

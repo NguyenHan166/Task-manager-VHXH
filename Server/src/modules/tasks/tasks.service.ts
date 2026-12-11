@@ -443,6 +443,9 @@ export class TasksService {
     taskId: string,
     input: UpdateTaskDto,
   ): Promise<PublicTask> {
+    if (input.dueAt !== undefined) {
+      throw invalid('Change official task deadlines through /adjust');
+    }
     if (!Object.keys(input).length) {
       throw invalid('At least one task field is required');
     }

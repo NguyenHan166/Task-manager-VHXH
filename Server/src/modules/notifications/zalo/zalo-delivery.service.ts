@@ -131,6 +131,7 @@ export class ZaloDeliveryService {
       LEFT JOIN tasks t ON t.id = COALESCE(n.task_id, e.task_id)
       WHERE n.type::text IN (${Prisma.join(EVENT_KINDS)})
         AND t.parent_task_id IS NULL
+        AND t.type <> 'PERSONAL'
         AND ${notificationId ? Prisma.sql`n.id = ${notificationId}::uuid` : Prisma.sql`n.created_at > now() - interval '24 hours'`}
         AND (e.actor_id IS NULL OR e.actor_id <> n.recipient_id)
         AND NOT EXISTS (SELECT 1 FROM zalo_jobs j

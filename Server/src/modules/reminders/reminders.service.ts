@@ -107,8 +107,9 @@ export class RemindersService
     leaderDigests: number;
   }> {
     const clock = businessClock(now);
-    const tasks = await this.prisma.task.findMany({
+    const nonPersonalTasks = await this.prisma.task.findMany({
       where: {
+        type: { not: TaskType.PERSONAL },
         status: { in: ACTIVE_STATUSES },
         dueAt: { not: null },
         archivedAt: null,
@@ -123,12 +124,30 @@ export class RemindersService
         status: true,
         dueAt: true,
         primaryAssigneeId: true,
+        createdById: true,
       },
       orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
       take: 1000,
     });
+    const personalTasks = await this.prisma.task.findMany({
+      where: {
+        type: TaskType.PERSONAL,
+        status: { in: ACTIVE_STATUSES },
+        dueAt: { not: null },
+        archivedAt: null,
+        parentTaskId: null,
+        ...(taskIds?.length ? { id: { in: taskIds } } : {}),
+      },
+      select: {
+        id: true, code: true, title: true, type: true, status: true,
+        dueAt: true, primaryAssigneeId: true, createdById: true,
+      },
+      orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
+      take: 1000,
+    });
+    const tasks = [...nonPersonalTasks, ...personalTasks];
     const assigneeIds = tasks
-      .map((task) => task.primaryAssigneeId)
+      .map((task) => task.type === TaskType.PERSONAL ? task.createdById : task.primaryAssigneeId)
       .filter((id): id is string => Boolean(id));
     const activeAssignees = new Set(
       (
@@ -167,15 +186,15 @@ export class RemindersService
       const dueAt = task.dueAt;
       const dueDay = businessClock(dueAt).dateKey;
       const dueKey = dueAt.toISOString();
-      const isActiveAssignee =
-        task.primaryAssigneeId && activeAssignees.has(task.primaryAssigneeId);
+      const recipientId = task.type === TaskType.PERSONAL ? task.createdById : task.primaryAssigneeId;
+      const isActiveAssignee = recipientId && activeAssignees.has(recipientId);
       if (
         isActiveAssignee &&
         dueAt > now &&
         dueAt <= soonBoundary &&
         (await this.createReminder(
           task,
-          task.primaryAssigneeId!,
+          recipientId!,
           'DUE_SOON',
           dueKey,
           NotificationType.TASK_DUE_SOON,
@@ -192,7 +211,7 @@ export class RemindersService
         dueDay === clock.dateKey &&
         (await this.createReminder(
           task,
-          task.primaryAssigneeId!,
+          recipientId!,
           'DUE',
           dueKey,
           NotificationType.TASK_DUE,
@@ -207,12 +226,12 @@ export class RemindersService
         if (task.type === TaskType.OFFICIAL) overdueOfficial.push(task);
         if (
           isActiveAssignee &&
-          !activeLeaders.some(
-            (leader) => leader.id === task.primaryAssigneeId,
-          ) &&
+          (task.type === TaskType.PERSONAL || !activeLeaders.some(
+            (leader) => leader.id === recipientId,
+          )) &&
           (await this.createReminder(
             task,
-            task.primaryAssigneeId!,
+            recipientId!,
             'OVERDUE',
             clock.dateKey,
             NotificationType.TASK_OVERDUE,

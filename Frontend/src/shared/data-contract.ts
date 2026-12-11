@@ -310,6 +310,7 @@ export interface CreateTaskInput {
 }
 
 export interface UpdateTaskInput {
+  dueAt?: IsoDateTime | null;
   title?: string;
   description?: string;
   deliverable?: string;

@@ -98,6 +98,19 @@ export class TaskCollaborationService {
     if (task.type === TaskType.OFFICIAL) return null;
     if (task.createdById !== actor.id) throw forbidden('Only the creator can edit TEAM/PERSONAL task details');
       if (task.status === TaskStatus.DONE || task.status === TaskStatus.CANCELLED) throw conflict('Completed or cancelled tasks are read-only');
+    if (task.type === TaskType.PERSONAL) {
+      if (input.projectId !== undefined) throw bad('Personal tasks cannot be moved to a project');
+      return this.mapConcurrentConflict(this.commandP1(actor, taskId, async (tx, current) => {
+        if (current.type !== TaskType.PERSONAL || current.createdById !== actor.id) throw missing();
+        if (current.status === TaskStatus.DONE || current.status === TaskStatus.CANCELLED) throw conflict('Completed or cancelled tasks are read-only');
+        const { dueAt, ...safe } = input;
+        const changed = await tx.task.updateMany({ where: { id: current.id, version: current.version }, data: { ...safe, ...(dueAt !== undefined ? { dueAt: dueAt ? new Date(dueAt) : null } : {}), version: { increment: 1 } } });
+        if (changed.count !== 1) throw conflict('Task changed during update');
+        const updated = await tx.task.findUniqueOrThrow({ where: { id: current.id } });
+        await this.recordEvent(tx, current, actor.id, 'DETAILS_UPDATED', { title: current.title, dueAt: current.dueAt?.toISOString() ?? null }, { title: updated.title, dueAt: updated.dueAt?.toISOString() ?? null });
+        return publicTask(updated);
+      }), 'Task changed during update');
+    }
     if (input.projectId !== undefined) {
       if (input.projectId) {
         const project = await this.prisma.project.findUnique({ where: { id: input.projectId } });
@@ -105,8 +118,8 @@ export class TaskCollaborationService {
         if (!leader(actor) && project.ownerId !== actor.id) throw forbidden('Only project owner or leaders can add tasks to this project');
       }
     }
-    const { dueAt: _dueAt, primaryAssigneeId: _assignee, ...safe } = input as UpdateTaskDto & { dueAt?: unknown; primaryAssigneeId?: unknown };
-    const updated = await this.prisma.task.update({ where: { id: task.id }, data: { ...safe, version: { increment: 1 } } });
+    if (input.dueAt !== undefined) throw bad('Only personal task deadlines can be edited here');
+    const updated = await this.prisma.task.update({ where: { id: task.id }, data: { ...input, dueAt: undefined, version: { increment: 1 } } });
     if (updated.projectId !== task.projectId || updated.title !== task.title || updated.description !== task.description || updated.deliverable !== task.deliverable || updated.priority !== task.priority) {
       await this.prisma.$transaction((tx) => this.recordEvent(tx, task, actor.id, 'DETAILS_UPDATED', { projectId: task.projectId, title: task.title }, { projectId: updated.projectId, title: updated.title }));
     }

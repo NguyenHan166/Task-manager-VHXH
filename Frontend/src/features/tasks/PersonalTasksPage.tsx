@@ -1,8 +1,9 @@
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import { Link } from "react-router-dom";
 import { AppShell } from "../../components/layout/AppShell";
 import { useSession } from "../auth/SessionContext";
-import { workspaceRepository } from "../../shared/repository";
+import { workspaceRepository, isMockMode } from "../../shared/repository";
+import type { RepositoryChange } from "../../shared/http-repository";
 import type { Task, TaskPriority, TaskStatus } from "../../shared/data-contract";
 import {
   Breadcrumb,
@@ -19,7 +20,7 @@ import {
   Select,
   useToast,
 } from "../../components/ui";
-import { formatDateTimeVN, formatRelativeVN } from "../../shared/datetime";
+import { formatDateTimeVN, formatRelativeVN, toDateKeyVN, formatTimeVN } from "../../shared/datetime";
 import {
   User,
   PlusCircle,
@@ -39,6 +40,10 @@ export function PersonalTasksPage() {
 
   const [personalTasks, setPersonalTasks] = useState<Task[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
+  const loadSequence = useRef(0);
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "DONE">("ALL");
   const [expandedTaskIds, setExpandedTaskIds] = useState<Set<string>>(new Set());
 
@@ -66,29 +71,42 @@ export function PersonalTasksPage() {
   const [editDesc, setEditDesc] = useState("");
   const [editDeliverable, setEditDeliverable] = useState("");
   const [editPriority, setEditPriority] = useState<TaskPriority>("NORMAL");
+  const [editDueDate, setEditDueDate] = useState("");
+  const [editDueTime, setEditDueTime] = useState("17:30");
 
   // Delete Dialog
   const [deletingTask, setDeletingTask] = useState<Task | null>(null);
 
   const loadPersonalTasks = async () => {
     if (!currentUser) return;
+    const sequence = ++loadSequence.current;
     try {
-      const allTasks = await workspaceRepository.getTasks();
+      const allTasks = isMockMode ? await workspaceRepository.getTasks() : await workspaceRepository.queryAllTasks({ type: "PERSONAL" });
       const myPersonal = allTasks.filter(
         (t) => t.type === "PERSONAL" && t.createdById === currentUser.id
       );
-      setPersonalTasks(myPersonal);
+      if (sequence === loadSequence.current) {
+        setPersonalTasks(myPersonal);
+        setLoadError(false);
+      }
+    } catch {
+      if (sequence === loadSequence.current) setLoadError(true);
     } finally {
-      setIsLoading(false);
+      if (sequence === loadSequence.current) setIsLoading(false);
     }
   };
 
   useEffect(() => {
     setIsLoading(true);
-    loadPersonalTasks();
-    const unsub = workspaceRepository.subscribe(loadPersonalTasks);
-    return unsub;
-  }, [currentUser]);
+    setPersonalTasks([]);
+    setLoadError(false);
+    void loadPersonalTasks();
+    const unsub = workspaceRepository.subscribe((change?: RepositoryChange) => {
+      if (change?.type === "task-progress" && change.task.type !== "PERSONAL") return;
+      void loadPersonalTasks();
+    });
+    return () => { ++loadSequence.current; unsub(); };
+  }, [currentUser?.id]);
 
   const filteredTasks = useMemo(() => {
     return personalTasks.filter((t) => {
@@ -100,9 +118,12 @@ export function PersonalTasksPage() {
 
   // Handle Quick Status
   const handleQuickStatus = async (task: Task, newStatus: TaskStatus) => {
-    if (!currentUser) return;
+    if (!currentUser || busyTaskId) return;
+    setBusyTaskId(task.id);
     try {
-      await workspaceRepository.changeTaskStatus(
+      if (task.status === "DONE" && newStatus === "IN_PROGRESS") {
+        await workspaceRepository.reopenTask(task.id, "Mở lại việc cá nhân", currentUser.id);
+      } else await workspaceRepository.changeTaskStatus(
         task.id,
         newStatus,
         currentUser.id,
@@ -112,17 +133,20 @@ export function PersonalTasksPage() {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Thao tác thất bại";
       showToast(msg, "error");
+    } finally {
+      setBusyTaskId(null);
     }
   };
 
   // Handle Create
   const handleCreatePersonalTask = async () => {
-    if (!currentUser) return;
+    if (!currentUser || isSaving) return;
     if (!newTitle.trim()) {
       showToast("Vui lòng nhập tên công việc cá nhân", "error");
       return;
     }
 
+    setIsSaving(true);
     try {
       let dueAt: string | null = null;
       if (newDueDate) {
@@ -154,9 +178,13 @@ export function PersonalTasksPage() {
       setNewDesc("");
       setNewDeliverable("");
       setNewDueDate("");
+      setNewDueTime("17:30");
+      setNewPriority("NORMAL");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Không thể tạo việc cá nhân";
       showToast(msg, "error");
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -167,16 +195,19 @@ export function PersonalTasksPage() {
     setEditDesc(task.description || "");
     setEditDeliverable(task.deliverable || "");
     setEditPriority(task.priority);
+    setEditDueDate(toDateKeyVN(task.dueAt));
+    setEditDueTime(task.dueAt ? formatTimeVN(task.dueAt) : "17:30");
   };
 
   // Handle Save Edit
   const handleSaveEdit = async () => {
-    if (!currentUser || !editingTask) return;
+    if (!currentUser || !editingTask || isSaving) return;
     if (!editTitle.trim()) {
       showToast("Vui lòng nhập tên công việc", "error");
       return;
     }
 
+    setIsSaving(true);
     try {
       await workspaceRepository.updateTask(
         editingTask.id,
@@ -185,6 +216,7 @@ export function PersonalTasksPage() {
           description: editDesc.trim(),
           deliverable: editDeliverable.trim(),
           priority: editPriority,
+          dueAt: editDueDate ? new Date(`${editDueDate}T${editDueTime || "17:30"}:00+07:00`).toISOString() : null,
         },
         currentUser.id
       );
@@ -193,19 +225,24 @@ export function PersonalTasksPage() {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Không thể cập nhật";
       showToast(msg, "error");
+    } finally {
+      setIsSaving(false);
     }
   };
 
   // Handle Delete
   const handleDeleteTask = async () => {
-    if (!currentUser || !deletingTask) return;
+    if (!currentUser || !deletingTask || isSaving) return;
+    setIsSaving(true);
     try {
       await workspaceRepository.deletePersonalTask(deletingTask.id, currentUser.id);
-      showToast(`Đã xóa việc cá nhân [${deletingTask.code}]`, "success");
+      showToast(`Đã ẩn việc cá nhân [${deletingTask.code}]`, "success");
       setDeletingTask(null);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Không thể xóa việc";
       showToast(msg, "error");
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -274,6 +311,7 @@ export function PersonalTasksPage() {
             <Button
               variant="outline"
               size="sm"
+              disabled={busyTaskId !== null}
               className="h-7 px-2 text-xs gap-1 text-brand-700 hover:bg-brand-50"
               onClick={() => handleQuickStatus(t, "IN_PROGRESS")}
             >
@@ -284,6 +322,7 @@ export function PersonalTasksPage() {
             <Button
               variant="outline"
               size="sm"
+              disabled={busyTaskId !== null}
               className="h-7 px-2 text-xs gap-1 text-emerald-700 hover:bg-emerald-50"
               onClick={() => handleQuickStatus(t, "DONE")}
             >
@@ -294,6 +333,7 @@ export function PersonalTasksPage() {
             <Button
               variant="outline"
               size="sm"
+              disabled={busyTaskId !== null}
               className="h-7 px-2 text-xs gap-1 text-slate-600 hover:bg-slate-50"
               onClick={() => handleQuickStatus(t, "IN_PROGRESS")}
             >
@@ -301,7 +341,7 @@ export function PersonalTasksPage() {
             </Button>
           )}
 
-          <button
+          {t.status !== "DONE" && t.status !== "CANCELLED" && <><button
             onClick={() => openEditModal(t)}
             title="Sửa thông tin"
             className="p-1.5 text-text-muted hover:text-brand-700 rounded hover:bg-slate-100 transition-colors"
@@ -314,7 +354,7 @@ export function PersonalTasksPage() {
             className="p-1.5 text-text-muted hover:text-danger-600 rounded hover:bg-red-50 transition-colors"
           >
             <Trash2 className="w-3.5 h-3.5" />
-          </button>
+          </button></>}
         </div>
       ),
     },
@@ -379,7 +419,13 @@ export function PersonalTasksPage() {
           </button>
         </div>
 
-        {filteredTasks.length === 0 && !isLoading ? (
+        {loadError && (
+          <div role="alert" className="rounded-card border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+            Không thể tải danh sách việc cá nhân. {personalTasks.length > 0 && "Danh sách đang hiển thị có thể chưa cập nhật."}{" "}
+            <button className="font-semibold underline" onClick={() => { setIsLoading(true); void loadPersonalTasks(); }}>Thử lại</button>
+          </div>
+        )}
+        {filteredTasks.length === 0 && !isLoading && !loadError ? (
           <EmptyState
             title="Chưa có việc cá nhân nào"
             description="Tạo việc cá nhân để ghi chú danh sách công việc cần nhớ hoặc tài liệu riêng của bạn."
@@ -497,6 +543,7 @@ export function PersonalTasksPage() {
                           <Button
                             variant="outline"
                             size="sm"
+                            disabled={busyTaskId !== null}
                             className="h-8 px-2.5 text-xs gap-1 text-brand-700 hover:bg-brand-50"
                             onClick={() => handleQuickStatus(t, "IN_PROGRESS")}
                           >
@@ -507,6 +554,7 @@ export function PersonalTasksPage() {
                           <Button
                             variant="outline"
                             size="sm"
+                            disabled={busyTaskId !== null}
                             className="h-8 px-2.5 text-xs gap-1 text-emerald-700 hover:bg-emerald-50"
                             onClick={() => handleQuickStatus(t, "DONE")}
                           >
@@ -517,6 +565,7 @@ export function PersonalTasksPage() {
                           <Button
                             variant="outline"
                             size="sm"
+                            disabled={busyTaskId !== null}
                             className="h-8 px-2.5 text-xs gap-1 text-slate-600 hover:bg-slate-50"
                             onClick={() => handleQuickStatus(t, "IN_PROGRESS")}
                           >
@@ -526,7 +575,7 @@ export function PersonalTasksPage() {
                       </div>
 
                       <div className="flex items-center gap-1">
-                        <button
+                        {t.status !== "DONE" && t.status !== "CANCELLED" && <><button
                           onClick={() => openEditModal(t)}
                           title="Sửa thông tin"
                           className="p-2 text-text-muted hover:text-brand-700 rounded-btn hover:bg-slate-100 transition-colors"
@@ -539,7 +588,7 @@ export function PersonalTasksPage() {
                           className="p-2 text-text-muted hover:text-danger-600 rounded-btn hover:bg-red-50 transition-colors"
                         >
                           <Trash2 className="w-4 h-4" />
-                        </button>
+                        </button></>}
                       </div>
                     </div>
                   </div>
@@ -554,6 +603,7 @@ export function PersonalTasksPage() {
           isOpen={isCreateOpen}
           onClose={() => setIsCreateOpen(false)}
           onConfirm={handleCreatePersonalTask}
+          isLoading={isSaving}
           title="Thêm việc cá nhân mới"
           confirmText="Lưu việc cá nhân"
           cancelText="Hủy"
@@ -636,6 +686,7 @@ export function PersonalTasksPage() {
           isOpen={!!editingTask}
           onClose={() => setEditingTask(null)}
           onConfirm={handleSaveEdit}
+          isLoading={isSaving}
           title={`Sửa việc cá nhân [${editingTask?.code || ""}]`}
           confirmText="Cập nhật"
           cancelText="Hủy"
@@ -677,6 +728,14 @@ export function PersonalTasksPage() {
             </div>
 
             <div className="space-y-1.5">
+              <label className="text-xs font-bold text-text-secondary">Hạn hoàn thành (tùy chọn)</label>
+              <div className="flex gap-2">
+                <Input type="date" value={editDueDate} onChange={(e) => setEditDueDate(e.target.value)} />
+                <Input type="time" className="w-28" value={editDueTime} onChange={(e) => setEditDueTime(e.target.value)} />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
               <label className="text-xs font-bold text-text-secondary">
                 Ghi chú chi tiết
               </label>
@@ -694,10 +753,11 @@ export function PersonalTasksPage() {
           isOpen={!!deletingTask}
           onClose={() => setDeletingTask(null)}
           onConfirm={handleDeleteTask}
+          isLoading={isSaving}
           variant="danger"
-          title="Xác nhận xóa việc cá nhân"
-          description={`Bạn có chắc chắn muốn xóa công việc cá nhân [${deletingTask?.code}] "${deletingTask?.title}"? Dữ liệu sẽ bị xóa hoàn toàn.`}
-          confirmText="Xóa vĩnh viễn"
+          title="Xác nhận ẩn việc cá nhân"
+          description={`Bạn có chắc chắn muốn ẩn công việc cá nhân [${deletingTask?.code}] "${deletingTask?.title}"? Công việc sẽ không còn hiển thị trong danh sách.`}
+          confirmText="Ẩn công việc"
           cancelText="Giữ lại"
         />
       </div>

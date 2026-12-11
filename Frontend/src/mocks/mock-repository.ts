@@ -1514,6 +1514,7 @@ export class MockRepository {
             ...(input.priority !== undefined
                 ? { priority: input.priority }
                 : {}),
+            ...(input.dueAt !== undefined ? { dueAt: input.dueAt } : {}),
             ...(input.projectId !== undefined
                 ? { projectId: input.projectId }
                 : {}),

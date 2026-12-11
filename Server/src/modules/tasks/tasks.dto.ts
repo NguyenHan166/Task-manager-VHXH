@@ -236,6 +236,11 @@ export class CreateAssignmentDto {
 }
 
 export class UpdateTaskDto {
+  @ValidateIf((_input, value: unknown) => value !== undefined && value !== null)
+  @IsDateString({ strict: true })
+  @Matches(utcTime)
+  dueAt?: string | null;
+
   @ValidateIf(optional)
   @Transform(trim)
   @IsString()
