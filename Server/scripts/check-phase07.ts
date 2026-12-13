@@ -247,6 +247,99 @@ async function main(): Promise<void> {
     }
     const token = (alias: string): string => sessions.get(alias)!.accessToken;
 
+    expect(
+      await request('GET', 'operations/overview', token('u02')),
+      403,
+      'staff cannot inspect operations overview',
+    );
+    const overview = expect<{
+      databaseSizeBytes: number | null;
+      email: {
+        pending: number;
+        processing: number;
+        failed: number;
+        oldestAt: string | null;
+      };
+      zalo: {
+        pending: number;
+        processing: number;
+        failed: number;
+        oldestAt: string | null;
+      };
+      errors: { last24Hours: number };
+      backup: { enabled: boolean };
+    }>(
+      await request('GET', 'operations/overview', token('u01')),
+      200,
+      'manager reads operations overview',
+    );
+    check(
+      overview.databaseSizeBytes === null || overview.databaseSizeBytes > 0,
+      'database size is positive or unavailable',
+    );
+    check(
+      overview.email.pending >= 0 &&
+        overview.email.processing >= 0 &&
+        overview.email.failed >= 0,
+      'email queue counts are nonnegative',
+    );
+    check(
+      overview.zalo.pending >= 0 &&
+        overview.zalo.processing >= 0 &&
+        overview.zalo.failed >= 0,
+      'Zalo queue counts are nonnegative',
+    );
+    check(
+      overview.errors.last24Hours >= 0 &&
+        typeof overview.backup.enabled === 'boolean',
+      'error count and backup configuration are available',
+    );
+    assert.equal(
+      overview.email.pending,
+      await prisma.emailJob.count({ where: { status: 'PENDING' } }),
+    );
+    assert.equal(
+      overview.email.failed,
+      await prisma.emailJob.count({ where: { status: 'FAILED' } }),
+    );
+    assert.equal(
+      overview.zalo.pending,
+      await prisma.zaloJob.count({ where: { status: 'PENDING' } }),
+    );
+    assert.equal(
+      overview.zalo.failed,
+      await prisma.zaloJob.count({ where: { status: 'FAILED' } }),
+    );
+    assertions += 4;
+    if (
+      process.env.OPERATIONS_TEST_ADMIN_EMAIL &&
+      process.env.OPERATIONS_TEST_ADMIN_PASSWORD
+    ) {
+      const admin = expect<Session>(
+        await request('POST', 'auth/login', undefined, {
+          email: process.env.OPERATIONS_TEST_ADMIN_EMAIL,
+          password: process.env.OPERATIONS_TEST_ADMIN_PASSWORD,
+        }),
+        200,
+        'system administrator login',
+      );
+      check(
+        admin.user.role === 'SYSTEM_ADMIN',
+        'dedicated system administrator role',
+      );
+      expect(
+        await request('GET', 'operations/overview', admin.accessToken),
+        200,
+        'system administrator reads operations overview',
+      );
+    }
+    if (process.argv.includes('--operations-only')) {
+      process.stdout.write(
+        `PASS operations overview (${assertions} assertions)\n`,
+      );
+      return;
+    }
+
     const managerStats = expect<Stats>(
       await request('GET', 'dashboard/stats?scope=DEPT', token('u01')),
       200,

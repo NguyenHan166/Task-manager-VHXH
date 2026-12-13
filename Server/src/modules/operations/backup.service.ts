@@ -105,6 +105,7 @@ export class BackupService implements OnApplicationBootstrap, OnModuleDestroy {
       }),
     ]);
     return {
+      enabled: this.enabled(),
       lastAttemptAt: lastAttempt?.startedAt ?? null,
       lastSuccessAt: lastSuccess?.completedAt ?? null,
       status: lastAttempt?.status ?? 'NEVER',
