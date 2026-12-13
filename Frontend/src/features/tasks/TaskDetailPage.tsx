@@ -110,6 +110,11 @@ function fromVnDateAndTime(date: string, time: string): string {
 export function TaskDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { currentUser } = useSession();
+
+  React.useLayoutEffect(() => {
+    if (!window.location.hash) window.scrollTo(0, 0);
+  }, [id]);
+
   return <TaskDetail key={JSON.stringify([id, currentUser?.id, currentUser?.role])} id={id} />;
 }
 
@@ -614,7 +619,7 @@ function TaskDetail({ id }: { id?: string }) {
       );
       setShowApproveModal(false);
       setApproveReason("");
-      showToast("Đã phê duyệt hoàn thành công việc (DONE).", "success");
+      showToast("Đã phê duyệt hoàn thành công việc.", "success");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Lỗi phê duyệt", "error");
     } finally {
@@ -640,7 +645,7 @@ function TaskDetail({ id }: { id?: string }) {
       );
       setShowReturnModal(false);
       setReturnReason("");
-      showToast("Đã trả lại báo cáo để bổ sung. Công việc chuyển về Đang làm (IN_PROGRESS).", "warning");
+      showToast("Đã trả lại báo cáo để bổ sung. Công việc chuyển về Đang làm.", "warning");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Lỗi trả lại", "error");
     } finally {
@@ -656,7 +661,7 @@ function TaskDetail({ id }: { id?: string }) {
       await workspaceRepository.withdrawSubmission(task.id, currentUser.id, withdrawReason);
       setShowWithdrawModal(false);
       setWithdrawReason("");
-      showToast("Đã thu hồi báo cáo kết quả. Công việc chuyển về Đang làm (IN_PROGRESS).", "success");
+      showToast("Đã thu hồi báo cáo kết quả. Công việc chuyển về Đang làm.", "success");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Lỗi khi thu hồi báo cáo", "error");
     } finally {
@@ -1183,7 +1188,7 @@ function TaskDetail({ id }: { id?: string }) {
 
         {/* Page Header with Status & Action Buttons */}
         <div className="bg-surface p-5 rounded-card border border-border shadow-xs space-y-4">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-4 [overflow-wrap:anywhere]">
             <div className="space-y-2">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-mono font-bold text-sm bg-slate-100 px-2.5 py-1 rounded text-text-primary">
@@ -1213,7 +1218,7 @@ function TaskDetail({ id }: { id?: string }) {
                 {task.title}
               </h1>
 
-              <div className="text-xs text-text-muted flex items-center gap-3 flex-wrap">
+              <div className="text-sm text-text-secondary flex items-center gap-x-3 gap-y-1 flex-wrap">
                 <span>Tạo bởi: <strong>{creator?.displayName || "—"}</strong></span>
                 <span>•</span>
                 <span>Cập nhật lần cuối: {formatRelativeVN(task.updatedAt)}</span>
@@ -1227,14 +1232,14 @@ function TaskDetail({ id }: { id?: string }) {
             </div>
 
             {/* Contextual Action Buttons */}
-            <div className="flex items-center gap-2 flex-wrap shrink-0">
+            <div className="flex items-stretch gap-2 flex-wrap border-t border-border pt-4 max-sm:[&>button]:flex-auto">
               {!isArchivedTask && (
                 <>
               {/* DRAFT: Publish and Assign (Manager or Creator) */}
               {task.status === "DRAFT" && (isLeader || isCreator) && (
                 <Button
                   variant="primary"
-                  size="sm"
+                  size="md"
                   onClick={() => setShowPublishModal(true)}
                   className="gap-1.5 bg-brand-700 hover:bg-brand-800 text-white"
                 >
@@ -1246,9 +1251,9 @@ function TaskDetail({ id }: { id?: string }) {
               {task.status === "TODO" && canActAsAssignee && (
                 <Button
                   variant="primary"
-                  size="sm"
+                  size="md"
                   onClick={handleStartTask}
-                  className="gap-1.5 bg-amber-600 hover:bg-amber-700 text-white"
+                  className="gap-1.5 bg-brand-700 hover:bg-brand-800 text-white"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" /> Bắt đầu thực hiện
                 </Button>
@@ -1258,14 +1263,14 @@ function TaskDetail({ id }: { id?: string }) {
               {task.status === "IN_PROGRESS" && canActAsAssignee && (
                 <Button
                   variant="outline"
-                  size="sm"
+                  size="md"
                   onClick={() => {
                     setProgressInput(task.progressPercent);
                     setIsBlockedInput(task.isBlocked);
                     setBlockedReasonInput(task.blockedReason ?? "");
                     setShowProgressModal(true);
                   }}
-                  className="gap-1.5 text-brand-700 border-brand-300 hover:bg-brand-50"
+                  className="gap-1.5 text-brand-800 bg-brand-50 border-brand-600 hover:bg-brand-100"
                 >
                   <TrendingUp className="w-3.5 h-3.5 text-brand-700" /> Cập nhật tiến độ
                 </Button>
@@ -1275,9 +1280,9 @@ function TaskDetail({ id }: { id?: string }) {
               {task.status === "IN_PROGRESS" && isAssignee && task.type === "OFFICIAL" && (
                 <Button
                   variant="primary"
-                  size="sm"
+                  size="md"
                   onClick={() => setShowSubmitModal(true)}
-                  className="gap-1.5 bg-purple-700 hover:bg-purple-800 text-white"
+                  className="gap-1.5 bg-brand-700 hover:bg-brand-800 text-white"
                 >
                   <FileCheck className="w-3.5 h-3.5" /> Nộp báo cáo kết quả
                 </Button>
@@ -1287,12 +1292,12 @@ function TaskDetail({ id }: { id?: string }) {
               {task.type !== "OFFICIAL" && task.status === "IN_PROGRESS" && (task.primaryAssigneeId ? isPrimaryAssignee : isCreator) && (
                 <Button
                   variant="primary"
-                  size="sm"
+                  size="md"
                   onClick={handleCompleteTeamTask}
                   disabled={isSubmittingAction}
                   className="gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white"
                 >
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Xác nhận hoàn tất (DONE)
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Xác nhận hoàn tất
                 </Button>
               )}
 
@@ -1300,15 +1305,15 @@ function TaskDetail({ id }: { id?: string }) {
               {(task.status === "TODO" || task.status === "IN_PROGRESS") && isPrimaryAssignee && currentUser?.role === "STAFF" && (task.type === "OFFICIAL" || task.type === "TEAM") && (
                 <Button
                   variant="outline"
-                  size="sm"
+                  size="md"
                   onClick={() => {
                     setTransferAssigneeId("");
                     setTransferNote("");
                     setShowTransferModal(true);
                   }}
-                  className="gap-1.5 text-blue-800 border-blue-200 hover:bg-blue-50"
+                  className="gap-1.5 text-text-secondary hover:bg-slate-50"
                 >
-                  <UserCheck className="w-3.5 h-3.5 text-blue-700" /> Chuyển xử lý
+                  <UserCheck className="w-4 h-4 text-text-secondary" /> Chuyển xử lý
                 </Button>
               )}
 
@@ -1316,7 +1321,7 @@ function TaskDetail({ id }: { id?: string }) {
               {task.status === "IN_REVIEW" && isLeader && (
                 <Button
                   variant="primary"
-                  size="sm"
+                  size="md"
                   onClick={() => setShowApproveModal(true)}
                   className="gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white"
                 >
@@ -1328,7 +1333,7 @@ function TaskDetail({ id }: { id?: string }) {
               {task.status === "IN_REVIEW" && isLeader && (
                 <Button
                   variant="outline"
-                  size="sm"
+                  size="md"
                   onClick={() => setShowReturnModal(true)}
                   className="gap-1.5 text-amber-800 border-amber-300 hover:bg-amber-50"
                 >
@@ -1340,7 +1345,7 @@ function TaskDetail({ id }: { id?: string }) {
               {task.status === "IN_REVIEW" && canWithdrawSubmission && (
                 <Button
                   variant="outline"
-                  size="sm"
+                  size="md"
                   onClick={() => {
                     setWithdrawReason("");
                     setShowWithdrawModal(true);
@@ -1355,7 +1360,7 @@ function TaskDetail({ id }: { id?: string }) {
               {task.status !== "DONE" && task.status !== "CANCELLED" && task.status !== "DRAFT" && isPrimaryAssignee && task.type === "OFFICIAL" && (
                 <Button
                   variant="outline"
-                  size="sm"
+                  size="md"
                   onClick={() => {
                     const nextSuggested = task.dueAt
                       ? toVnDateAndTime(new Date(new Date(task.dueAt).getTime() + 72 * 3600000).toISOString())
@@ -1375,7 +1380,7 @@ function TaskDetail({ id }: { id?: string }) {
               {task.status !== "DONE" && task.status !== "CANCELLED" && isLeader && task.type === "OFFICIAL" && (
                 <Button
                   variant="outline"
-                  size="sm"
+                  size="md"
                   onClick={() => {
                     const currentDue = toVnDateAndTime(task.dueAt);
                     setEditDueDate(currentDue.date);
@@ -1396,7 +1401,7 @@ function TaskDetail({ id }: { id?: string }) {
               {task.status === "DONE" && isLeader && (
                 <Button
                   variant="outline"
-                  size="sm"
+                  size="md"
                   onClick={() => {
                     setReopenReason("");
                     setShowReopenModal(true);
@@ -1410,7 +1415,7 @@ function TaskDetail({ id }: { id?: string }) {
               {task.type === "OFFICIAL" && task.status === "DONE" && task.approvedAt && task.approvedById && (isManager || (isLeader && isCreator)) && (
                 <Button
                   variant="outline"
-                  size="sm"
+                  size="md"
                   onClick={() => setShowFinishModal(true)}
                   className="gap-1.5 text-brand-700 border-brand-200 hover:bg-brand-50"
                 >
@@ -1466,7 +1471,7 @@ function TaskDetail({ id }: { id?: string }) {
                 <div className="text-xs font-bold text-amber-900">
                   Đề nghị gia hạn thời hạn đến: {formatDateTimeVN(pendingDeadline.proposedDueAt)}
                 </div>
-                <div className="text-[11px] text-amber-800 mt-0.5">
+                <div className="text-xs text-amber-800 mt-0.5">
                   Lý do đề xuất: "{pendingDeadline.reason}"
                 </div>
               </div>
@@ -1497,7 +1502,7 @@ function TaskDetail({ id }: { id?: string }) {
                 </Button>
               </div>
             ) : (
-              <span className="text-[11px] text-amber-700 font-medium italic">
+              <span className="text-xs text-amber-700 font-medium italic">
                 (Đang chờ Lãnh đạo phòng xem xét)
               </span>
             )}
@@ -1513,7 +1518,7 @@ function TaskDetail({ id }: { id?: string }) {
                 <div className="text-xs font-bold text-blue-900">
                   Đề nghị chuyển chủ trì sang: {users.find((u) => u.id === pendingAssignee.proposedAssigneeId)?.displayName || "—"}
                 </div>
-                <div className="text-[11px] text-blue-800 mt-0.5">
+                <div className="text-xs text-blue-800 mt-0.5">
                   Lý do đề xuất: "{pendingAssignee.reason}"
                 </div>
               </div>
@@ -1544,7 +1549,7 @@ function TaskDetail({ id }: { id?: string }) {
                 </Button>
               </div>
             ) : (
-              <span className="text-[11px] text-blue-700 font-medium italic">
+              <span className="text-xs text-blue-700 font-medium italic">
                 (Đang chờ Lãnh đạo phòng xem xét)
               </span>
             )}
@@ -1560,7 +1565,7 @@ function TaskDetail({ id }: { id?: string }) {
                 <div className="text-xs font-bold text-purple-950">
                   Báo cáo kết quả công việc đang chờ Lãnh đạo phê duyệt
                 </div>
-                <div className="text-[11px] text-purple-800 mt-0.5">
+                <div className="text-xs text-purple-800 mt-0.5">
                   {isAssignee
                     ? "Bạn đã hoàn thành và gửi báo cáo kết quả. Bạn có thể thu hồi lại báo cáo để bổ sung tài liệu hoặc chỉnh sửa nội dung nếu Lãnh đạo chưa duyệt."
                     : isLeader
@@ -1610,13 +1615,13 @@ function TaskDetail({ id }: { id?: string }) {
         {/* Main 2-Column Section (8 cols / 4 cols) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left Column (8 cols): Info, Deliverable & 4 Organized Tabs */}
-          <div className="order-2 space-y-6 lg:order-1 lg:col-span-8">
+          <div className="order-2 min-w-0 space-y-6 lg:order-1 lg:col-span-8">
             {/* Nội dung thực hiện & Sản phẩm yêu cầu */}
             <Card>
               <CardHeader className="pb-3">
                 <CardTitle>Nội dung & Yêu cầu kết quả</CardTitle>
               </CardHeader>
-              <CardContent className="space-y-4 text-xs sm:text-sm leading-relaxed text-text-primary">
+              <CardContent className="space-y-4 text-base leading-relaxed text-text-primary [overflow-wrap:anywhere]">
                 <div>
                   <div className="text-xs font-semibold text-text-muted uppercase tracking-wider mb-1">
                     Mô tả công việc:
@@ -1690,13 +1695,14 @@ function TaskDetail({ id }: { id?: string }) {
 
             {/* Hoạt động, bình luận, việc con và kết quả */}
             <Card>
-              <div className="border-b border-border flex items-center px-4 overflow-x-auto">
+              <div className="grid grid-cols-2 gap-1 border-b border-border p-2 sm:flex sm:flex-wrap">
                 <button
                   type="button"
+                  aria-pressed={activeTab === "activity"}
                   onClick={() => setActiveTab("activity")}
-                  className={`py-3 px-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                  className={`min-h-11 px-1 py-2 sm:px-3 text-sm font-semibold border-b-2 flex items-center justify-center gap-1.5 transition-colors [&>svg]:shrink-0 ${
                     activeTab === "activity"
-                      ? "border-brand-700 text-brand-800"
+                      ? "border-brand-700 bg-brand-50 text-brand-800"
                       : "border-transparent text-text-secondary hover:text-text-primary"
                   }`}
                 >
@@ -1706,10 +1712,11 @@ function TaskDetail({ id }: { id?: string }) {
 
                 <button
                   type="button"
+                  aria-pressed={activeTab === "comments"}
                   onClick={() => setActiveTab("comments")}
-                  className={`py-3 px-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                  className={`min-h-11 px-1 py-2 sm:px-3 text-sm font-semibold border-b-2 flex items-center justify-center gap-1.5 transition-colors [&>svg]:shrink-0 ${
                     activeTab === "comments"
-                      ? "border-brand-700 text-brand-800"
+                      ? "border-brand-700 bg-brand-50 text-brand-800"
                       : "border-transparent text-text-secondary hover:text-text-primary"
                   }`}
                 >
@@ -1719,10 +1726,11 @@ function TaskDetail({ id }: { id?: string }) {
 
                 <button
                   type="button"
+                  aria-pressed={activeTab === "subtasks"}
                   onClick={() => setActiveTab("subtasks")}
-                  className={`py-3 px-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                  className={`min-h-11 px-1 py-2 sm:px-3 text-sm font-semibold border-b-2 flex items-center justify-center gap-1.5 transition-colors [&>svg]:shrink-0 ${
                     activeTab === "subtasks"
-                      ? "border-brand-700 text-brand-800"
+                      ? "border-brand-700 bg-brand-50 text-brand-800"
                       : "border-transparent text-text-secondary hover:text-text-primary"
                   }`}
                 >
@@ -1732,15 +1740,16 @@ function TaskDetail({ id }: { id?: string }) {
 
                 <button
                   type="button"
+                  aria-pressed={activeTab === "submissions"}
                   onClick={() => setActiveTab("submissions")}
-                  className={`py-3 px-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                  className={`min-h-11 px-1 py-2 sm:px-3 text-sm font-semibold border-b-2 flex items-center justify-center gap-1.5 transition-colors [&>svg]:shrink-0 ${
                     activeTab === "submissions"
-                      ? "border-brand-700 text-brand-800"
+                      ? "border-brand-700 bg-brand-50 text-brand-800"
                       : "border-transparent text-text-secondary hover:text-text-primary"
                   }`}
                 >
                   <FileCheck className="w-3.5 h-3.5 text-purple-700" />
-                  Kết quả nộp & duyệt ({submissions.length})
+                  Kết quả ({submissions.length})
                 </button>
 
               </div>
@@ -1778,7 +1787,7 @@ function TaskDetail({ id }: { id?: string }) {
                       <div className="text-xs text-text-secondary">
                         Công việc con trực thuộc nhiệm vụ này ({subtasks.length} việc)
                         {isAtMaxLevel && (
-                          <span className="ml-2 text-amber-700 bg-amber-50 px-2 py-0.5 rounded text-[11px] font-semibold border border-amber-200">
+                          <span className="ml-2 text-amber-700 bg-amber-50 px-2 py-0.5 rounded text-xs font-semibold border border-amber-200">
                             (Đã đạt mức tối đa 2 cấp việc con)
                           </span>
                         )}
@@ -1850,7 +1859,7 @@ function TaskDetail({ id }: { id?: string }) {
                                   <button
                                     type="button"
                                     onClick={() => setSelectedSubtaskId(sub.id)}
-                                    className="min-w-0 text-left font-semibold text-sm text-text-primary hover:text-brand-700 hover:underline truncate"
+                                    className="min-w-0 text-left font-semibold text-base text-brand-800 hover:underline [overflow-wrap:anywhere]"
                                   >
                                     {sub.title}
                                   </button>
@@ -1859,7 +1868,7 @@ function TaskDetail({ id }: { id?: string }) {
                                   {isSubOverdue && <OverdueBadge />}
                                   {isPastParent && (
                                     <span
-                                      className="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1"
+                                      className="px-2 py-0.5 rounded text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1"
                                       title="Hạn việc con muộn hơn hạn việc cha"
                                     >
                                       <AlertTriangle className="w-3 h-3 text-amber-600" /> Vượt hạn việc cha
@@ -1873,7 +1882,7 @@ function TaskDetail({ id }: { id?: string }) {
                                 )}
                               </div>
 
-                              <div className="flex items-center gap-4 shrink-0 text-xs">
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm sm:max-w-[48%]">
                                 <div className="flex items-center gap-1.5">
                                   <UserAvatar name={subAssignee?.displayName || "N/A"} size="sm" />
                                   <span className="text-text-secondary">
@@ -1888,7 +1897,7 @@ function TaskDetail({ id }: { id?: string }) {
                                 <button
                                   type="button"
                                   onClick={() => setSelectedSubtaskId(sub.id)}
-                                  className="text-brand-700 hover:underline font-semibold text-xs ml-2"
+                                  className="min-h-10 rounded-lg px-2 text-brand-700 hover:bg-brand-50 font-semibold text-sm"
                                 >
                                   Chi tiết →
                                 </button>
@@ -1923,7 +1932,7 @@ function TaskDetail({ id }: { id?: string }) {
                       {commentFiles.length > 0 && (
                         <div className="flex flex-wrap gap-2">
                           {commentFiles.map((file, index) => (
-                            <span key={`${file.name}-${file.size}-${index}`} className="inline-flex max-w-full items-center gap-1 rounded border border-border bg-slate-50 px-2 py-1 text-[11px] text-text-secondary">
+                            <span key={`${file.name}-${file.size}-${index}`} className="inline-flex max-w-full items-center gap-1 rounded border border-border bg-slate-50 px-2 py-1 text-xs text-text-secondary">
                               <Paperclip className="h-3 w-3 shrink-0" />
                               <span className="truncate">{file.name}</span>
                               <button
@@ -1979,9 +1988,9 @@ function TaskDetail({ id }: { id?: string }) {
                                   <span className="font-semibold text-text-primary">
                                     {author?.displayName || "Người dùng"}
                                   </span>
-                                  <span className="text-[10px] text-text-muted">({author?.jobTitle})</span>
+                                  <span className="text-xs text-text-muted">({author?.jobTitle})</span>
                                 </div>
-                                <span className="text-[10px] text-text-muted">
+                                <span className="text-xs text-text-muted">
                                   {formatRelativeVN(c.createdAt)}
                                 </span>
                               </div>
@@ -1992,7 +2001,7 @@ function TaskDetail({ id }: { id?: string }) {
                                     <button
                                       key={file.id}
                                       type="button"
-                                      className="inline-flex max-w-full items-center gap-1.5 rounded border border-brand-200 bg-white px-2 py-1 text-[11px] text-brand-700 hover:bg-brand-50 disabled:opacity-50"
+                                      className="inline-flex max-w-full items-center gap-1.5 rounded border border-brand-200 bg-white px-2 py-1 text-xs text-brand-700 hover:bg-brand-50 disabled:opacity-50"
                                       onClick={() => void handleDownloadFile(file)}
                                       disabled={downloadingFileId === file.id}
                                       title={file.originalName}
@@ -2033,7 +2042,7 @@ function TaskDetail({ id }: { id?: string }) {
                             <div className="flex items-center justify-between">
                               <div className="flex items-center gap-2">
                                 <span
-                                  className={`px-2 py-0.5 rounded text-[11px] font-bold border ${
+                                  className={`px-2 py-0.5 rounded text-xs font-bold border ${
                                     sub.status === "WITHDRAWN"
                                       ? "bg-slate-100 text-slate-700 border-slate-300"
                                       : app?.decision === "APPROVED"
@@ -2049,14 +2058,14 @@ function TaskDetail({ id }: { id?: string }) {
                                   Bởi <strong>{submitter?.displayName || "Chuyên viên"}</strong>
                                 </span>
                               </div>
-                              <span className="text-[11px] text-text-muted">
+                              <span className="text-xs text-text-muted">
                                 {formatDateTimeVN(sub.submittedAt)}
                               </span>
                             </div>
 
                             {/* Summary */}
                             <div className="text-xs bg-white p-3 rounded border border-border/80 text-text-primary space-y-1">
-                              <div className="font-semibold text-text-muted text-[11px] uppercase tracking-wider">
+                              <div className="font-semibold text-text-muted text-xs uppercase tracking-wider">
                                 Tóm tắt kết quả:
                               </div>
                               <p className="whitespace-pre-wrap leading-relaxed">{sub.summary}</p>
@@ -2065,7 +2074,7 @@ function TaskDetail({ id }: { id?: string }) {
                             {/* Details if present */}
                             {sub.details && (
                               <div className="text-xs bg-white p-3 rounded border border-border/80 text-text-primary space-y-1">
-                                <div className="font-semibold text-text-muted text-[11px] uppercase tracking-wider flex items-center gap-1.5">
+                                <div className="font-semibold text-text-muted text-xs uppercase tracking-wider flex items-center gap-1.5">
                                   <FileText className="w-3.5 h-3.5 text-brand-700" />
                                   <span>Chi tiết kết quả & Số liệu:</span>
                                 </div>
@@ -2092,7 +2101,7 @@ function TaskDetail({ id }: { id?: string }) {
                             {/* Self review / notes if present */}
                             {sub.notes && (
                               <div className="text-xs bg-slate-100/70 p-2.5 rounded border border-border text-text-secondary space-y-1">
-                                <span className="font-semibold text-text-muted text-[11px] uppercase tracking-wider block">
+                                <span className="font-semibold text-text-muted text-xs uppercase tracking-wider block">
                                   Tự đánh giá & Kiến nghị:
                                 </span>
                                 <p className="whitespace-pre-wrap leading-relaxed">{sub.notes}</p>
@@ -2105,7 +2114,7 @@ function TaskDetail({ id }: { id?: string }) {
                               if (subFiles.length === 0) return null;
                               return (
                                 <div className="space-y-1.5 pt-1">
-                                  <span className="text-[11px] font-semibold text-text-muted flex items-center gap-1.5">
+                                  <span className="text-xs font-semibold text-text-muted flex items-center gap-1.5">
                                     <Paperclip className="w-3.5 h-3.5 text-brand-700" />
                                     Tệp đính kèm kết quả ({subFiles.length}):
                                   </span>
@@ -2123,7 +2132,7 @@ function TaskDetail({ id }: { id?: string }) {
                                               <div className="font-medium text-text-primary truncate">
                                                 {file.originalName}
                                               </div>
-                                              <div className="text-[10px] text-text-muted">
+                                              <div className="text-xs text-text-muted">
                                                 {(file.sizeBytes / 1024).toFixed(0)} KB
                                               </div>
                                             </div>
@@ -2133,7 +2142,7 @@ function TaskDetail({ id }: { id?: string }) {
                                               type="button"
                                               disabled={downloadingFileId === file.id}
                                               onClick={() => void handleDownloadFile(file)}
-                                              className="text-brand-700 hover:underline text-[11px] font-semibold shrink-0 ml-2 flex items-center gap-0.5 disabled:opacity-50"
+                                              className="text-brand-700 hover:underline text-xs font-semibold shrink-0 ml-2 flex items-center gap-0.5 disabled:opacity-50"
                                             >
                                               <Download className="w-3 h-3" /> {downloadingFileId === file.id ? "Đang tải…" : "Tải về"}
                                             </button>
@@ -2141,12 +2150,12 @@ function TaskDetail({ id }: { id?: string }) {
                                             <a
                                               href={fileUrl}
                                               download={file.originalName}
-                                              className="text-brand-700 hover:underline text-[11px] font-semibold shrink-0 ml-2 flex items-center gap-0.5"
+                                              className="text-brand-700 hover:underline text-xs font-semibold shrink-0 ml-2 flex items-center gap-0.5"
                                             >
                                               <Download className="w-3 h-3" /> Tải về
                                             </a>
                                           ) : (
-                                            <span className="text-[10px] font-mono text-text-muted px-1.5 py-0.5 bg-slate-100 rounded shrink-0">
+                                            <span className="text-xs font-mono text-text-muted px-1.5 py-0.5 bg-slate-100 rounded shrink-0">
                                               MOCK
                                             </span>
                                           )}
@@ -2178,11 +2187,11 @@ function TaskDetail({ id }: { id?: string }) {
                                       {app.decision === "APPROVED" ? "ĐÃ PHÊ DUYỆT HOÀN THÀNH" : "ĐÃ TRẢ LẠI YÊU CẦU BỔ SUNG"}
                                     </span>
                                   </div>
-                                  <span className="text-[11px] font-normal text-text-muted">
+                                  <span className="text-xs font-normal text-text-muted">
                                     {formatDateTimeVN(app.decidedAt)}
                                   </span>
                                 </div>
-                                <div className="text-[11px]">
+                                <div className="text-xs">
                                   Người quyết định: <strong>{decider?.displayName || "Trưởng phòng"}</strong>
                                 </div>
                                 {app.reason && (
@@ -2199,12 +2208,12 @@ function TaskDetail({ id }: { id?: string }) {
                                     <span>ĐÃ THU HỒI BÁO CÁO</span>
                                   </div>
                                   {sub.withdrawnAt && (
-                                    <span className="text-[11px] font-normal text-text-muted">
+                                    <span className="text-xs font-normal text-text-muted">
                                       {formatDateTimeVN(sub.withdrawnAt)}
                                     </span>
                                   )}
                                 </div>
-                                <div className="text-[11px] text-text-secondary">
+                                <div className="text-xs text-text-secondary">
                                   Chuyên viên đã chủ động rút lại báo cáo này để chỉnh sửa và hoàn thiện nội dung.
                                 </div>
                                 {sub.withdrawnReason && (
@@ -2227,7 +2236,7 @@ function TaskDetail({ id }: { id?: string }) {
                                       setWithdrawReason("");
                                       setShowWithdrawModal(true);
                                     }}
-                                    className="gap-1 text-amber-800 border-amber-300 hover:bg-amber-50 text-[11px] py-0.5 h-7 self-start sm:self-auto shrink-0"
+                                    className="gap-1 text-amber-800 border-amber-300 hover:bg-amber-50 text-xs py-0.5 h-7 self-start sm:self-auto shrink-0"
                                   >
                                     <Undo2 className="w-3 h-3 text-amber-700" /> Thu hồi báo cáo
                                   </Button>
@@ -2246,7 +2255,7 @@ function TaskDetail({ id }: { id?: string }) {
           </div>
 
           {/* Right Column (4 cols): Phụ trách, Hạn, Tiến độ */}
-          <div className="order-1 space-y-6 lg:order-2 lg:col-span-4">
+          <div className="order-1 min-w-0 space-y-6 lg:order-2 lg:col-span-4">
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle>Phụ trách &amp; tiến độ</CardTitle>
@@ -2256,14 +2265,14 @@ function TaskDetail({ id }: { id?: string }) {
                   <div className="flex min-w-0 items-center gap-2.5 rounded-lg bg-slate-50 px-3 py-2">
                     <UserAvatar name={assignee?.displayName || "—"} size="sm" />
                     <div className="min-w-0">
-                      <div className="text-[11px] text-text-muted">Người nhận chính</div>
+                      <div className="text-xs text-text-muted">Người nhận chính</div>
                       <div className="truncate font-semibold text-text-primary">{assignee?.displayName || "Chưa giao"}</div>
                     </div>
                   </div>
                   <div className="flex items-center gap-2.5 rounded-lg bg-slate-50 px-3 py-2">
                     <Calendar className="h-4 w-4 shrink-0 text-brand-700" />
                     <div>
-                      <div className="text-[11px] text-text-muted">Hạn hoàn thành</div>
+                      <div className="text-xs text-text-muted">Hạn hoàn thành</div>
                       <div className={`font-semibold ${overdue ? "text-danger" : "text-text-primary"}`}>{formatDateTimeVN(task.dueAt)}</div>
                     </div>
                   </div>
@@ -2323,27 +2332,29 @@ function TaskDetail({ id }: { id?: string }) {
         )}
         <ConfirmDialog
           isOpen={showProgressModal}
-          title="Cập nhật tiến độ & Tình trạng"
-          description="Người chủ trì cập nhật phần trăm hoàn thành và thông báo vướng mắc nếu phát sinh."
+          title="Cập nhật tiến độ"
+          description="Điều chỉnh phần trăm hoàn thành và ghi rõ vướng mắc nếu có."
           confirmLabel="Lưu tiến độ"
           isLoading={isSubmittingAction}
           onConfirm={handleUpdateProgress}
           onCancel={() => setShowProgressModal(false)}
         >
-          <div className="space-y-4 pt-2 text-xs">
+          <div className="space-y-4 pt-2 text-sm">
             <div>
               <div className="flex justify-between font-semibold text-text-primary mb-1">
                 <span>Tiến độ hoàn thành:</span>
-                <span className="font-mono text-brand-700 font-bold">{progressInput}%</span>
+                <span className="text-lg tabular-nums text-brand-700 font-bold">{progressInput}%</span>
               </div>
               <input
                 type="range"
+                aria-label="Tiến độ hoàn thành"
+                aria-valuetext={progressInput + "%"}
                 min="0"
                 max="100"
                 step="5"
                 value={progressInput}
                 onChange={(e) => setProgressInput(parseInt(e.target.value, 10))}
-                className="w-full accent-brand-700"
+                className="h-11 w-full cursor-pointer accent-brand-700"
               />
             </div>
 
@@ -2353,7 +2364,7 @@ function TaskDetail({ id }: { id?: string }) {
                   type="checkbox"
                   checked={isBlockedInput}
                   onChange={(e) => setIsBlockedInput(e.target.checked)}
-                  className="rounded text-brand-700 focus:ring-brand-700"
+                  className="h-5 w-5 shrink-0 accent-brand-700 focus:ring-brand-700"
                 />
                 <span className="text-danger flex items-center gap-1">
                   <AlertOctagon className="w-3.5 h-3.5" /> Báo cáo công việc đang gặp vướng mắc
@@ -2362,6 +2373,7 @@ function TaskDetail({ id }: { id?: string }) {
 
               {isBlockedInput && (
                 <Textarea
+                  aria-label="Lý do vướng mắc"
                   placeholder="Ghi rõ lý do vướng mắc, đơn vị phối hợp liên quan hoặc vật tư thiết bị đang chờ..."
                   rows={2}
                   required
@@ -2377,7 +2389,7 @@ function TaskDetail({ id }: { id?: string }) {
         <ConfirmDialog
           isOpen={showSubmitModal}
           title="Nộp báo cáo kết quả công việc"
-          description="Công việc sẽ chuyển sang trạng thái CHỜ DUYỆT (IN_REVIEW) và gửi thông báo tới Trưởng phòng."
+          description="Sau khi nộp, công việc chuyển sang Chờ duyệt. Người duyệt sẽ nhận được thông báo."
           confirmLabel="Nộp duyệt kết quả"
           variant="primary"
           isLoading={isSubmittingAction}
@@ -2402,7 +2414,7 @@ function TaskDetail({ id }: { id?: string }) {
 
             {/* 2. Tóm tắt kết quả (Bắt buộc) */}
             <Textarea
-              label="Tóm tắt kết quả hoàn thành *"
+              label="Tóm tắt kết quả hoàn thành"
               placeholder="Khái quát các nội dung chính đã hoàn thành, sản phẩm đạt được theo yêu cầu..."
               rows={3}
               required
@@ -2421,16 +2433,17 @@ function TaskDetail({ id }: { id?: string }) {
 
             {/* 4. Đường dẫn tài liệu / sản phẩm trực tuyến (Tùy chọn) */}
             <div>
-              <label className="block font-semibold text-text-primary mb-1">
-                Đường link sản phẩm / Kho lưu trữ trực tuyến (nếu có)
+              <label htmlFor="submission-url" className="block text-sm font-semibold text-text-primary mb-1">
+                Liên kết đến kết quả công việc (nếu có)
               </label>
               <div className="relative">
                 <input
                   type="url"
-                  placeholder="https://drive.google.com/... hoặc đường dẫn tài liệu trực tuyến"
+                  id="submission-url"
+                  placeholder="https://drive.google.com/…"
                   value={submissionDeliverableUrl}
                   onChange={(e) => setSubmissionDeliverableUrl(e.target.value)}
-                  className="w-full px-3 py-2 pl-8 border border-border rounded-btn bg-surface text-xs text-text-primary focus:outline-none focus:ring-1 focus:ring-brand-700"
+                  className="w-full px-3 py-2 pl-8 border border-border rounded-btn bg-surface text-base sm:text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-brand-700"
                 />
                 <ExternalLink className="w-3.5 h-3.5 text-text-muted absolute left-2.5 top-2.5" />
               </div>
@@ -2452,7 +2465,7 @@ function TaskDetail({ id }: { id?: string }) {
                   <span className="font-semibold text-text-primary block">
                     Tệp tài liệu đính kèm kết quả
                   </span>
-                  <span className="text-[11px] text-text-muted">
+                  <span className="text-xs text-text-muted">
                     Hỗ trợ: PDF, Word (DOC/DOCX), Excel (XLS/XLSX), PPT, Hình ảnh (tối đa 20 MB/tệp)
                   </span>
                 </div>
@@ -2502,7 +2515,7 @@ function TaskDetail({ id }: { id?: string }) {
                       <div className="flex items-center gap-2 min-w-0">
                         <Paperclip className="w-3.5 h-3.5 text-brand-700 shrink-0" />
                         <span className="font-medium text-text-primary truncate">{f.name}</span>
-                        <span className="text-[10px] text-text-muted shrink-0">
+                        <span className="text-xs text-text-muted shrink-0">
                           ({(f.size / 1024).toFixed(0)} KB)
                         </span>
                       </div>
@@ -2528,7 +2541,7 @@ function TaskDetail({ id }: { id?: string }) {
         <ConfirmDialog
           isOpen={showApproveModal}
           title="Phê duyệt hoàn thành công việc"
-          description="Ghi nhận công việc đạt trạng thái HOÀN THÀNH (DONE), tính vào chỉ số hoàn thành đúng hạn của đơn vị."
+          description="Ghi nhận công việc đạt trạng thái HOÀN THÀNH, tính vào chỉ số hoàn thành đúng hạn của đơn vị."
           confirmLabel="Duyệt hoàn thành"
           variant="primary"
           isLoading={isSubmittingAction}
@@ -2549,7 +2562,7 @@ function TaskDetail({ id }: { id?: string }) {
         <ConfirmDialog
           isOpen={showReturnModal}
           title="Trả lại báo cáo yêu cầu bổ sung"
-          description="Công việc sẽ quay trở về trạng thái ĐANG LÀM (IN_PROGRESS) để chuyên viên chỉnh sửa, bổ sung."
+          description="Công việc sẽ quay trở về trạng thái ĐANG LÀM để chuyên viên chỉnh sửa, bổ sung."
           confirmLabel="Xác nhận trả lại"
           variant="danger"
           isLoading={isSubmittingAction}
@@ -2558,7 +2571,7 @@ function TaskDetail({ id }: { id?: string }) {
         >
           <div className="space-y-3 pt-2 text-xs">
             <Textarea
-              label="Lý do trả lại & Yêu cầu bổ sung *"
+              label="Lý do trả lại & Yêu cầu bổ sung"
               placeholder="Nêu rõ điểm chưa đạt hoặc tài liệu cần bổ sung..."
               rows={3}
               required
@@ -2572,7 +2585,7 @@ function TaskDetail({ id }: { id?: string }) {
         <ConfirmDialog
           isOpen={showWithdrawModal}
           title="Thu hồi báo cáo kết quả công việc"
-          description="Báo cáo kết quả đang chờ duyệt sẽ được rút lại. Công việc sẽ chuyển về trạng thái ĐANG LÀM (IN_PROGRESS) để bạn chỉnh sửa nội dung, bổ sung tài liệu và nộp lại sau."
+          description="Báo cáo kết quả đang chờ duyệt sẽ được rút lại. Công việc sẽ chuyển về trạng thái ĐANG LÀM để bạn chỉnh sửa nội dung, bổ sung tài liệu và nộp lại sau."
           confirmLabel="Xác nhận thu hồi"
           variant="danger"
           isLoading={isSubmittingAction}
@@ -2590,7 +2603,7 @@ function TaskDetail({ id }: { id?: string }) {
               value={withdrawReason}
               onChange={(e) => setWithdrawReason(e.target.value)}
             />
-            <div className="p-2.5 rounded bg-amber-50 border border-amber-200 text-[11px] text-amber-900 leading-relaxed">
+            <div className="p-2.5 rounded bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
               <strong>Lưu ý:</strong> Sau khi thu hồi, Trưởng phòng sẽ nhận được thông báo về việc bạn đã rút lại báo cáo. Bạn có thể cập nhật tiến độ, chỉnh sửa tài liệu và nộp duyệt lại bất cứ lúc nào.
             </div>
           </div>
@@ -2633,7 +2646,7 @@ function TaskDetail({ id }: { id?: string }) {
               </div>
             </div>
             <Textarea
-              label="Lý do xin gia hạn *"
+              label="Lý do xin gia hạn"
               placeholder="Giải trình nguyên nhân cần thêm thời gian..."
               rows={2}
               required
@@ -2724,7 +2737,7 @@ function TaskDetail({ id }: { id?: string }) {
             </Select>
 
             <Textarea
-              label="Lý do điều chỉnh thông tin nhiệm vụ *"
+              label="Lý do điều chỉnh thông tin nhiệm vụ"
               placeholder="Giải trình lý do điều chỉnh hạn hoặc phân công lại..."
               rows={2}
               required
@@ -2774,7 +2787,7 @@ function TaskDetail({ id }: { id?: string }) {
         <ConfirmDialog
           isOpen={showReopenModal}
           title="Mở lại nhiệm vụ đã hoàn thành"
-          description="Công việc sẽ quay trở về trạng thái ĐANG LÀM (IN_PROGRESS). Toàn bộ lịch sử duyệt trước đó vẫn được bảo toàn nguyên vẹn."
+          description="Công việc sẽ quay trở về trạng thái ĐANG LÀM. Toàn bộ lịch sử duyệt trước đó vẫn được bảo toàn nguyên vẹn."
           confirmLabel="Xác nhận mở lại"
           variant="primary"
           isLoading={isSubmittingAction}
@@ -2783,7 +2796,7 @@ function TaskDetail({ id }: { id?: string }) {
         >
           <div className="space-y-3 pt-2 text-xs">
             <Textarea
-              label="Lý do mở lại công việc *"
+              label="Lý do mở lại công việc"
               placeholder="Nêu rõ yêu cầu kiểm tra lại hoặc phát sinh công việc mới..."
               rows={2}
               required
@@ -2887,7 +2900,7 @@ function TaskDetail({ id }: { id?: string }) {
           }}
         >
           <div className="space-y-3 pt-2 text-xs">
-            <div className="p-2.5 bg-blue-50 border border-blue-200 rounded text-blue-900 leading-relaxed text-[11px]">
+            <div className="p-2.5 bg-blue-50 border border-blue-200 rounded text-blue-900 leading-relaxed text-xs">
               Giới hạn <strong>20 MB</strong>. Hỗ trợ: PDF, Word (DOC/DOCX), Excel (XLS/XLSX), PowerPoint (PPT/PPTX), Hình ảnh (JPG/PNG).
             </div>
 
@@ -2913,7 +2926,7 @@ function TaskDetail({ id }: { id?: string }) {
             </div>
 
             <Input
-              label="Tên tệp tin đính kèm *"
+              label="Tên tệp tin đính kèm"
               placeholder="Ví dụ: phu-luc-so-lieu.pdf hoặc bao-cao.docx"
               required
               value={uploadFileName}

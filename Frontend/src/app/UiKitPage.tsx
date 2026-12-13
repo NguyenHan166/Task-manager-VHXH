@@ -91,8 +91,8 @@ export function UiKitPage() {
     { name: "canvas", hex: "#F4F7FE", desc: "Nền toàn ứng dụng", bg: "bg-[#F4F7FE]", text: "text-text-primary" },
     { name: "surface", hex: "#FFFFFF", desc: "Card, sidebar, topbar, modal dialog", bg: "bg-[#FFFFFF]", text: "text-text-primary", border: true },
     { name: "text-primary", hex: "#111827", desc: "Tiêu đề, dữ liệu chính, văn bản chính", bg: "bg-text-primary", text: "text-white" },
-    { name: "text-secondary", hex: "#6B7280", desc: "Nội dung phụ, mô tả, nhãn trường", bg: "bg-text-secondary", text: "text-white" },
-    { name: "text-muted", hex: "#959CA9", desc: "Chú thích, placeholder, icon phụ", bg: "bg-text-muted", text: "text-white" },
+    { name: "text-secondary", hex: "#475569", desc: "Nội dung phụ, mô tả, nhãn trường", bg: "bg-text-secondary", text: "text-white" },
+    { name: "text-muted", hex: "#566579", desc: "Chú thích, placeholder, icon phụ", bg: "bg-text-muted", text: "text-white" },
     { name: "border", hex: "#E5E7EB", desc: "Viền card, input, ngăn cách bảng", bg: "bg-border", text: "text-text-primary" },
     { name: "info", hex: "#2563EB", desc: "Trạng thái cần làm, thông báo thông tin", bg: "bg-info", text: "text-white" },
     { name: "success", hex: "#15803D", desc: "Hoàn thành, thành công, đúng hạn", bg: "bg-success", text: "text-white" },
@@ -281,15 +281,15 @@ export function UiKitPage() {
               </div>
 
               <div className="space-y-1 pb-4 border-b border-border/70">
-                <div className="text-xs font-mono text-text-muted">Body Text — 14px / line-height 22px / Weight 400-500</div>
-                <p className="text-sm leading-[22px] text-text-secondary max-w-2xl">
+                <div className="text-xs font-mono text-text-muted">Body Text — 15px / line-height 1.5 / Weight 400-500</div>
+                <p className="text-[15px] leading-normal text-text-secondary max-w-2xl">
                   Ứng dụng quản lý công việc nội bộ được thiết kế phẳng, gọn gàng, tương phản cao để đảm bảo người dùng dễ dàng quét nhanh thông tin mà không bị rối mắt bởi các chi tiết thừa.
                 </p>
               </div>
 
               <div className="space-y-1 pb-4 border-b border-border/70">
-                <div className="text-xs font-mono text-text-muted">Secondary Label — 12px / line-height 18px / Weight 400</div>
-                <p className="text-xs leading-[18px] text-text-muted">
+                <div className="text-xs font-mono text-text-muted">Secondary Label — 13px / line-height 1.2rem / Weight 400</div>
+                <p className="text-xs text-text-muted">
                   Cập nhật lần cuối: 16:30 26/10/2026 bởi Nguyễn Văn An (Trưởng phòng)
                 </p>
               </div>

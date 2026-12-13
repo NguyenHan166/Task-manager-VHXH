@@ -41,28 +41,45 @@ export function ConfirmDialog({
   const handleClose = onCancel || onClose || (() => {});
   const finalConfirmLabel = confirmText || confirmLabel || "Xác nhận";
   const finalCancelLabel = cancelText || cancelLabel || "Hủy bỏ";
+  const dialogRef = React.useRef<HTMLDivElement>(null);
+
   useEffect(() => {
+    if (!isOpen) return;
+    const previous = document.activeElement;
+    if (previous && dialogRef.current?.contains(previous)) return;
+    dialogRef.current?.focus({ preventScroll: true });
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) {
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const previousOverflow = document.body.style.overflow;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isOpen && !isLoading) {
+      if (e.key === "Escape" && !e.defaultPrevented && !isLoading) {
         handleClose();
       }
     };
-    if (isOpen) {
-      document.body.style.overflow = "hidden";
-      window.addEventListener("keydown", handleKeyDown);
-    }
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", handleKeyDown);
     return () => {
-      document.body.style.overflow = "";
+      document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isOpen, isLoading, onCancel]);
+  }, [isOpen, isLoading, onCancel, onClose]);
 
   if (!isOpen) return null;
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
+      aria-label={title}
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
     >
       {/* Backdrop */}
@@ -90,10 +107,10 @@ export function ConfirmDialog({
         )}
       >
         <div className="flex items-start justify-between gap-3">
-          <div className="flex items-start gap-3.5">
+          <div className="flex min-w-0 items-start gap-2 [overflow-wrap:anywhere] sm:gap-3.5">
             <div
               className={cn(
-                "w-10 h-10 rounded-full flex items-center justify-center shrink-0 shadow-xs",
+                "w-10 h-10 rounded-full hidden sm:flex items-center justify-center shrink-0 shadow-xs",
                 variant === "danger"
                   ? "bg-red-100 text-danger"
                   : "bg-brand-100 text-brand-700"
@@ -110,25 +127,26 @@ export function ConfirmDialog({
                 {title}
               </h3>
               {description && (
-                <p className="text-xs leading-[20px] text-text-secondary mt-1">
+                <p className="text-sm leading-relaxed text-text-secondary mt-1">
                   {description}
                 </p>
               )}
             </div>
           </div>
           <button
+            type="button"
             onClick={handleClose}
             disabled={isLoading}
             aria-label="Đóng hộp thoại"
-            className="text-text-muted hover:text-text-primary p-1 rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-brand-700"
+            className="grid h-10 w-10 shrink-0 place-items-center text-text-secondary hover:bg-slate-100 hover:text-text-primary rounded-md transition-colors focus:outline-none focus:ring-2 focus:ring-brand-700"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
         {children && <div className="mt-4">{children}</div>}
 
-        <div className="flex items-center justify-end gap-2.5 mt-6 pt-3 border-t border-border/80">
+        <div className="flex flex-wrap items-center justify-end gap-2.5 mt-6 pt-3 border-t border-border/80">
           <Button
             variant="outline"
             size="md"

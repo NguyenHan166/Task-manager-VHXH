@@ -15,8 +15,8 @@
 
   /* Typography Colors */
   --text-primary: #111827;
-  --text-secondary: #6B7280;
-  --text-muted: #959CA9;
+  --text-secondary: #475569;
+  --text-muted: #566579;
 
   /* Border */
   --border: #E5E7EB;
@@ -51,9 +51,9 @@
 body {
   margin: 0;
   font-family: "Be Vietnam", sans-serif;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 400;
-  line-height: 1.35;
+  line-height: 1.5;
   background-color: var(--canvas);
   color: var(--text-primary);
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
@@ -143,6 +143,19 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover,
 input[type="time"]::-webkit-calendar-picker-indicator:hover,
 input[type="datetime-local"]::-webkit-calendar-picker-indicator:hover {
   background-color: rgba(15, 118, 110, 0.1);
+}
+
+html {
+  scroll-padding-top: 5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 :focus-visible {

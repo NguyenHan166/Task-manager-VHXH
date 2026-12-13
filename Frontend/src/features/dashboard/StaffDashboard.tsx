@@ -25,7 +25,7 @@ import {
   CardContent,
   SkeletonCard,
 } from "../../components/ui";
-import { formatRelativeVN } from "../../shared/datetime";
+import { formatDateTimeVN, formatRelativeVN } from "../../shared/datetime";
 import {
   CheckSquare,
   Users,
@@ -125,11 +125,11 @@ export function StaffDashboard() {
   }
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-4 sm:space-y-5">
       {/* 1. Header with dynamic greeting based on current session */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-border/80">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-200 flex items-center gap-1">
               <User className="w-3.5 h-3.5" /> Bàn làm việc Chuyên viên
             </span>
@@ -140,9 +140,6 @@ export function StaffDashboard() {
           <h1 className="text-2xl sm:text-[28px] font-bold text-text-primary tracking-tight mt-1">
             Chào {currentUser.displayName}!
           </h1>
-          <p className="text-xs text-text-secondary mt-0.5">
-            Chúc bạn một ngày làm việc hiệu quả. Dưới đây là các nhiệm vụ bạn cần tập trung xử lý.
-          </p>
         </div>
 
         {isMockMode && (
@@ -157,12 +154,12 @@ export function StaffDashboard() {
       </div>
 
       {/* 2. Row of 5 Staff KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5 sm:gap-3">
         {/* Assigned */}
         <StatCard
-          label="Việc tôi chủ trì"
+          label="Tôi chủ trì"
           value={String(staffStats.totalAssigned).padStart(2, "0")}
-          description="Chịu trách nhiệm chính"
+          description="Tôi phụ trách chính"
           variant="brand"
           icon={<CheckSquare className="w-5 h-5" />}
           onClick={() => navigate("/tasks?scope=OWNED")}
@@ -192,7 +189,7 @@ export function StaffDashboard() {
         <StatCard
           label="Quá hạn"
           value={String(staffStats.overdueCount).padStart(2, "0")}
-          description="Cần khẩn trương xử lý"
+          description="Cần xử lý ngay"
           variant="danger"
           icon={<AlertTriangle className="w-5 h-5" />}
           onClick={() => navigate("/tasks")}
@@ -205,28 +202,26 @@ export function StaffDashboard() {
           description="Đã gửi báo cáo"
           variant="info"
           icon={<FileText className="w-5 h-5" />}
-          className="col-span-2 sm:col-span-1"
+          className="col-span-2 sm:col-span-1 max-sm:flex-row max-sm:items-center max-sm:justify-between max-sm:gap-2"
           onClick={() => navigate("/tasks?status=IN_REVIEW")}
         />
       </div>
 
       {/* 3. Main Grid: Todo List (Left 8 cols) & Mini Calendar + Personal Tasks (Right 4 cols) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
         {/* Left Column (8 cols): Danh sách việc cần làm sắp xếp theo độ khẩn */}
-        <div className="lg:col-span-8 space-y-6">
+        <div className="xl:col-span-8 min-w-0 space-y-6">
           <Card>
             <CardHeader className="flex flex-col gap-2 pb-3 sm:flex-row sm:items-start sm:justify-between">
               <div className="min-w-0">
-                <CardTitle className="flex items-center gap-2">
+                <CardTitle className="flex items-center gap-2 text-lg">
                   <CheckSquare className="w-4 h-4 text-brand-700" />
                   Việc cần xử lý <span className="text-text-muted">({todoList.length})</span>
                 </CardTitle>
                 <CardDescription className="mt-1">Ưu tiên việc quá hạn và sắp đến hạn.</CardDescription>
               </div>
-              <Link to="/tasks" className="self-start shrink-0">
-                <Button variant="ghost" size="sm" className="text-xs text-brand-700">
+              <Link to="/tasks" className="inline-flex min-h-10 items-center gap-1 rounded-lg px-2 text-sm font-semibold text-brand-700 hover:bg-brand-50">
                   Tất cả công việc <ArrowRight className="w-3.5 h-3.5 ml-1" />
-                </Button>
               </Link>
             </CardHeader>
             <CardContent className="space-y-2 p-3 sm:p-4">
@@ -245,27 +240,27 @@ export function StaffDashboard() {
                       <Link
                         key={t.id}
                         to={`/tasks/${t.id}`}
-                        className={`flex items-center gap-3 rounded-lg border px-3 py-2 transition-colors hover:bg-slate-50 ${overdue ? "border-red-200" : "border-border"}`}
+                        className={`flex flex-col gap-2 rounded-xl border px-3 py-3 transition-colors hover:bg-brand-50 sm:flex-row sm:items-center sm:gap-4 sm:px-4 ${overdue ? "border-red-200 border-l-4 border-l-danger" : "border-border"}`}
                       >
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-mono text-[10px] font-semibold text-text-muted">{t.code}</span>
+                            <span className="font-mono text-sm font-semibold text-text-muted">{t.code}</span>
                             <StatusBadge status={t.status} />
-                            {overdue && <OverdueBadge className="px-2 py-0.5 text-[10px]" />}
-                            {dueSoon && <DueSoonBadge className="px-2 py-0.5 text-[10px]" />}
+                            {overdue && <OverdueBadge className="px-2 py-0.5 text-xs" />}
+                            {dueSoon && <DueSoonBadge className="px-2 py-0.5 text-xs" />}
                           </div>
-                          <div className="truncate text-sm font-semibold text-text-primary">{t.title}</div>
-                          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-[11px] text-text-muted">
+                          <div className="text-base font-semibold text-text-primary [overflow-wrap:anywhere]">{t.title}</div>
+                          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-text-secondary">
                             <span>{isAssignee ? "Chủ trì" : "Phối hợp"}</span>
                             <span className={overdue ? "font-semibold text-danger" : dueSoon ? "font-semibold text-amber-700" : ""}>
-                              Hạn {t.dueAt ? formatRelativeVN(t.dueAt) : "chưa xác định"}
+                              {t.dueAt ? "Hạn " + formatDateTimeVN(t.dueAt) : "Chưa có hạn"}
                             </span>
                             <TaskCreatorName task={t} />
                           </div>
                         </div>
-                        <div className="w-10 shrink-0 text-right">
-                          <div className="text-[10px] font-bold font-mono text-text-secondary">{t.progressPercent}%</div>
-                          <div className="mt-1 h-1 overflow-hidden rounded-full bg-slate-100">
+                        <div className="flex items-center gap-2 sm:block sm:w-20 sm:shrink-0 sm:text-right">
+                          <div className="text-sm font-semibold tabular-nums text-text-primary"><span className="sm:sr-only">Tiến độ </span>{t.progressPercent}%</div>
+                          <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200 sm:mt-1.5">
                             <div className="h-full rounded-full bg-brand-700" style={{ width: `${t.progressPercent}%` }} />
                           </div>
                         </div>
@@ -279,13 +274,13 @@ export function StaffDashboard() {
         </div>
 
         {/* Right Column (4 cols): Mini Week Calendar & Khu vực việc cá nhân */}
-        <div className="lg:col-span-4 space-y-6">
-          {/* Lịch tuần thu nhỏ (Mini 7-day Week Calendar) */}
+        <div className="xl:col-span-4 min-w-0 space-y-6">
+          {/* Lịch tuần này (Mini 7-day Week Calendar) */}
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2">
                 <Calendar className="w-4 h-4 text-brand-700" />
-                Lịch tuần thu nhỏ
+                Lịch tuần này
               </CardTitle>
               <CardDescription>
                 Hạn hoàn thành các công việc trong tuần hiện tại.
@@ -296,7 +291,7 @@ export function StaffDashboard() {
                 {weekCalendar.map((day) => (
                   <div
                     key={day.dateKey}
-                    className={`p-2 rounded-btn border text-xs transition-colors ${
+                    className={`min-w-0 py-2 rounded-btn border text-xs transition-colors ${
                       day.isToday
                         ? "bg-brand-50 border-brand-700 font-bold text-brand-800 ring-1 ring-brand-700"
                         : day.tasks.length > 0
@@ -304,11 +299,11 @@ export function StaffDashboard() {
                         : "bg-slate-50/50 border-transparent text-text-muted"
                     }`}
                   >
-                    <div className="text-[10px] font-medium">{day.dayLabel}</div>
+                    <div className="text-xs font-medium" aria-label={day.dayLabel}>{day.dayLabel.replace("Thứ ", "T").replace("Chủ nhật", "CN")}</div>
                     <div className="text-sm font-mono mt-0.5">{day.formattedDate.split("/")[0]}</div>
                     <div className="mt-1">
                       {day.tasks.length > 0 ? (
-                        <span className="inline-block w-4 h-4 rounded-full bg-brand-700 text-white text-[10px] font-bold leading-4">
+                        <span className="inline-block min-w-5 h-5 rounded-full bg-brand-700 text-white text-xs font-bold leading-5">
                           {day.tasks.length}
                         </span>
                       ) : (
@@ -321,7 +316,7 @@ export function StaffDashboard() {
 
               {/* Tasks due today or nearby in calendar */}
               <div className="pt-2 space-y-1.5 border-t border-border/70 text-xs">
-                <div className="font-semibold text-text-secondary text-[11px] uppercase tracking-wide">
+                <div className="font-semibold text-text-secondary text-xs uppercase tracking-wide">
                   Chi tiết hạn tuần này:
                 </div>
                 {weekCalendar.filter((d) => d.tasks.length > 0).length === 0 ? (
@@ -333,23 +328,22 @@ export function StaffDashboard() {
                     .filter((d) => d.tasks.length > 0)
                     .map((d) => (
                       <div key={d.dateKey} className="space-y-1">
-                        <div className="font-semibold text-brand-700 text-[11px]">
+                        <div className="font-semibold text-brand-700 text-xs">
                           {d.dayLabel} ({d.formattedDate}):
                         </div>
                         {d.tasks.map((task) => (
-                          <div
-                            key={task.id}
-                            onClick={() => navigate(`/tasks/${task.id}`)}
+                          <Link
+                            key={task.id} to={`/tasks/${task.id}`}
                             className="flex cursor-pointer items-center justify-between gap-2 rounded bg-slate-50 p-1.5 transition-colors hover:bg-brand-50/60"
                           >
                             <div className="min-w-0">
-                              <div className="truncate font-medium text-text-primary">
+                              <div className="line-clamp-2 text-sm font-medium text-text-primary [overflow-wrap:anywhere]">
                                 [{task.code}] {task.title}
                               </div>
                               <TaskCreatorName task={task} />
                             </div>
                             <StatusBadge status={task.status} />
-                          </div>
+                          </Link>
                         ))}
                       </div>
                     ))
@@ -360,19 +354,19 @@ export function StaffDashboard() {
 
           {/* Khu vực Việc cá nhân (Tách riêng có nhãn Riêng tư) */}
           <Card className="border-slate-300">
-            <CardHeader className="flex flex-row items-center justify-between pb-3">
+            <CardHeader className="flex flex-wrap items-center justify-between gap-2 pb-3">
               <div>
                 <CardTitle className="flex items-center gap-2">
                   <User className="w-4 h-4 text-slate-700" />
                   Việc cá nhân của tôi ({personalTasks.length})
                 </CardTitle>
-                <CardDescription className="flex items-center gap-1 text-[11px] text-slate-600">
-                  <Lock className="w-3 h-3 text-slate-500" /> Nhãn Riêng tư • Không tính KPI đơn vị
+                <CardDescription className="flex items-center gap-1 text-xs text-slate-600">
+                  <Lock className="w-3 h-3 text-slate-500" /> Riêng tư, không tính vào báo cáo của phòng
                 </CardDescription>
               </div>
               <Link to="/personal-tasks">
                 <Button variant="ghost" size="sm" className="text-xs text-slate-700">
-                  Mở rộng <ChevronRight className="w-3.5 h-3.5" />
+                  Xem tất cả <ChevronRight className="w-3.5 h-3.5" />
                 </Button>
               </Link>
             </CardHeader>
@@ -391,21 +385,20 @@ export function StaffDashboard() {
               ) : (
                 <div className="space-y-2">
                   {personalTasks.slice(0, 3).map((pt) => (
-                    <div
-                      key={pt.id}
-                      onClick={() => navigate(`/tasks/${pt.id}`)}
+                    <Link
+                      key={pt.id} to={`/tasks/${pt.id}`}
                       className="p-2.5 rounded-btn bg-slate-50 border border-border/80 hover:bg-slate-100 cursor-pointer flex items-center justify-between transition-colors text-xs"
                     >
                       <div className="min-w-0 flex-1 mr-2">
                         <div className="font-semibold text-text-primary truncate">
                           {pt.title}
                         </div>
-                        <div className="text-[11px] text-text-muted">
+                        <div className="text-xs text-text-muted">
                           {pt.dueAt ? formatRelativeVN(pt.dueAt) : "Không có hạn"}
                         </div>
                       </div>
                       <StatusBadge status={pt.status} />
-                    </div>
+                    </Link>
                   ))}
 
                   <div className="pt-2 text-center">

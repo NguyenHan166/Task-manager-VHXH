@@ -119,9 +119,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Search state & popover
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<Task[]>([]);
+  const [searchFailed, setSearchFailed] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (mobileSearchOpen) searchInputRef.current?.focus();
+  }, [mobileSearchOpen]);
   const searchContainerRef = useRef<HTMLDivElement>(null);
 
   // Notification dropdown
@@ -204,12 +209,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Quick search handler
   useEffect(() => {
     if (!searchQuery.trim() || !currentUser) {
+      setShowSearchDropdown(false);
       setSearchResults([]);
       setIsSearching(false);
       return;
     }
 
+    let active = true;
     const timer = setTimeout(async () => {
+      setSearchFailed(false);
       setIsSearching(true);
       try {
         if (isMockMode) {
@@ -222,18 +230,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             const matchText = task.code.toLowerCase().includes(q) || task.title.toLowerCase().includes(q) || task.deliverable.toLowerCase().includes(q);
             return matchText && canSeeTask(task, currentUser, participants);
           });
+          if (!active) return;
           setSearchResults(matched.slice(0, 6));
         } else {
           const page = await httpRepository.queryTasks({ search: searchQuery.trim(), page: 1, pageSize: 6, sortBy: "UPDATED_AT", sortDirection: "DESC" });
+          if (!active) return;
           setSearchResults(page.items);
         }
-        setShowSearchDropdown(true);
+      } catch {
+        if (!active) return;
+        setSearchResults([]);
+        setSearchFailed(true);
       } finally {
-        setIsSearching(false);
+        if (active) {
+          setIsSearching(false);
+          if (searchContainerRef.current?.contains(document.activeElement)) setShowSearchDropdown(true);
+        }
       }
     }, 200);
 
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [searchQuery, currentUser]);
 
   const handleSelectTask = (taskId: string) => {
@@ -353,7 +372,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="font-bold text-sm tracking-tight text-text-primary truncate">
                 HanTask
               </div>
-              <div className="text-[11px] text-text-secondary truncate">
+              <div className="text-xs text-text-secondary truncate">
                 A product by HanSYS
               </div>
             </div>
@@ -414,7 +433,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
                 {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
                 {!sidebarCollapsed && getNavCount(item.path) !== undefined && (
-                  <span className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-semibold tabular-nums ${isActive ? "bg-white/15 text-white" : "bg-slate-100 text-text-primary/80 group-hover:bg-brand-50 group-hover:text-brand-700"}`}>
+                  <span className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-xs font-semibold tabular-nums ${isActive ? "bg-white/15 text-white" : "bg-slate-100 text-text-primary/80 group-hover:bg-brand-50 group-hover:text-brand-700"}`}>
                     {getNavCount(item.path)}
                   </span>
                 )}
@@ -460,7 +479,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="text-xs font-semibold text-text-primary truncate">
                 {currentUser?.displayName}
               </div>
-              <div className="text-[10px] text-text-muted flex items-center gap-1">
+              <div className="text-xs text-text-muted flex items-center gap-1">
                 {isSystemAdmin ? (
                   <span className="text-violet-700 font-semibold flex items-center gap-0.5">
                     <Shield className="w-2.5 h-2.5" /> Quản trị hệ thống
@@ -508,17 +527,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Top bar */}
         <header className="h-16 bg-surface/78 backdrop-blur-sm border-b border-border flex items-center justify-between px-3 sm:px-6 z-30 sticky top-0 shadow-2xs">
           {/* Left: Mobile hamburger & Global Search */}
-          <div className="flex items-center gap-3 flex-1 min-w-0 mr-2 sm:mr-4">
+          <div className="flex items-center gap-1 sm:gap-3 flex-1 min-w-0 mr-1 sm:mr-4">
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               aria-label={mobileMenuOpen ? "Đóng menu điều hướng" : "Mở menu điều hướng"}
-              className="lg:hidden p-2 rounded-btn text-text-secondary hover:bg-slate-100 shrink-0"
+              className="lg:hidden p-3 rounded-btn text-text-secondary hover:bg-slate-100 shrink-0"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
 
-            {/* Desktop Search Input with Results Popover */}
-            <div ref={searchContainerRef} className="relative hidden sm:block w-72 lg:w-80">
+            {/* Quick search on desktop and mobile */}
+            <div ref={searchContainerRef}
+              className={mobileSearchOpen ? "absolute inset-x-3 top-2.5 z-10 bg-white sm:relative sm:inset-auto sm:w-72" : "relative hidden sm:block sm:min-w-0 sm:w-72 lg:w-80"}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  setShowSearchDropdown(false);
+                  setMobileSearchOpen(false);
+                }
+              }}
+            >
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
               <input
                 type="text"
@@ -527,37 +554,47 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 onFocus={() => {
                   if (searchResults.length > 0) setShowSearchDropdown(true);
                 }}
-                placeholder="Tìm nhanh theo mã việc (CV-) hoặc tên..."
-                className="w-full h-9 pl-9 pr-8 rounded-btn bg-slate-50 border border-border text-xs text-text-primary placeholder:text-text-muted focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-700"
+                ref={searchInputRef}
+                aria-label="Tìm nhanh công việc"
+                placeholder="Tìm theo mã hoặc tên việc"
+                className="w-full h-11 pl-9 pr-24 sm:pr-10 rounded-btn bg-slate-50 border border-slate-300 text-base sm:text-sm text-text-primary placeholder:text-text-muted focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-700"
               />
               {searchQuery && (
                 <button
                   onClick={() => setSearchQuery("")}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary"
+                  aria-label="Xóa từ khóa"
+                  className="absolute right-14 sm:right-0 top-1/2 grid h-10 w-10 place-items-center -translate-y-1/2 text-text-muted hover:text-text-primary"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
               )}
 
+              <button type="button" className="absolute right-0 top-0 h-11 px-2 font-semibold text-brand-700 sm:hidden"
+                onClick={() => { setMobileSearchOpen(false); setSearchQuery(""); }}>
+                Hủy
+              </button>
+
               {/* Search Results Popover */}
               {showSearchDropdown && (
-                <div className="absolute left-0 top-11 w-96 bg-surface border border-border rounded-card shadow-xl p-2 z-50 animate-scale-up text-xs">
-                  <div className="px-2 py-1 text-[11px] font-semibold text-text-muted uppercase tracking-wider flex items-center justify-between">
+                <div className="absolute left-0 top-12 w-full sm:w-96 max-h-[65dvh] overflow-y-auto bg-surface border border-border rounded-card shadow-xl p-2 z-50 animate-scale-up text-sm">
+                  <div className="px-2 py-1 text-xs font-semibold text-text-muted uppercase tracking-wider flex items-center justify-between">
                     <span>Kết quả tìm kiếm ({searchResults.length})</span>
                     {isSearching && <span className="text-brand-700 animate-pulse">Đang tìm...</span>}
                   </div>
 
-                  {searchResults.length === 0 ? (
+                  {searchFailed ? (
+                    <div role="alert" className="p-3 text-danger">Không thể tìm kiếm lúc này. Vui lòng thử lại.</div>
+                  ) : searchResults.length === 0 ? (
                     <div className="p-4 text-center text-text-muted">
                       Không tìm thấy công việc nào phù hợp (hoặc bạn không có quyền xem).
                     </div>
                   ) : (
                     <div className="divide-y divide-border/60 max-h-72 overflow-y-auto">
                       {searchResults.map((task) => (
-                        <div
+                        <button type="button"
                           key={task.id}
                           onClick={() => handleSelectTask(task.id)}
-                          className="p-2 hover:bg-brand-50/60 rounded cursor-pointer transition-colors space-y-1"
+                          className="block w-full text-left p-2 hover:bg-brand-50/60 rounded cursor-pointer transition-colors space-y-1"
                         >
                           <div className="flex items-center justify-between gap-1.5">
                             <span className="font-mono font-bold text-text-primary">
@@ -570,10 +607,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           <div className="font-medium text-text-primary line-clamp-1">
                             {task.title}
                           </div>
-                          <div className="text-[10px] text-text-muted line-clamp-1">
+                          <div className="text-xs text-text-muted line-clamp-1">
                             {task.deliverable}
                           </div>
-                        </div>
+                        </button>
                       ))}
                     </div>
                   )}
@@ -585,7 +622,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               onClick={() => setMobileSearchOpen(!mobileSearchOpen)}
               aria-label="Mở tìm kiếm nhanh"
-              className="sm:hidden p-2 text-text-secondary hover:bg-slate-100 rounded-btn"
+              className="sm:hidden grid h-11 w-11 shrink-0 place-items-center text-text-secondary hover:bg-slate-100 rounded-btn"
             >
               <Search className="w-4 h-4" />
             </button>
@@ -598,11 +635,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => setShowInstallModal(true)}
-                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-2.5 sm:px-3 text-xs sm:text-sm font-semibold text-brand-700 transition-colors hover:bg-brand-100 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-100"
+                className="inline-flex min-w-11 h-11 items-center justify-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-2.5 sm:px-3 text-xs sm:text-sm font-semibold text-brand-700 transition-colors hover:bg-brand-100 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-100"
                 title="Cài đặt ứng dụng HanTask"
               >
                 <Download className="h-4 w-4 shrink-0" />
-                <span>Cài đặt</span>
+                <span className="max-[480px]:sr-only">Cài ứng dụng</span>
               </button>
             )}
 
@@ -625,7 +662,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 aria-label={unreadCount > 0 ? `Thông báo hệ thống, ${unreadCount} chưa đọc` : "Thông báo hệ thống"}
                 aria-expanded={showNotifDropdown}
                 aria-controls={showNotifDropdown ? "notification-popover" : undefined}
-                className={`relative inline-flex h-10 items-center gap-2 rounded-xl border px-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-100 ${
+                className={`relative inline-flex h-11 min-w-11 items-center justify-center gap-2 rounded-xl border px-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-100 ${
                   unreadCount > 0
                     ? "border-brand-700 bg-brand-700 text-white shadow-sm shadow-brand-900/15 hover:bg-brand-800"
                     : "border-border bg-surface text-text-secondary hover:border-brand-200 hover:bg-brand-50 hover:text-brand-700"
@@ -635,7 +672,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <Bell className="h-[18px] w-[18px]" aria-hidden="true" />
                 <span className="hidden sm:inline">Thông báo</span>
                 {unreadCount > 0 && (
-                  <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1.5 text-[11px] font-bold leading-none text-white ring-2 ring-white">
+                  <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1.5 text-xs font-bold leading-none text-white ring-2 ring-white">
                     {unreadCount > 99 ? "99+" : unreadCount}
                   </span>
                 )}
@@ -666,14 +703,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div ref={userMenuRef} className="relative">
               <button
                 onClick={() => setShowUserDropdown(!showUserDropdown)}
-                className="flex items-center gap-2 p-1 sm:pl-2.5 sm:pr-2 sm:py-1 rounded-btn hover:bg-slate-100 transition-colors border border-transparent hover:border-border"
+                aria-label={"Tài khoản " + currentUser?.displayName}
+                aria-expanded={showUserDropdown}
+                className="flex min-h-11 min-w-11 items-center justify-center gap-2 p-1 sm:pl-2.5 sm:pr-2 sm:py-1 rounded-btn hover:bg-slate-100 transition-colors border border-transparent hover:border-border"
               >
                 <UserAvatar user={currentUser} size="sm" showRoleBadge />
-                <div className="hidden md:block text-left text-xs leading-tight">
+                <div className="hidden md:block lg:hidden xl:block text-left text-sm leading-tight">
                   <div className="font-semibold text-text-primary truncate max-w-[120px]">
                     {currentUser?.displayName}
                   </div>
-                  <div className="text-[10px] text-text-muted">
+                  <div className="text-xs text-text-muted">
                     {isSystemAdmin ? "Quản trị hệ thống" : isManager ? "Trưởng phòng" : isDeputy ? "Phó phòng" : "Chuyên viên"}
                   </div>
                 </div>
@@ -688,7 +727,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <div className="font-bold text-text-primary text-sm">
                       {currentUser?.displayName}
                     </div>
-                    <div className="text-[11px] text-text-muted">
+                    <div className="text-xs text-text-muted">
                       {currentUser?.jobTitle} •{" "}
                       <span className={isSystemAdmin ? "text-violet-700 font-semibold" : isManager ? "text-emerald-700 font-semibold" : isDeputy ? "text-indigo-700 font-semibold" : "text-blue-700 font-semibold"}>
                         {isSystemAdmin ? "Quản trị hệ thống" : isManager ? "Trưởng phòng" : isDeputy ? "Phó phòng" : "Chuyên viên"}
@@ -708,7 +747,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </Link>
 
                     {isMockMode ? <div className="pt-2 border-t border-border/60">
-                      <div className="text-[10px] font-bold text-text-muted uppercase tracking-wider px-2.5 mb-1.5">
+                      <div className="text-xs font-bold text-text-muted uppercase tracking-wider px-2.5 mb-1.5">
                         Đổi tài khoản demo:
                       </div>
                       <div className="space-y-0.5">
@@ -757,35 +796,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        {/* Mobile Search Overlay Bar */}
-        {mobileSearchOpen && (
-          <div className="sm:hidden bg-surface/78 backdrop-blur-sm border-b border-border p-3 flex items-center gap-2 z-20">
-            <Search className="w-4 h-4 text-text-muted shrink-0" />
-            <input
-              type="text"
-              autoFocus
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm theo mã việc hoặc tên..."
-              className="flex-1 h-9 px-2 rounded-btn bg-slate-50 border border-border text-xs text-text-primary focus:outline-none focus:ring-1 focus:ring-brand-700"
-            />
-            <button
-              onClick={() => {
-                setMobileSearchOpen(false);
-                setSearchQuery("");
-              }}
-              className="text-xs text-text-muted hover:text-text-primary px-1"
-            >
-              Hủy
-            </button>
-          </div>
-        )}
-
         {/* Mobile Navigation Drawer */}
         {mobileMenuOpen && (
           <div className="lg:hidden sticky top-16 z-20 max-h-[calc(100dvh-4rem)] overflow-y-auto bg-surface/90 backdrop-blur-sm border-b border-border p-4 space-y-1 shadow-lg">
-            <div className="text-[10px] font-bold text-text-muted uppercase tracking-wider px-3 mb-2">
-              {isSystemAdmin ? "Quản trị hệ thống" : isManager ? "Quản trị & Điều hành (Manager)" : isDeputy ? "Điều hành & Phê duyệt" : "Không gian Chuyên viên (Staff)"}
+            <div className="text-xs font-bold text-text-muted uppercase tracking-wider px-3 mb-2">
+              {isSystemAdmin ? "Quản trị hệ thống" : isManager ? "Quản trị & Điều hành" : isDeputy ? "Điều hành & Phê duyệt" : "Không gian Chuyên viên"}
             </div>
 
             {currentNavItems.map((item) => {
@@ -811,7 +826,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </span>
                   <span className="min-w-0 flex-1 truncate">{item.label}</span>
                   {getNavCount(item.path) !== undefined && (
-                    <span className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-[10px] font-semibold tabular-nums ${isActive ? "bg-white/15 text-white" : "bg-slate-100 text-text-primary/80 group-hover:bg-brand-50 group-hover:text-brand-700"}`}>
+                    <span className={`ml-auto inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-xs font-semibold tabular-nums ${isActive ? "bg-white/15 text-white" : "bg-slate-100 text-text-primary/80 group-hover:bg-brand-50 group-hover:text-brand-700"}`}>
                       {getNavCount(item.path)}
                     </span>
                   )}

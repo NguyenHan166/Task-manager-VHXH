@@ -26,7 +26,7 @@ import {
   PlusCircle,
   Lock,
   Edit2,
-  Trash2,
+  EyeOff,
   CheckCircle2,
   Play,
   RotateCcw,
@@ -129,7 +129,7 @@ export function PersonalTasksPage() {
         currentUser.id,
         `Chuyển trạng thái việc cá nhân sang ${newStatus}`
       );
-      showToast(`Đã chuyển việc [${task.code}] sang ${newStatus}`, "success");
+      showToast(`Đã ${task.status === "DONE" ? "mở lại" : newStatus === "DONE" ? "hoàn thành" : "bắt đầu"} việc [${task.code}]`, "success");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Thao tác thất bại";
       showToast(msg, "error");
@@ -272,7 +272,7 @@ export function PersonalTasksPage() {
             </div>
           )}
           {t.deliverable && (
-            <div className="text-[11px] text-text-muted italic">
+            <div className="text-xs text-text-muted italic">
               Đầu ra: {t.deliverable}
             </div>
           )}
@@ -312,7 +312,7 @@ export function PersonalTasksPage() {
               variant="outline"
               size="sm"
               disabled={busyTaskId !== null}
-              className="h-7 px-2 text-xs gap-1 text-brand-700 hover:bg-brand-50"
+              className="min-h-11 px-2.5 text-sm gap-1 text-brand-700 hover:bg-brand-50"
               onClick={() => handleQuickStatus(t, "IN_PROGRESS")}
             >
               <Play className="w-3 h-3" /> Bắt đầu
@@ -323,7 +323,7 @@ export function PersonalTasksPage() {
               variant="outline"
               size="sm"
               disabled={busyTaskId !== null}
-              className="h-7 px-2 text-xs gap-1 text-emerald-700 hover:bg-emerald-50"
+              className="min-h-11 px-2.5 text-sm gap-1 text-emerald-700 hover:bg-emerald-50"
               onClick={() => handleQuickStatus(t, "DONE")}
             >
               <CheckCircle2 className="w-3 h-3" /> Hoàn thành
@@ -334,7 +334,7 @@ export function PersonalTasksPage() {
               variant="outline"
               size="sm"
               disabled={busyTaskId !== null}
-              className="h-7 px-2 text-xs gap-1 text-slate-600 hover:bg-slate-50"
+              className="min-h-11 px-2.5 text-sm gap-1 text-slate-600 hover:bg-slate-50"
               onClick={() => handleQuickStatus(t, "IN_PROGRESS")}
             >
               <RotateCcw className="w-3 h-3" /> Mở lại
@@ -343,17 +343,17 @@ export function PersonalTasksPage() {
 
           {t.status !== "DONE" && t.status !== "CANCELLED" && <><button
             onClick={() => openEditModal(t)}
-            title="Sửa thông tin"
-            className="p-1.5 text-text-muted hover:text-brand-700 rounded hover:bg-slate-100 transition-colors"
+            title="Sửa thông tin" aria-label={"Sửa việc " + t.code}
+            className="grid h-11 w-11 shrink-0 place-items-center text-text-secondary hover:text-brand-700 rounded hover:bg-slate-100 transition-colors"
           >
-            <Edit2 className="w-3.5 h-3.5" />
+            <Edit2 className="w-4 h-4" />
           </button>
           <button
             onClick={() => setDeletingTask(t)}
-            title="Xóa công việc"
-            className="p-1.5 text-text-muted hover:text-danger-600 rounded hover:bg-red-50 transition-colors"
+            title="Ẩn công việc" aria-label={"Ẩn việc " + t.code}
+            className="grid h-11 w-11 shrink-0 place-items-center text-text-secondary hover:text-danger-600 rounded hover:bg-red-50 transition-colors"
           >
-            <Trash2 className="w-3.5 h-3.5" />
+            <EyeOff className="w-4 h-4" />
           </button></>}
         </div>
       ),
@@ -366,11 +366,11 @@ export function PersonalTasksPage() {
         <Breadcrumb items={[{ label: "Việc cá nhân" }]} />
 
         <PageHeader
-          title="Việc cá nhân (Personal Tasks)"
-          subtitle="Không gian công việc riêng tư của bạn. Không tính vào KPI đơn vị và Trưởng phòng hoặc nhân viên khác không thể xem."
+          title="Việc cá nhân"
+          subtitle="Chỉ bạn có thể xem các việc này. Việc cá nhân không tính vào kết quả của phòng."
           badge={
             <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200 flex items-center gap-1">
-              <Lock className="w-3.5 h-3.5" /> Riêng tư tuyệt đối
+              <Lock className="w-4 h-4" /> Riêng tư
             </span>
           }
           actions={
@@ -380,16 +380,16 @@ export function PersonalTasksPage() {
               className="gap-1.5"
               onClick={() => setIsCreateOpen(true)}
             >
-              <PlusCircle className="w-3.5 h-3.5" /> Thêm việc cá nhân
+              <PlusCircle className="w-4 h-4" /> Thêm việc cá nhân
             </Button>
           }
         />
 
         {/* Status filter tabs */}
-        <div className="flex items-center gap-2 border-b border-border/80 pb-2">
+        <div className="flex flex-wrap items-center gap-2 border-b border-border/80 pb-2">
           <button
             onClick={() => setStatusFilter("ALL")}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+            className={`min-h-10 px-2.5 py-1.5 text-sm font-semibold rounded-md transition-colors ${
               statusFilter === "ALL"
                 ? "bg-brand-50 text-brand-700 font-bold"
                 : "text-text-secondary hover:text-text-primary hover:bg-slate-100"
@@ -399,7 +399,7 @@ export function PersonalTasksPage() {
           </button>
           <button
             onClick={() => setStatusFilter("ACTIVE")}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+            className={`min-h-10 px-2.5 py-1.5 text-sm font-semibold rounded-md transition-colors ${
               statusFilter === "ACTIVE"
                 ? "bg-brand-50 text-brand-700 font-bold"
                 : "text-text-secondary hover:text-text-primary hover:bg-slate-100"
@@ -409,7 +409,7 @@ export function PersonalTasksPage() {
           </button>
           <button
             onClick={() => setStatusFilter("DONE")}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+            className={`min-h-10 px-2.5 py-1.5 text-sm font-semibold rounded-md transition-colors ${
               statusFilter === "DONE"
                 ? "bg-brand-50 text-brand-700 font-bold"
                 : "text-text-secondary hover:text-text-primary hover:bg-slate-100"
@@ -436,14 +436,14 @@ export function PersonalTasksPage() {
                 size="sm"
                 onClick={() => setIsCreateOpen(true)}
               >
-                <PlusCircle className="w-3.5 h-3.5 mr-1" /> Tạo việc cá nhân đầu tiên
+                <PlusCircle className="w-4 h-4 mr-1" /> Tạo việc cá nhân đầu tiên
               </Button>
             }
           />
         ) : (
           <>
             {/* Desktop Table View */}
-            <div className="hidden md:block">
+            <div className="hidden xl:block">
               <DataTable
                 columns={columns}
                 data={filteredTasks}
@@ -453,7 +453,7 @@ export function PersonalTasksPage() {
             </div>
 
             {/* Mobile Cards List View */}
-            <div className="block md:hidden space-y-3">
+            <div className="block xl:hidden space-y-3">
               {filteredTasks.map((t) => {
                 const isExpanded = expandedTaskIds.has(t.id);
                 const isOverdue = t.dueAt && t.status !== "DONE" && new Date(t.dueAt) < new Date();
@@ -464,13 +464,13 @@ export function PersonalTasksPage() {
                     className="p-3.5 bg-surface rounded-card border border-border shadow-xs space-y-2.5"
                   >
                     {/* Top: Code & Badges */}
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                         <span className="font-mono font-bold text-xs bg-slate-100 text-text-primary px-2 py-0.5 rounded">
                           {t.code}
                         </span>
                         <PriorityBadge priority={t.priority} />
-                        {isOverdue && <OverdueBadge className="px-2 py-0.5 text-[10px]" />}
+                        {isOverdue && <OverdueBadge className="px-2 py-0.5 text-xs" />}
                       </div>
                       <StatusBadge status={t.status} />
                     </div>
@@ -478,14 +478,14 @@ export function PersonalTasksPage() {
                     {/* Title */}
                     <Link
                       to={`/tasks/${t.id}`}
-                      className="font-bold text-sm text-text-primary hover:text-brand-700 block leading-snug"
+                      className="font-bold text-base text-text-primary hover:text-brand-700 block leading-snug [overflow-wrap:anywhere]"
                     >
                       {t.title}
                     </Link>
 
                     {/* Due Date Row */}
                     <div className="flex items-center justify-between text-xs text-text-secondary pt-0.5">
-                      <span className="text-[11px] text-text-muted">Hạn thực hiện:</span>
+                      <span className="text-xs text-text-muted">Hạn thực hiện:</span>
                       <div className="text-right">
                         <span
                           className={`font-medium ${
@@ -495,7 +495,7 @@ export function PersonalTasksPage() {
                           {t.dueAt ? formatDateTimeVN(t.dueAt) : "Không có hạn"}
                         </span>
                         {t.dueAt && (
-                          <span className="text-[10px] text-text-muted block">
+                          <span className="text-xs text-text-muted block">
                             {formatRelativeVN(t.dueAt)}
                           </span>
                         )}
@@ -507,7 +507,7 @@ export function PersonalTasksPage() {
                       <button
                         type="button"
                         onClick={() => toggleExpand(t.id)}
-                        className="w-full pt-1.5 border-t border-border/70 flex items-center justify-between text-xs text-brand-700 font-medium hover:text-brand-800 transition-colors"
+                        className="w-full min-h-11 pt-1.5 border-t border-border/70 flex items-center justify-between text-xs text-brand-700 font-medium hover:text-brand-800 transition-colors"
                       >
                         <span>{isExpanded ? "Thu gọn ghi chú" : "Xem chi tiết nội dung & ghi chú"}</span>
                         {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -519,7 +519,7 @@ export function PersonalTasksPage() {
                       <div className="pt-2 border-t border-dashed border-border/70 space-y-2 text-xs bg-slate-50 p-2.5 rounded-lg">
                         {t.description && (
                           <div>
-                            <span className="font-semibold text-text-secondary block text-[11px] mb-0.5">
+                            <span className="font-semibold text-text-secondary block text-xs mb-0.5">
                               Mô tả:
                             </span>
                             <span className="text-text-primary whitespace-pre-line">{t.description}</span>
@@ -527,7 +527,7 @@ export function PersonalTasksPage() {
                         )}
                         {t.deliverable && (
                           <div>
-                            <span className="font-semibold text-text-secondary block text-[11px] mb-0.5">
+                            <span className="font-semibold text-text-secondary block text-xs mb-0.5">
                               Đầu ra cần đạt:
                             </span>
                             <span className="text-text-primary italic">{t.deliverable}</span>
@@ -537,17 +537,17 @@ export function PersonalTasksPage() {
                     )}
 
                     {/* Quick Actions Footer */}
-                    <div className="pt-2 border-t border-border/70 flex items-center justify-between gap-2">
+                    <div className="pt-2 border-t border-border/70 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5">
                         {t.status === "TODO" && (
                           <Button
                             variant="outline"
                             size="sm"
                             disabled={busyTaskId !== null}
-                            className="h-8 px-2.5 text-xs gap-1 text-brand-700 hover:bg-brand-50"
+                            className="min-h-11 px-2.5 text-sm gap-1 text-brand-700 hover:bg-brand-50"
                             onClick={() => handleQuickStatus(t, "IN_PROGRESS")}
                           >
-                            <Play className="w-3.5 h-3.5" /> Bắt đầu
+                            <Play className="w-4 h-4" /> Bắt đầu
                           </Button>
                         )}
                         {t.status === "IN_PROGRESS" && (
@@ -555,10 +555,10 @@ export function PersonalTasksPage() {
                             variant="outline"
                             size="sm"
                             disabled={busyTaskId !== null}
-                            className="h-8 px-2.5 text-xs gap-1 text-emerald-700 hover:bg-emerald-50"
+                            className="min-h-11 px-2.5 text-sm gap-1 text-emerald-700 hover:bg-emerald-50"
                             onClick={() => handleQuickStatus(t, "DONE")}
                           >
-                            <CheckCircle2 className="w-3.5 h-3.5" /> Hoàn thành
+                            <CheckCircle2 className="w-4 h-4" /> Hoàn thành
                           </Button>
                         )}
                         {t.status === "DONE" && (
@@ -566,10 +566,10 @@ export function PersonalTasksPage() {
                             variant="outline"
                             size="sm"
                             disabled={busyTaskId !== null}
-                            className="h-8 px-2.5 text-xs gap-1 text-slate-600 hover:bg-slate-50"
+                            className="min-h-11 px-2.5 text-sm gap-1 text-slate-600 hover:bg-slate-50"
                             onClick={() => handleQuickStatus(t, "IN_PROGRESS")}
                           >
-                            <RotateCcw className="w-3.5 h-3.5" /> Mở lại
+                            <RotateCcw className="w-4 h-4" /> Mở lại
                           </Button>
                         )}
                       </div>
@@ -577,17 +577,17 @@ export function PersonalTasksPage() {
                       <div className="flex items-center gap-1">
                         {t.status !== "DONE" && t.status !== "CANCELLED" && <><button
                           onClick={() => openEditModal(t)}
-                          title="Sửa thông tin"
-                          className="p-2 text-text-muted hover:text-brand-700 rounded-btn hover:bg-slate-100 transition-colors"
+                          title="Sửa thông tin" aria-label={"Sửa việc " + t.code}
+                          className="grid h-11 w-11 shrink-0 place-items-center text-text-secondary hover:text-brand-700 rounded-btn hover:bg-slate-100 transition-colors"
                         >
                           <Edit2 className="w-4 h-4" />
                         </button>
                         <button
                           onClick={() => setDeletingTask(t)}
-                          title="Xóa công việc"
-                          className="p-2 text-text-muted hover:text-danger-600 rounded-btn hover:bg-red-50 transition-colors"
+                          title="Ẩn công việc" aria-label={"Ẩn việc " + t.code}
+                          className="grid h-11 w-11 shrink-0 place-items-center text-text-secondary hover:text-danger-600 rounded-btn hover:bg-red-50 transition-colors"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <EyeOff className="w-4 h-4" />
                         </button></>}
                       </div>
                     </div>
@@ -610,45 +610,45 @@ export function PersonalTasksPage() {
         >
           <div className="space-y-4 pt-1">
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-text-secondary">
+              <label htmlFor="personal-new-title" className="text-sm font-semibold text-text-primary">
                 Tiêu đề việc cá nhân <span className="text-danger-600">*</span>
               </label>
-              <Input
+              <Input id="personal-new-title"
                 placeholder="VD: Chuẩn bị slide báo cáo, ôn tập quy chế..."
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4">
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-text-secondary">
+                <label htmlFor="personal-new-priority" className="text-sm font-semibold text-text-primary">
                   Mức độ ưu tiên
                 </label>
-                <Select
+                <Select id="personal-new-priority"
                   value={newPriority}
                   onChange={(e) => setNewPriority(e.target.value as TaskPriority)}
                 >
-                  <option value="LOW">Thấp (LOW)</option>
-                  <option value="NORMAL">Bình thường (NORMAL)</option>
-                  <option value="HIGH">Cao (HIGH)</option>
-                  <option value="URGENT">Khẩn cấp (URGENT)</option>
+                  <option value="LOW">Thấp</option>
+                  <option value="NORMAL">Bình thường</option>
+                  <option value="HIGH">Cao</option>
+                  <option value="URGENT">Khẩn cấp</option>
                 </Select>
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-text-secondary">
+                <label htmlFor="personal-new-date" className="text-sm font-semibold text-text-primary">
                   Hạn hoàn thành (Tùy chọn)
                 </label>
-                <div className="flex gap-2">
-                  <Input
+                <div className="grid gap-2 min-[425px]:grid-cols-[1fr_8rem]">
+                  <Input id="personal-new-date"
                     type="date"
                     value={newDueDate}
                     onChange={(e) => setNewDueDate(e.target.value)}
                   />
                   <Input
-                    type="time"
-                    className="w-24"
+                    type="time" aria-label="Giờ hoàn thành"
+                    className="w-full"
                     value={newDueTime}
                     onChange={(e) => setNewDueTime(e.target.value)}
                   />
@@ -657,10 +657,10 @@ export function PersonalTasksPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-text-secondary">
+              <label htmlFor="personal-new-output" className="text-sm font-semibold text-text-primary">
                 Kết quả mong đợi / Đầu ra ghi chú
               </label>
-              <Input
+              <Input id="personal-new-output"
                 placeholder="VD: Slide PPT hoàn chỉnh, tài liệu tổng hợp..."
                 value={newDeliverable}
                 onChange={(e) => setNewDeliverable(e.target.value)}
@@ -668,10 +668,10 @@ export function PersonalTasksPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-text-secondary">
+              <label htmlFor="personal-new-description" className="text-sm font-semibold text-text-primary">
                 Chi tiết ghi chú
               </label>
-              <Textarea
+              <Textarea id="personal-new-description"
                 rows={3}
                 placeholder="Ghi chú thêm các đường dẫn, tài liệu liên quan..."
                 value={newDesc}
@@ -693,53 +693,53 @@ export function PersonalTasksPage() {
         >
           <div className="space-y-4 pt-1">
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-text-secondary">
+              <label htmlFor="personal-edit-title" className="text-sm font-semibold text-text-primary">
                 Tiêu đề công việc <span className="text-danger-600">*</span>
               </label>
-              <Input
+              <Input id="personal-edit-title"
                 value={editTitle}
                 onChange={(e) => setEditTitle(e.target.value)}
               />
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-text-secondary">
+              <label htmlFor="personal-edit-priority" className="text-sm font-semibold text-text-primary">
                 Mức độ ưu tiên
               </label>
-              <Select
+              <Select id="personal-edit-priority"
                 value={editPriority}
                 onChange={(e) => setEditPriority(e.target.value as TaskPriority)}
               >
-                <option value="LOW">Thấp (LOW)</option>
-                <option value="NORMAL">Bình thường (NORMAL)</option>
-                <option value="HIGH">Cao (HIGH)</option>
-                <option value="URGENT">Khẩn cấp (URGENT)</option>
+                <option value="LOW">Thấp</option>
+                <option value="NORMAL">Bình thường</option>
+                <option value="HIGH">Cao</option>
+                <option value="URGENT">Khẩn cấp</option>
               </Select>
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-text-secondary">
+              <label htmlFor="personal-edit-output" className="text-sm font-semibold text-text-primary">
                 Kết quả mong đợi
               </label>
-              <Input
+              <Input id="personal-edit-output"
                 value={editDeliverable}
                 onChange={(e) => setEditDeliverable(e.target.value)}
               />
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-text-secondary">Hạn hoàn thành (tùy chọn)</label>
-              <div className="flex gap-2">
-                <Input type="date" value={editDueDate} onChange={(e) => setEditDueDate(e.target.value)} />
-                <Input type="time" className="w-28" value={editDueTime} onChange={(e) => setEditDueTime(e.target.value)} />
+              <label htmlFor="personal-edit-date" className="text-sm font-semibold text-text-primary">Hạn hoàn thành (tùy chọn)</label>
+              <div className="grid gap-2 min-[425px]:grid-cols-[1fr_8rem]">
+                <Input id="personal-edit-date" type="date" value={editDueDate} onChange={(e) => setEditDueDate(e.target.value)} />
+                <Input type="time" aria-label="Giờ hoàn thành" className="w-full" value={editDueTime} onChange={(e) => setEditDueTime(e.target.value)} />
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-text-secondary">
+              <label htmlFor="personal-edit-description" className="text-sm font-semibold text-text-primary">
                 Ghi chú chi tiết
               </label>
-              <Textarea
+              <Textarea id="personal-edit-description"
                 rows={3}
                 value={editDesc}
                 onChange={(e) => setEditDesc(e.target.value)}

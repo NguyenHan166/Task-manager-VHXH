@@ -372,7 +372,7 @@ export function DatePicker({
               setOpen(false);
             }
           }}
-          className={`h-full min-w-0 flex-1 border-0 bg-transparent p-0 font-medium text-text-primary outline-none placeholder:font-normal placeholder:text-text-muted focus:ring-0 ${isSmall ? "text-xs" : "text-sm"}`}
+          className={`h-full min-w-0 flex-1 border-0 bg-transparent p-0 font-medium text-text-primary outline-none placeholder:font-normal placeholder:text-text-muted focus:ring-0 ${isSmall ? "text-sm" : "text-base sm:text-sm"}`}
         />
         <button
           type="button"
@@ -392,7 +392,7 @@ export function DatePicker({
         <p
           id={errorId}
           role="alert"
-          className="mt-1 text-[10px] font-medium text-danger"
+          className="mt-1 text-xs font-medium text-danger"
         >
           {inputError}
         </p>
@@ -429,7 +429,7 @@ export function DatePicker({
                   ),
                 )
               }
-              className="flex h-9 w-9 items-center justify-center rounded-lg text-text-secondary transition hover:bg-brand-50 hover:text-brand-700 disabled:cursor-not-allowed disabled:opacity-30"
+              className="flex h-10 w-10 items-center justify-center rounded-lg text-text-secondary transition hover:bg-brand-50 hover:text-brand-700 disabled:cursor-not-allowed disabled:opacity-30"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -437,7 +437,7 @@ export function DatePicker({
               <p className="text-sm font-semibold text-text-primary">
                 {calendarMonthLabel}
               </p>
-              <p className="mt-0.5 text-[10px] text-text-muted">
+              <p className="mt-0.5 text-xs text-text-muted">
                 Chọn {label.toLocaleLowerCase("vi-VN")}
               </p>
             </div>
@@ -454,7 +454,7 @@ export function DatePicker({
                   ),
                 )
               }
-              className="flex h-9 w-9 items-center justify-center rounded-lg text-text-secondary transition hover:bg-brand-50 hover:text-brand-700 disabled:cursor-not-allowed disabled:opacity-30"
+              className="flex h-10 w-10 items-center justify-center rounded-lg text-text-secondary transition hover:bg-brand-50 hover:text-brand-700 disabled:cursor-not-allowed disabled:opacity-30"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -464,7 +464,7 @@ export function DatePicker({
               type="button"
               disabled={!todayIsInRange}
               onClick={() => selectDate(today)}
-              className="rounded-md px-2 py-1 text-[11px] font-semibold text-brand-700 transition hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-40"
+              className="rounded-md min-h-10 px-2 py-1 text-xs font-semibold text-brand-700 transition hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-40"
             >
               Hôm nay
             </button>
@@ -473,7 +473,7 @@ export function DatePicker({
             {WEEKDAY_LABELS.map((weekday) => (
               <span
                 key={weekday}
-                className={`py-1 text-[10px] font-semibold ${weekday === "CN" ? "text-danger" : "text-text-muted"}`}
+                className={`py-1 text-xs font-semibold ${weekday === "CN" ? "text-danger" : "text-text-muted"}`}
               >
                 {weekday}
               </span>
@@ -500,14 +500,14 @@ export function DatePicker({
                   aria-pressed={isSelected}
                   disabled={Boolean(isDisabled)}
                   onClick={() => selectDate(day.value)}
-                  className={`aspect-square rounded-lg text-xs transition focus:outline-none focus:ring-2 focus:ring-brand-500 ${isSelected ? "bg-brand-700 font-semibold text-white shadow-sm" : isToday ? "border border-brand-300 bg-brand-50 font-semibold text-brand-800 hover:bg-brand-100" : day.isCurrentMonth ? "text-text-primary hover:bg-brand-50 hover:text-brand-800" : "text-text-muted/60 hover:bg-slate-50"} ${isDisabled ? "cursor-not-allowed opacity-30" : ""}`}
+                  className={`aspect-square min-h-9 rounded-lg text-sm transition focus:outline-none focus:ring-2 focus:ring-brand-500 ${isSelected ? "bg-brand-700 font-semibold text-white shadow-sm" : isToday ? "border border-brand-300 bg-brand-50 font-semibold text-brand-800 hover:bg-brand-100" : day.isCurrentMonth ? "text-text-primary hover:bg-brand-50 hover:text-brand-800" : "text-text-muted/60 hover:bg-slate-50"} ${isDisabled ? "cursor-not-allowed opacity-30" : ""}`}
                 >
                   {day.day}
                 </button>
               );
             })}
           </div>
-          <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/70 pt-2.5 text-[11px] text-text-secondary">
+          <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/70 pt-2.5 text-xs text-text-secondary">
             <span className="min-w-0 truncate">
               <span className="font-medium text-text-muted">Đang chọn:</span>{" "}
               {value ? selectedLabel : "Chưa chọn ngày"}
@@ -519,7 +519,7 @@ export function DatePicker({
                   onChange("");
                   setOpen(false);
                 }}
-                className="shrink-0 rounded-md px-2 py-1 font-semibold text-brand-700 transition hover:bg-brand-50"
+                className="shrink-0 rounded-md min-h-10 px-2 py-1 font-semibold text-brand-700 transition hover:bg-brand-50"
               >
                 Xóa ngày
               </button>

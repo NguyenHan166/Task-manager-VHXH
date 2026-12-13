@@ -443,12 +443,13 @@ export function TasksPage() {
               : "Danh sách công việc bạn được giao, cùng thực hiện hoặc đang theo dõi."
           }
           actions={
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               {/* List / Kanban View Switcher */}
-              <div className="flex items-center bg-slate-100 p-1 rounded-btn border border-border text-xs">
+              <div className="flex items-center bg-slate-100 p-1 rounded-btn border border-border text-sm">
                 <button
+                  aria-pressed={viewMode === "list"}
                   onClick={() => updateParams({ view: "list" })}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-btn font-semibold transition-colors ${
+                  className={`flex min-h-10 items-center gap-1.5 px-2 py-1.5 rounded-btn font-semibold transition-colors ${
                     viewMode === "list"
                       ? "bg-white text-brand-700 shadow-xs"
                       : "text-text-secondary hover:text-text-primary"
@@ -457,14 +458,15 @@ export function TasksPage() {
                   <LayoutList className="w-3.5 h-3.5" /> Danh sách
                 </button>
                 <button
+                  aria-pressed={viewMode === "kanban"}
                   onClick={() => updateParams({ view: "kanban" })}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-btn font-semibold transition-colors ${
+                  className={`flex min-h-10 items-center gap-1.5 px-2 py-1.5 rounded-btn font-semibold transition-colors ${
                     viewMode === "kanban"
                       ? "bg-white text-brand-700 shadow-xs"
                       : "text-text-secondary hover:text-text-primary"
                   }`}
                 >
-                  <Columns3 className="w-3.5 h-3.5" /> Bảng Kanban
+                  <Columns3 className="w-3.5 h-3.5" /> Bảng theo trạng thái
                 </button>
               </div>
 
@@ -490,7 +492,7 @@ export function TasksPage() {
               {pendingInvitations.map((invite) => (
                 <div key={invite.id} className="flex flex-col gap-3 rounded-lg border border-amber-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <div className="font-mono text-[11px] text-text-muted">{invite.task.code}</div>
+                    <div className="font-mono text-xs text-text-muted">{invite.task.code}</div>
                     <div className="text-sm font-semibold text-text-primary">{invite.task.title}</div>
                     <div className="text-xs text-text-secondary">Mời bởi {invite.task.creator.displayName} · {invite.role === 'COLLABORATOR' ? 'Người phối hợp' : 'Người theo dõi'}</div>
                   </div>
@@ -584,7 +586,7 @@ export function TasksPage() {
 
         {/* --- VIEW MODE 2: KANBAN VIEW --- */}
         {viewMode === "kanban" && (
-          <section className="space-y-3" aria-label="Bảng Kanban công việc" aria-busy={isLoading}>
+          <section className="space-y-3" aria-label="Bảng theo trạng thái công việc" aria-busy={isLoading}>
             <div className="flex flex-col gap-2 rounded-card border border-brand-100 bg-brand-50/70 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex min-w-0 items-start gap-2.5">
                 <Columns3 className="mt-0.5 h-4 w-4 shrink-0 text-brand-700" />
@@ -607,7 +609,7 @@ export function TasksPage() {
               role="region"
               aria-label="Các cột trạng thái công việc"
               tabIndex={0}
-              className="-mx-1 touch-pan-x overflow-x-auto overscroll-x-contain px-1 pb-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
+              className="-mx-1 overflow-x-auto overscroll-x-contain px-1 pb-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
             >
               <div className="flex min-w-max items-start gap-3 sm:gap-4">
                 {kanbanColumns.map((col) => {
@@ -671,7 +673,7 @@ export function TasksPage() {
                                 } ${draggedTaskId === task.id ? "cursor-grabbing opacity-50" : "cursor-grab"}`}
                               >
                                 <div className="flex items-start justify-between gap-2">
-                                  <span className="rounded bg-slate-50 px-1.5 py-1 font-mono text-[11px] font-semibold text-text-secondary">
+                                  <span className="rounded bg-slate-50 px-1.5 py-1 font-mono text-xs font-semibold text-text-secondary">
                                     {task.code}
                                   </span>
                                   <PriorityBadge priority={task.priority} />
@@ -702,7 +704,7 @@ export function TasksPage() {
                                       {assignee?.displayName || "Chưa giao"}
                                     </span>
                                   </div>
-                                  <span className="shrink-0 font-mono text-[11px] text-text-muted">{task.progressPercent}%</span>
+                                  <span className="shrink-0 font-mono text-xs text-text-muted">{task.progressPercent}%</span>
                                 </div>
 
                                 <div className="border-t border-dashed border-border/70 pt-2">
@@ -714,7 +716,7 @@ export function TasksPage() {
                                       const nextStatus = event.target.value as TaskStatus;
                                       if (nextStatus) void handleStatusTransition(task, nextStatus);
                                     }}
-                                    className="h-8 w-full cursor-pointer rounded-md border border-border bg-slate-50 px-2 text-xs font-medium text-text-secondary outline-none transition-colors hover:border-brand-300 hover:bg-white focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+                                    className="h-11 w-full cursor-pointer rounded-md border border-border bg-slate-50 px-2 text-xs font-medium text-text-secondary outline-none transition-colors hover:border-brand-300 hover:bg-white focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
                                   >
                                     <option value="" disabled>Chuyển trạng thái…</option>
                                     {kanbanColumns.filter((option) => option.status !== task.status).map((option) => (

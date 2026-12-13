@@ -50,10 +50,10 @@ const STATUS_OPTIONS: ReadonlyArray<{ value: TaskStatus | "ALL"; label: string }
 ];
 
 const SORT_OPTIONS = [
-  { value: "UPDATED_AT:DESC", label: "Sắp xếp: Mới cập nhật" },
-  { value: "DUE_AT:ASC", label: "Sắp xếp: Hạn gần nhất" },
-  { value: "PRIORITY:DESC", label: "Sắp xếp: Ưu tiên cao nhất" },
-  { value: "CREATED_AT:DESC", label: "Sắp xếp: Mới tạo" },
+  { value: "UPDATED_AT:DESC", label: "Mới cập nhật" },
+  { value: "DUE_AT:ASC", label: "Hạn gần nhất" },
+  { value: "PRIORITY:DESC", label: "Ưu tiên cao nhất" },
+  { value: "CREATED_AT:DESC", label: "Mới tạo" },
 ];
 
 function getVNDateString(date = new Date()): string {
@@ -185,14 +185,14 @@ export function TaskFilterBar({
   const scopeOptions: ReadonlyArray<{ value: TaskScopeOption; label: string }> = isLeader
     ? [
         { value: "ALL", label: "Toàn phòng" },
-        { value: "OWNED", label: "Việc của tôi" },
-        { value: "COLLABORATING", label: "Cùng thực hiện" },
-        { value: "WATCHING", label: "Theo dõi" },
+        { value: "OWNED", label: "Tôi chủ trì" },
+        { value: "COLLABORATING", label: "Tôi phối hợp" },
+        { value: "WATCHING", label: "Tôi theo dõi" },
       ]
     : [
-        { value: "OWNED", label: "Việc của tôi" },
-        { value: "COLLABORATING", label: "Cùng thực hiện" },
-        { value: "WATCHING", label: "Theo dõi" },
+        { value: "OWNED", label: "Tôi chủ trì" },
+        { value: "COLLABORATING", label: "Tôi phối hợp" },
+        { value: "WATCHING", label: "Tôi theo dõi" },
       ];
 
   const matchedDuePreset = useMemo(() => {
@@ -369,8 +369,8 @@ export function TaskFilterBar({
                 }
               }
             }}
-            placeholder="Tìm theo tên hoặc mã công việc…"
-            className="h-9 w-full rounded-lg border border-border bg-slate-50/70 pl-9 pr-8 text-sm text-text-primary placeholder:text-text-muted outline-none transition focus:border-brand-600 focus:bg-white focus:ring-2 focus:ring-brand-700/15"
+            placeholder="Tìm theo tên hoặc mã việc"
+            className="h-10 w-full rounded-lg border border-border bg-slate-50/70 pl-9 pr-8 text-sm text-text-primary placeholder:text-text-muted outline-none transition focus:border-brand-600 focus:bg-white focus:ring-2 focus:ring-brand-700/15"
           />
           {searchInput && (
             <button
@@ -382,25 +382,25 @@ export function TaskFilterBar({
                   onUpdateParams({ search: undefined, page: "1" });
                 }
               }}
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-text-muted transition hover:bg-slate-100 hover:text-text-primary"
+              className="absolute right-0 top-1/2 -translate-y-1/2 rounded p-3 text-text-muted transition hover:bg-slate-100 hover:text-text-primary"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <DropdownSelect
             ariaLabel="Sắp xếp công việc"
             size="sm"
-            align="right"
+            align="left"
             value={`${sortBy}:${sortDirection}`}
             onChange={(value) => {
               const [nextSortBy, nextDirection] = value.split(":");
               onUpdateParams({ sortBy: nextSortBy, sortDirection: nextDirection, page: "1" });
             }}
             options={SORT_OPTIONS}
-            className="min-w-0 flex-1 sm:w-[195px] sm:flex-none"
+            className="min-w-0 flex-1 max-[359px]:basis-full sm:w-[190px] sm:flex-none"
           />
 
           <button
@@ -408,7 +408,7 @@ export function TaskFilterBar({
             aria-expanded={isAdvancedOpen}
             aria-controls="task-advanced-filters"
             onClick={handleToggleAdvanced}
-            className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition ${
+            className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-sm font-semibold transition ${
               isAdvancedOpen || advancedFilterCount > 0
                 ? "border-brand-700/60 bg-brand-50 text-brand-800"
                 : "border-border bg-white text-text-primary hover:border-brand-700/40 hover:bg-slate-50"
@@ -431,11 +431,11 @@ export function TaskFilterBar({
       </div>
 
       {/* Row 2: Scope Tabs + Single-Select Status / Overdue Pills */}
-      <div className="flex flex-col gap-2.5 border-t border-border/80 bg-slate-50/50 px-3 py-2.5 text-[13px] sm:px-4 xl:flex-row xl:items-center xl:justify-between">
+      <div className="flex flex-col gap-2.5 border-t border-border/80 bg-slate-50/50 px-3 py-2.5 text-sm sm:px-4 2xl:flex-row 2xl:items-center 2xl:justify-between">
         <div
           role="tablist"
           aria-label="Phạm vi công việc"
-          className={`grid w-full gap-1 rounded-lg bg-slate-200/60 p-1 text-[13px] sm:inline-flex sm:w-fit ${
+          className={`grid w-full gap-1 rounded-lg bg-slate-200/60 p-1 text-sm sm:inline-flex sm:w-fit ${
             isLeader ? "grid-cols-2" : "grid-cols-3"
           }`}
         >
@@ -448,7 +448,7 @@ export function TaskFilterBar({
                 role="tab"
                 aria-selected={isSelected}
                 onClick={() => onUpdateParams({ scope: option.value, page: "1" })}
-                className={`min-w-0 rounded-md px-2.5 py-1.5 text-center text-[13px] font-semibold transition sm:shrink-0 sm:whitespace-nowrap ${
+                className={`min-h-10 min-w-0 rounded-md px-1 sm:px-2.5 py-1.5 text-center text-sm font-semibold transition sm:shrink-0 sm:whitespace-nowrap ${
                   isSelected
                     ? "bg-white text-brand-700 shadow-sm"
                     : "text-text-secondary hover:text-text-primary"
@@ -463,7 +463,7 @@ export function TaskFilterBar({
         <div
           role={viewMode === "list" ? "radiogroup" : undefined}
           aria-label={viewMode === "list" ? "Trạng thái công việc" : undefined}
-          className="flex items-center gap-1.5 overflow-x-auto pb-0.5 text-[13px] sm:flex-wrap sm:overflow-visible sm:pb-0"
+          className="flex flex-wrap items-center gap-1.5 text-sm"
         >
           {viewMode === "list" && (
             <>
@@ -482,7 +482,7 @@ export function TaskFilterBar({
                         page: "1",
                       })
                     }
-                    className={`h-8 shrink-0 whitespace-nowrap rounded-lg px-2.5 text-[13px] font-semibold transition ${
+                    className={`min-h-10 rounded-lg px-2.5 text-sm font-semibold transition ${
                       isSelected
                         ? "bg-brand-700 text-white shadow-sm"
                         : "text-text-secondary hover:bg-white hover:text-text-primary"
@@ -508,7 +508,7 @@ export function TaskFilterBar({
                 page: "1",
               })
             }
-            className={`inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-[13px] font-semibold transition ${
+            className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg border px-2.5 text-sm font-semibold transition ${
               isOverdue
                 ? "border-red-300 bg-red-50 text-red-700 shadow-sm"
                 : "border-transparent text-text-secondary hover:border-red-200 hover:bg-red-50/70 hover:text-red-700"
@@ -522,7 +522,7 @@ export function TaskFilterBar({
             <button
               type="button"
               onClick={onClearAll}
-              className="ml-auto inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-[13px] font-semibold text-brand-700 transition hover:bg-brand-50 hover:text-brand-800"
+              className="ml-auto inline-flex min-h-10 items-center gap-1 rounded-lg px-2 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 hover:text-brand-800"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>Đặt lại</span>
@@ -544,7 +544,7 @@ export function TaskFilterBar({
             }`}
           >
             <div className="min-w-0">
-              <span className="mb-1 block text-[11px] font-medium text-text-secondary">
+              <span className="mb-1 block text-xs font-medium text-text-secondary">
                 Loại công việc
               </span>
               <DropdownSelect
@@ -562,7 +562,7 @@ export function TaskFilterBar({
             </div>
 
             <div className="min-w-0">
-              <span className="mb-1 block text-[11px] font-medium text-text-secondary">
+              <span className="mb-1 block text-xs font-medium text-text-secondary">
                 Mức ưu tiên
               </span>
               <DropdownSelect
@@ -581,7 +581,7 @@ export function TaskFilterBar({
             </div>
 
             <div className="min-w-0">
-              <span className="mb-1 block text-[11px] font-medium text-text-secondary">
+              <span className="mb-1 block text-xs font-medium text-text-secondary">
                 Dự án
               </span>
               <DropdownSelect
@@ -598,7 +598,7 @@ export function TaskFilterBar({
 
             {isLeader && (
               <div className="min-w-0">
-                <span className="mb-1 block text-[11px] font-medium text-text-secondary">
+                <span className="mb-1 block text-xs font-medium text-text-secondary">
                   Người nhận
                 </span>
                 <DropdownSelect
@@ -620,7 +620,7 @@ export function TaskFilterBar({
           <div className="flex flex-col gap-3 border-t border-dashed border-border/80 pt-3 lg:flex-row lg:items-end lg:justify-between">
             <div className="min-w-0">
               <div className="flex items-center justify-between gap-2 sm:justify-start">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-text-secondary">
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-text-secondary">
                   <CalendarDays className="h-3.5 w-3.5 text-brand-700" />
                   Hạn công việc
                 </span>
@@ -631,7 +631,7 @@ export function TaskFilterBar({
                       setDraftDueFrom("");
                       setDraftDueTo("");
                     }}
-                    className="text-[11px] font-semibold text-brand-700 hover:underline"
+                    className="text-xs font-semibold text-brand-700 hover:underline"
                   >
                     Xóa hạn
                   </button>
@@ -646,7 +646,7 @@ export function TaskFilterBar({
                       type="button"
                       aria-pressed={isSelected}
                       onClick={() => handleToggleDraftPreset(preset.id)}
-                      className={`h-9 rounded-lg border px-3 text-xs font-semibold transition ${
+                      className={`h-10 rounded-lg border px-3 text-sm font-semibold transition ${
                         isSelected
                           ? "border-brand-700 bg-brand-50 text-brand-800"
                           : "border-border bg-white text-text-secondary hover:border-brand-700/40 hover:bg-slate-50 hover:text-text-primary"
@@ -659,8 +659,8 @@ export function TaskFilterBar({
               </div>
             </div>
 
-            <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:w-[22rem] lg:shrink-0">
-              <div className="min-w-0 space-y-1 text-[11px] font-medium text-text-secondary">
+            <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:w-[25rem] lg:shrink-0">
+              <div className="min-w-0 space-y-1 text-xs font-medium text-text-secondary">
                 <span className="block">Từ ngày</span>
                 <DatePicker
                   value={draftDueFrom}
@@ -671,7 +671,7 @@ export function TaskFilterBar({
                   size="sm"
                 />
               </div>
-              <div className="min-w-0 space-y-1 text-[11px] font-medium text-text-secondary">
+              <div className="min-w-0 space-y-1 text-xs font-medium text-text-secondary">
                 <span className="block">Đến ngày</span>
                 <DatePicker
                   value={draftDueTo}
@@ -693,12 +693,12 @@ export function TaskFilterBar({
                 ? "Bạn đã thay đổi tiêu chí. Nhấn Áp dụng lọc để tải kết quả."
                 : "Chọn các tiêu chí mong muốn rồi nhấn Áp dụng lọc."}
             </p>
-            <div className="flex items-center justify-end gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               {hasAnyDraftValue && (
                 <button
                   type="button"
                   onClick={handleResetDraft}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-white px-3 text-xs font-semibold text-text-secondary transition hover:bg-slate-50 hover:text-text-primary"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-white px-3 text-xs font-semibold text-text-secondary transition hover:bg-slate-50 hover:text-text-primary"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   <span>Xóa chọn</span>
@@ -707,7 +707,7 @@ export function TaskFilterBar({
               <button
                 type="button"
                 onClick={handleApplyAdvanced}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand-700 px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-1"
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-brand-700 px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-brand-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700 focus-visible:ring-offset-1"
               >
                 <Search className="h-3.5 w-3.5" />
                 <span>Áp dụng lọc</span>
@@ -720,7 +720,7 @@ export function TaskFilterBar({
       {/* Active Advanced Filter Chips (visible even when panel is collapsed) */}
       {advancedFilterCount > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 border-t border-border/80 bg-brand-50/35 px-3 py-2 sm:px-4">
-          <span className="text-[11px] font-medium text-text-secondary">Đang lọc:</span>
+          <span className="text-xs font-medium text-text-secondary">Đang lọc:</span>
           {advancedChips.map((chip) => (
             <span
               key={chip.key}
@@ -731,7 +731,7 @@ export function TaskFilterBar({
                 type="button"
                 aria-label={`Bỏ lọc ${chip.label}`}
                 onClick={chip.onRemove}
-                className="rounded-full p-0.5 text-text-muted transition hover:bg-slate-100 hover:text-text-primary"
+                className="rounded-full p-2.5 text-text-muted transition hover:bg-slate-100 hover:text-text-primary"
               >
                 <X className="h-3 w-3" />
               </button>

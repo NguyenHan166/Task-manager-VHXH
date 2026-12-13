@@ -466,7 +466,7 @@ export function TaskCreatePage() {
                 </p>
               </div>
               <div className="grid gap-4 md:grid-cols-2">
-                <label className="space-y-1.5 text-xs font-semibold text-text-primary">
+                <label className="space-y-1.5 text-sm font-semibold text-text-primary">
                   Người phụ trách chính
                   <select
                     required
@@ -474,7 +474,7 @@ export function TaskCreatePage() {
                     onChange={(event) =>
                       setPrimaryAssigneeId(event.target.value)
                     }
-                    className="h-10 w-full rounded-btn border border-border bg-white px-3 text-sm font-normal text-text-primary focus:outline-none focus:ring-2 focus:ring-brand-700"
+                    className="h-11 w-full rounded-btn border border-border bg-white px-3 text-sm font-normal text-text-primary focus:outline-none focus:ring-2 focus:ring-brand-700"
                   >
                     <option value="">Chọn người phụ trách</option>
                     {recipients.map((user) => (
@@ -484,7 +484,7 @@ export function TaskCreatePage() {
                     ))}
                   </select>
                 </label>
-                <label className="space-y-1.5 text-xs font-semibold text-text-primary">
+                <label className="space-y-1.5 text-sm font-semibold text-text-primary">
                   Dự án liên quan{" "}
                   <span className="font-normal text-text-muted">
                     (không bắt buộc)
@@ -492,7 +492,7 @@ export function TaskCreatePage() {
                   <select
                     value={projectId}
                     onChange={(event) => setProjectId(event.target.value)}
-                    className="h-10 w-full rounded-btn border border-border bg-white px-3 text-sm font-normal text-text-primary focus:outline-none focus:ring-2 focus:ring-brand-700"
+                    className="h-11 w-full rounded-btn border border-border bg-white px-3 text-sm font-normal text-text-primary focus:outline-none focus:ring-2 focus:ring-brand-700"
                   >
                     <option value="">Không thuộc dự án cụ thể</option>
                     {projects.map((project) => (
@@ -517,7 +517,7 @@ export function TaskCreatePage() {
                           type="checkbox"
                           checked={checked}
                           onChange={() => toggleCollaborator(user.id)}
-                          className="h-4 w-4 accent-brand-700"
+                          className="h-5 w-5 shrink-0 accent-brand-700"
                         />
                         <UserAvatar name={user.displayName} size="sm" />
                         <span className="min-w-0 flex-1 truncate">
@@ -553,8 +553,8 @@ export function TaskCreatePage() {
               )}
             </section>
 
-            <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
-              <label className="space-y-1.5 text-xs font-semibold text-text-primary">
+            <div className="grid gap-4 xl:grid-cols-2 xl:items-start">
+              <label className="space-y-1.5 text-sm font-semibold text-text-primary">
                 <span className="flex min-h-6 items-center">
                   Mức độ ưu tiên
                 </span>
@@ -571,8 +571,8 @@ export function TaskCreatePage() {
                   <option value="URGENT">Khẩn cấp</option>
                 </select>
               </label>
-              <div className="min-w-0 space-y-1.5 text-xs font-semibold text-text-primary">
-                <div className="flex min-h-6 flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0 space-y-1.5 text-sm font-semibold text-text-primary">
+                <div className="flex min-h-6 flex-col flex-wrap items-start gap-1.5 sm:flex-row sm:items-center sm:justify-between">
                   <span>
                     Thời hạn hoàn thành <span className="text-danger">*</span>
                   </span>
@@ -589,7 +589,7 @@ export function TaskCreatePage() {
                         setCustomDueDateInputValid(true);
                         setIsDatePickerOpen(false);
                       }}
-                      className={`rounded-md px-2 py-1 text-[10px] transition sm:px-2.5 sm:text-[11px] ${dueType === "preset" ? "bg-white font-semibold text-brand-800 shadow-sm" : "text-text-muted hover:text-text-primary"}`}
+                      className={`rounded-md px-2 py-1 min-h-10 text-sm transition sm:px-2.5 ${dueType === "preset" ? "bg-white font-semibold text-brand-800 shadow-sm" : "text-text-muted hover:text-text-primary"}`}
                     >
                       Khoảng thời gian
                     </button>
@@ -601,7 +601,7 @@ export function TaskCreatePage() {
                         setCustomDueDateInputValid(true);
                         openDatePicker();
                       }}
-                      className={`rounded-md px-2 py-1 text-[10px] transition sm:px-2.5 sm:text-[11px] ${dueType === "custom" ? "bg-white font-semibold text-brand-800 shadow-sm" : "text-text-muted hover:text-text-primary"}`}
+                      className={`rounded-md px-2 py-1 min-h-10 text-sm transition sm:px-2.5 ${dueType === "custom" ? "bg-white font-semibold text-brand-800 shadow-sm" : "text-text-muted hover:text-text-primary"}`}
                     >
                       Chọn ngày giờ
                     </button>
@@ -666,7 +666,7 @@ export function TaskCreatePage() {
                         />
                       </span>
                     </label>
-                    <p className="col-span-1 text-[10px] font-normal text-text-muted sm:col-span-2">
+                    <p className="col-span-1 text-xs font-normal text-text-muted sm:col-span-2">
                       Lịch và giờ hiển thị theo múi giờ địa phương.
                     </p>
                   </div>
@@ -693,7 +693,7 @@ export function TaskCreatePage() {
                         (tùy chọn)
                       </span>
                     </h2>
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-text-secondary">
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-text-secondary">
                       {attachments.length}/{MAX_ATTACHMENTS}
                     </span>
                   </div>
@@ -741,7 +741,7 @@ export function TaskCreatePage() {
                       >
                         {file.name}
                       </span>
-                      <span className="shrink-0 rounded-md bg-white px-2 py-1 text-[11px] font-medium text-text-secondary">
+                      <span className="shrink-0 rounded-md bg-white px-2 py-1 text-xs font-medium text-text-secondary">
                         {fileSizeLabel(file.size)}
                       </span>
                       <button
@@ -753,7 +753,7 @@ export function TaskCreatePage() {
                             items.filter((_, itemIndex) => itemIndex !== index),
                           )
                         }
-                        className="rounded-lg p-2 text-text-muted transition hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
+                        className="rounded-lg p-3 text-text-muted transition hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>

@@ -4,9 +4,9 @@ import type { TaskPriority, TaskStatus, TaskType } from "../../shared/data-contr
 // Small outlined labels follow the light, semantic Ant Design tags used by the
 // reference admin while keeping the task manager's Vietnamese labels.
 const badgeBase =
-  "inline-flex min-h-[22px] items-center rounded border px-2 py-0.5 text-xs font-medium leading-4 whitespace-nowrap";
+  "inline-flex min-h-6 items-center rounded border px-2 py-0.5 text-xs font-medium leading-[1.35] whitespace-nowrap";
 const categoryBadgeBase =
-  "inline-flex min-h-[22px] items-center rounded px-2 py-0.5 text-xs font-semibold leading-4 whitespace-nowrap text-white";
+  "inline-flex min-h-6 items-center rounded px-2 py-0.5 text-xs font-semibold leading-[1.35] whitespace-nowrap text-white";
 
 export interface StatusBadgeProps {
   status: TaskStatus;
@@ -16,10 +16,10 @@ export interface StatusBadgeProps {
 export function StatusBadge({ status, className }: StatusBadgeProps) {
   const config: Record<TaskStatus, { label: string; style: string }> = {
     DRAFT: { label: "Nháp", style: "bg-[#fafafa] text-[#595959] border-[#d9d9d9]" },
-    TODO: { label: "Chưa làm", style: "bg-[#e6f4ff] text-[#1677ff] border-[#91caff]" },
-    IN_PROGRESS: { label: "Đang làm", style: "bg-[#fff7e6] text-[#d46b08] border-[#ffd591]" },
+    TODO: { label: "Chưa làm", style: "bg-[#e6f4ff] text-[#1D4ED8] border-[#91caff]" },
+    IN_PROGRESS: { label: "Đang làm", style: "bg-[#fff7e6] text-[#92400E] border-[#ffd591]" },
     IN_REVIEW: { label: "Chờ duyệt", style: "bg-[#f9f0ff] text-[#722ed1] border-[#d3adf7]" },
-    DONE: { label: "Hoàn thành", style: "bg-[#f6ffed] text-[#389e0d] border-[#b7eb8f]" },
+    DONE: { label: "Hoàn thành", style: "bg-[#f6ffed] text-[#166534] border-[#b7eb8f]" },
     CANCELLED: { label: "Đã hủy", style: "bg-[#fafafa] text-[#595959] border-[#d9d9d9]" },
   };
 
@@ -38,10 +38,10 @@ export interface PriorityBadgeProps {
 
 export function PriorityBadge({ priority, className }: PriorityBadgeProps) {
   const config: Record<TaskPriority, { label: string; style: string }> = {
-    LOW: { label: "Thấp", style: "bg-[#8c8c8c]" },
-    NORMAL: { label: "Bình thường", style: "bg-[#1890ff]" },
-    HIGH: { label: "Cao", style: "bg-[#fa8c16]" },
-    URGENT: { label: "Khẩn cấp", style: "bg-[#ff4d4f]" },
+    LOW: { label: "Thấp", style: "bg-[#526176]" },
+    NORMAL: { label: "Bình thường", style: "bg-[#1D4ED8]" },
+    HIGH: { label: "Cao", style: "bg-[#A34407]" },
+    URGENT: { label: "Khẩn cấp", style: "bg-[#B91C1C]" },
   };
 
   const item = config[priority];
@@ -58,7 +58,7 @@ export function TaskTypeBadge({ type, className }: TaskTypeBadgeProps) {
   const config: Record<TaskType, { label: string; style: string }> = {
     OFFICIAL: {
       label: "Chính thức",
-      style: "bg-[#1890ff]",
+      style: "bg-[#1D4ED8]",
     },
     TEAM: {
       label: "Cộng tác nhóm",
@@ -66,7 +66,7 @@ export function TaskTypeBadge({ type, className }: TaskTypeBadgeProps) {
     },
     PERSONAL: {
       label: "Cá nhân",
-      style: "bg-[#8c8c8c]",
+      style: "bg-[#526176]",
     },
   };
 
@@ -87,7 +87,7 @@ export function BlockedBadge({ reason, className }: { reason?: string | null; cl
   return (
     <span
       title={reason || undefined}
-      className={cn(badgeBase, "border-[#ffd591] bg-[#fff7e6] text-[#d46b08]", className)}
+      className={cn(badgeBase, "border-[#ffd591] bg-[#fff7e6] text-[#92400E]", className)}
     >
       Vướng mắc
     </span>
@@ -96,7 +96,7 @@ export function BlockedBadge({ reason, className }: { reason?: string | null; cl
 
 export function DueSoonBadge({ className }: { className?: string }) {
   return (
-    <span className={cn(badgeBase, "border-[#ffd591] bg-[#fff7e6] text-[#d46b08]", className)}>
+    <span className={cn(badgeBase, "border-[#ffd591] bg-[#fff7e6] text-[#92400E]", className)}>
       Sắp đến hạn
     </span>
   );

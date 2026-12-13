@@ -71,7 +71,7 @@ export function DropdownSelect({
   };
 
   const sizeStyles =
-    size === "sm" ? "h-9 px-3 text-xs" : "h-9 px-3 text-sm";
+    size === "sm" ? "h-10 px-2.5 text-sm" : "h-11 px-3 text-sm";
 
   return (
     <div ref={containerRef} className={cn("relative", className)}>
@@ -123,8 +123,8 @@ export function DropdownSelect({
                     }
                   }}
                   className={cn(
-                    "flex min-h-9 w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left transition whitespace-nowrap",
-                    size === "sm" ? "text-xs" : "text-sm",
+                    "flex min-h-10 w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left transition whitespace-nowrap",
+                    "text-sm",
                     isSelected
                       ? "bg-brand-50 font-semibold text-brand-800"
                       : "font-medium text-text-primary hover:bg-slate-50"

@@ -212,7 +212,7 @@ export function ManagerDashboard() {
         return (
             <div className="space-y-6">
                 <div className="h-10 w-64 bg-slate-200 rounded animate-pulse" />
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
                     {[...Array(6)].map((_, i) => (
                         <SkeletonCard key={i} />
                     ))}
@@ -222,11 +222,11 @@ export function ManagerDashboard() {
     }
 
     return (
-        <div className="space-y-7">
+        <div className="space-y-5">
             {/* 1. Header with Greeting & Primary Action */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-border/80">
                 <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1">
                             <ShieldCheck className="w-3.5 h-3.5" /> Góc nhìn
                             Trưởng phòng
@@ -242,7 +242,7 @@ export function ManagerDashboard() {
                     </h1>
                 </div>
 
-                <div className="flex items-center gap-2.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
                     <Link to="/tasks/create">
                         <Button
                             variant="primary"
@@ -262,14 +262,14 @@ export function ManagerDashboard() {
                         <span>Chỉ số công việc chính thức (KPI Đơn vị)</span>
                         <span
                             className="text-text-muted cursor-help"
-                            title="Chỉ tính công việc OFFICIAL đã phát hành. Bản nháp chưa phát hành và việc TEAM/PERSONAL không được tính."
+                            title="Chỉ tính việc chính thức đã phát hành. Không tính bản nháp, việc nhóm và việc cá nhân."
                         >
                             <HelpCircle className="w-3.5 h-3.5" />
                         </span>
                     </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5 sm:gap-3">
                     {/* Total Active Published */}
                     <StatCard
                         label="Việc chính thức"
@@ -469,7 +469,7 @@ export function ManagerDashboard() {
 
                     {/* Chờ duyệt (IN_REVIEW) */}
                     <Card>
-                        <CardHeader className="flex flex-row items-center justify-between pb-3">
+                        <CardHeader className="flex flex-wrap items-center justify-between gap-2 pb-3">
                             <div>
                                 <CardTitle className="flex items-center gap-2">
                                     <FileText className="w-4 h-4 text-purple-600" />
@@ -513,11 +513,11 @@ export function ManagerDashboard() {
                                                     </div>
                                                     <Link
                                                         to={`/tasks/${t.id}`}
-                                                        className="font-bold text-sm text-text-primary hover:text-brand-700 line-clamp-1"
+                                                        className="font-bold text-base text-text-primary hover:text-brand-700 line-clamp-2"
                                                     >
                                                         {t.title}
                                                     </Link>
-                                                    <div className="text-xs text-text-muted truncate">
+                                                    <div className="text-sm text-text-secondary break-words">
                                                         Người nộp:{" "}
                                                         {assignee?.displayName}{" "}
                                                         • Yêu cầu:{" "}

@@ -124,7 +124,7 @@ export function NotificationPopover({
             type="button"
             onClick={onClose}
             aria-label="Đóng hộp thông báo"
-            className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
+            className="grid h-10 w-10 place-items-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-700"
           >
             <X className="h-4 w-4" />
           </button>
@@ -174,7 +174,7 @@ export function NotificationPopover({
             type="button"
             onClick={onMarkAllRead}
             disabled={unreadCount === 0 || isMarkingAll}
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 py-1 text-[13px] font-semibold text-brand-700 transition-colors hover:bg-brand-50 disabled:cursor-not-allowed disabled:text-slate-400 disabled:hover:bg-transparent"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 py-1 text-[13px] font-semibold text-brand-700 transition-colors hover:bg-brand-50 disabled:cursor-not-allowed disabled:text-slate-400 disabled:hover:bg-transparent"
           >
             <CheckCheck className="h-4 w-4 shrink-0" />
             <span>{isMarkingAll ? "Đang xử lý…" : "Đọc tất cả"}</span>
@@ -284,7 +284,7 @@ export function NotificationPopover({
                   <div className="flex items-center justify-between gap-2 pt-1">
                     <time
                       dateTime={notification.createdAt}
-                      className="text-xs font-medium text-slate-500"
+                      className="text-xs font-medium text-text-secondary"
                     >
                       {formatRelativeVN(notification.createdAt)}
                     </time>

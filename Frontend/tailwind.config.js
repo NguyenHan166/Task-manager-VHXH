@@ -22,8 +22,8 @@ export default {
         canvas: "#F4F7FE",
         surface: "#FFFFFF",
         "text-primary": "#111827",
-        "text-secondary": "#6B7280",
-        "text-muted": "#959CA9",
+        "text-secondary": "#475569",
+        "text-muted": "#566579",
         border: "#E5E7EB",
         info: "#2563EB",
         success: "#15803D",
@@ -45,6 +45,9 @@ export default {
           cancelled: "#64748B",
           "cancelled-bg": "#E2E8F0",
         },
+      },
+      fontSize: {
+        xs: ["0.8125rem", "1.2rem"],
       },
       fontFamily: {
         sans: ['"Be Vietnam"', 'sans-serif'],

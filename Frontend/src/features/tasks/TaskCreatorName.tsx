@@ -13,7 +13,7 @@ export function TaskCreatorName({ task }: { task: Task }) {
   const label = isPublished ? "Người giao" : "Người tạo";
 
   return (
-    <span className="min-w-0 max-w-full text-xs text-text-secondary [overflow-wrap:anywhere]">
+    <span className="min-w-0 max-w-full text-sm text-text-secondary [overflow-wrap:anywhere]">
       {label}: <span className="font-medium text-text-primary">{name}</span>
     </span>
   );

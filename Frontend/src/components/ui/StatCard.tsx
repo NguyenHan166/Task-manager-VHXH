@@ -78,20 +78,26 @@ export function StatCard({
   return (
     <div
       onClick={onClick}
+      onKeyDown={onClick ? (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onClick();
+        }
+      } : undefined}
       role={isClickable ? "button" : undefined}
       tabIndex={isClickable ? 0 : undefined}
       className={cn(
-        "rounded-card bg-surface border border-border shadow-card p-3 sm:p-5 transition-all select-none flex flex-col justify-between h-full min-w-0",
+        "rounded-card bg-surface border border-border shadow-card px-3 py-2.5 sm:p-3.5 transition-colors select-none flex flex-col h-full min-w-0",
         style.borderAccent,
-        isClickable && "cursor-pointer hover:-translate-y-0.5 hover:shadow-md hover:border-brand-100 focus:outline-none focus:ring-2 focus:ring-brand-700 active:scale-[0.98]",
+        isClickable && "cursor-pointer hover:shadow-md hover:bg-brand-50 focus:outline-none focus:ring-2 focus:ring-brand-700 active:scale-[0.98]",
         className
       )}
     >
       {/* Top Row: Label & Icon */}
-      <div className="flex items-start justify-between gap-1.5 sm:gap-2">
-        <div className="flex items-center gap-1.5 flex-wrap min-w-0 flex-1 min-h-[28px] sm:min-h-0">
+      <div className="flex items-center justify-between gap-1.5">
+        <div className="flex items-center gap-1.5 flex-wrap min-w-0 flex-1">
           <span
-            className="text-[11px] sm:text-xs font-semibold text-text-muted uppercase tracking-tight sm:tracking-wider line-clamp-2 leading-tight"
+            className="text-sm font-semibold text-text-primary leading-snug [overflow-wrap:anywhere]"
             title={label}
           >
             {label}
@@ -102,7 +108,7 @@ export function StatCard({
         {icon && (
           <div
             className={cn(
-              "w-7 h-7 sm:w-10 sm:h-10 rounded-lg flex items-center justify-center shrink-0 shadow-xs",
+              "w-7 h-7 rounded-lg hidden sm:flex items-center justify-center shrink-0 shadow-xs",
               style.iconBg,
               style.iconColor
             )}
@@ -117,7 +123,7 @@ export function StatCard({
       {/* Middle: Big Value */}
       <div
         className={cn(
-          "text-2xl sm:text-[30px] leading-tight font-bold tabular-nums tracking-tight mt-1.5 sm:mt-2",
+          "text-2xl leading-tight font-bold tabular-nums tracking-tight mt-1",
           style.valueColor
         )}
       >
@@ -127,7 +133,7 @@ export function StatCard({
       {/* Bottom: Description (Full Width) */}
       {description && (
         <div
-          className="text-[11px] sm:text-xs leading-normal text-text-secondary line-clamp-1 mt-1 truncate"
+          className="text-xs leading-snug text-text-secondary mt-0.5 [overflow-wrap:anywhere]"
           title={description}
         >
           {description}
