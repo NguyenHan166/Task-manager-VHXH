@@ -2893,7 +2893,7 @@ export class MockRepository {
         this.checkFailure();
         const db = this.getDb();
         const idx = db.recurrenceRules.findIndex((r) => r.id === id);
-        if (idx === -1)
+        if (idx === -1 || db.recurrenceRules[idx].deletedAt)
             throw new DomainError("NOT_FOUND", "Không tìm thấy mẫu định kỳ");
 
         const updated: RecurrenceRule = {
@@ -2914,7 +2914,9 @@ export class MockRepository {
         if (idx === -1)
             throw new DomainError("NOT_FOUND", "Không tìm thấy mẫu định kỳ");
 
-        db.recurrenceRules.splice(idx, 1);
+        if (db.recurrenceRules[idx].deletedAt)
+            throw new DomainError("NOT_FOUND", "Không tìm thấy mẫu định kỳ");
+        db.recurrenceRules[idx] = { ...db.recurrenceRules[idx], active: false, deletedAt: toIsoUtc() };
         this.persist();
         this.notify();
         return true;
@@ -2935,7 +2937,7 @@ export class MockRepository {
         this.checkFailure();
         const db = this.getDb();
         const rule = db.recurrenceRules.find((r) => r.id === ruleId);
-        if (!rule)
+        if (!rule || rule.deletedAt)
             throw new DomainError("NOT_FOUND", "Không tìm thấy mẫu định kỳ");
 
         const nextDate = new Date(rule.nextRunAt || Date.now());

@@ -1,8 +1,8 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { Link } from "react-router-dom";
 import { AppShell } from "../../components/layout/AppShell";
 import { useSession } from "../auth/SessionContext";
-import { workspaceRepository } from "../../shared/repository";
+import { workspaceRepository, isMockMode } from "../../shared/repository";
 import { setSidebarCount } from "../../shared/sidebar-counts";
 import type {
     RecurrenceRule,
@@ -28,6 +28,13 @@ import {
     FileCheck,
 } from "lucide-react";
 
+const vnInput = (value: string | Date) => new Date(new Date(value).getTime() + 7 * 3_600_000).toISOString().slice(0, 16);
+const vnIso = (value: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return null;
+    const date = new Date(`${value}:00+07:00`);
+    return Number.isFinite(date.getTime()) && vnInput(date) === value ? date.toISOString() : null;
+};
+
 export function RecurrencePage() {
     const { currentUser, isLeader, isStaff, users } = useSession();
     const { showToast } = useToast();
@@ -38,6 +45,7 @@ export function RecurrencePage() {
     const [submissions, setSubmissions] = useState<TaskSubmission[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [isGenerating, setIsGenerating] = useState<string | null>(null);
+    const loadSequence = useRef(0);
 
     // Filter tab for rules
     const [filterTab, setFilterTab] = useState<"ALL" | "ACTIVE" | "PAUSED">("ALL");
@@ -51,6 +59,8 @@ export function RecurrencePage() {
     const [createScope, setCreateScope] = useState<"ALL" | "CUSTOM">("ALL");
     const [createAssigneeIds, setCreateAssigneeIds] = useState<Id[]>([]);
     const [createDueAfterHours, setCreateDueAfterHours] = useState(48);
+    const [createNextRun, setCreateNextRun] = useState("");
+    const [isCreating, setIsCreating] = useState(false);
 
     // Modal Edit Rule
     const [editingRule, setEditingRule] = useState<RecurrenceRule | null>(null);
@@ -61,6 +71,7 @@ export function RecurrencePage() {
     const [editScope, setEditScope] = useState<"ALL" | "CUSTOM">("ALL");
     const [editAssigneeIds, setEditAssigneeIds] = useState<Id[]>([]);
     const [editDueAfterHours, setEditDueAfterHours] = useState(72);
+    const [editNextRun, setEditNextRun] = useState("");
     const [isSavingEdit, setIsSavingEdit] = useState(false);
 
     // Modal Delete Rule
@@ -87,39 +98,44 @@ export function RecurrencePage() {
     }, [users]);
 
     const loadData = async () => {
+        const sequence = ++loadSequence.current;
         try {
-            const [rList, iList, tList, sList] = await Promise.all([
+            const [rList, iList] = await Promise.all([
                 workspaceRepository.getRecurrenceRules(),
                 workspaceRepository.getRecurrenceInstances(),
-                workspaceRepository.getTasks(),
-                workspaceRepository.getSubmissions(),
             ]);
+            const tList = isMockMode ? await workspaceRepository.getTasks() : iList.flatMap((instance) => instance.tasks ?? []);
+            if (sequence !== loadSequence.current) return;
             setRules(rList);
             setInstances(iList);
             setTasks(tList);
-            setSubmissions(sList);
         } catch {
-            showToast("Không thể tải danh sách dữ liệu định kỳ", "error");
+            if (sequence === loadSequence.current) showToast("Không thể tải danh sách dữ liệu định kỳ", "error");
         } finally {
-            setIsLoading(false);
+            if (sequence === loadSequence.current) setIsLoading(false);
         }
     };
 
     useEffect(() => {
-        loadData();
-        const unsub = workspaceRepository.subscribe(loadData);
-        return unsub;
+        void loadData();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const unsub = workspaceRepository.subscribe(() => {
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(() => { void loadData(); }, 300);
+        });
+        return () => { if (timer) clearTimeout(timer); loadSequence.current++; unsub(); };
     }, []);
 
     // Visible rules based on permissions
     const visibleRules = useMemo(() => {
-        let list = rules;
+        let list = rules.filter((rule) => !rule.deletedAt || instances.some((instance) => instance.ruleId === rule.id));
 
         // If staff, only show rules assigned to ALL or where staff is in assigneeIds
         if (isStaff && currentUser) {
             list = list.filter((r) => {
                 if (r.scope === "ALL") return true;
                 if (r.assigneeIds && r.assigneeIds.includes(currentUser.id)) return true;
+                if (instances.some((instance) => instance.ruleId === r.id)) return true;
                 if (r.primaryAssigneeId === currentUser.id) return true;
                 return false;
             });
@@ -132,12 +148,12 @@ export function RecurrencePage() {
         }
 
         return list;
-    }, [rules, isStaff, currentUser, filterTab]);
+    }, [rules, instances, isStaff, currentUser, filterTab]);
 
     const sidebarVisibleRuleCount = useMemo(() => {
-        if (!isStaff || !currentUser) return rules.length;
+        if (!isStaff || !currentUser) return rules.filter((rule) => !rule.deletedAt).length;
         return rules.filter((rule) =>
-            rule.scope === "ALL" || rule.assigneeIds?.includes(currentUser.id) || rule.primaryAssigneeId === currentUser.id
+            !rule.deletedAt && (rule.scope === "ALL" || rule.assigneeIds?.includes(currentUser.id) || rule.primaryAssigneeId === currentUser.id)
         ).length;
     }, [rules, isStaff, currentUser]);
 
@@ -194,29 +210,29 @@ export function RecurrencePage() {
         setCreateScope("ALL");
         setCreateAssigneeIds(staffUsers.map((u) => u.id));
         setCreateDueAfterHours(48);
+        setCreateNextRun(vnInput(new Date(Date.now() + 7 * 86_400_000)));
         setIsCreateModalOpen(true);
     };
 
     // Submit Create Rule
     const handleCreateRule = async () => {
-        if (!currentUser) return;
+        if (!currentUser || isCreating) return;
         if (!createTitle.trim()) {
             showToast("Vui lòng nhập tên nhiệm vụ định kỳ", "error");
             return;
         }
 
+        const nextRun = vnIso(createNextRun);
+        if (!nextRun || Date.parse(nextRun) <= Date.now()) { showToast("Vui lòng chọn thời gian giao đầu tiên trong tương lai", "error"); return; }
+        if (createScope === "CUSTOM" && createAssigneeIds.length === 0) { showToast("Vui lòng chọn ít nhất một chuyên viên", "error"); return; }
+        if (!Number.isInteger(createDueAfterHours) || createDueAfterHours < 12 || createDueAfterHours > 720) { showToast("Hạn nộp phải từ 12 đến 720 giờ", "error"); return; }
+        setIsCreating(true);
         try {
-            const now = new Date();
-            const nextRun = new Date(now);
-            if (createFrequency === "WEEKLY") nextRun.setDate(nextRun.getDate() + 7);
-            else nextRun.setMonth(nextRun.getMonth() + 1);
 
             const assignees =
                 createScope === "ALL"
                     ? []
-                    : createAssigneeIds.length > 0
-                    ? createAssigneeIds
-                    : [staffUsers[0]?.id || currentUser.id];
+                    : createAssigneeIds;
 
             await workspaceRepository.createRecurrenceRule({
                 title: createTitle.trim(),
@@ -228,7 +244,7 @@ export function RecurrencePage() {
                 priority: createPriority,
                 frequency: createFrequency,
                 dueAfterHours: Number(createDueAfterHours) || 48,
-                nextRunAt: nextRun.toISOString(),
+                nextRunAt: nextRun,
                 active: true,
             });
 
@@ -238,7 +254,7 @@ export function RecurrencePage() {
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : "Không thể tạo quy tắc";
             showToast(msg, "error");
-        }
+        } finally { setIsCreating(false); }
     };
 
     // Open Edit Modal
@@ -255,6 +271,7 @@ export function RecurrencePage() {
                 : staffUsers.map((u) => u.id),
         );
         setEditDueAfterHours(rule.dueAfterHours || 48);
+        setEditNextRun(vnInput(rule.nextRunAt));
     };
 
     // Submit Edit Rule
@@ -265,14 +282,16 @@ export function RecurrencePage() {
             return;
         }
 
+        const nextRun = vnIso(editNextRun);
+        if (!nextRun) { showToast("Vui lòng chọn thời gian giao hợp lệ", "error"); return; }
+        if (editScope === "CUSTOM" && editAssigneeIds.length === 0) { showToast("Vui lòng chọn ít nhất một chuyên viên", "error"); return; }
+        if (!Number.isInteger(editDueAfterHours) || editDueAfterHours < 12 || editDueAfterHours > 720) { showToast("Hạn nộp phải từ 12 đến 720 giờ", "error"); return; }
         setIsSavingEdit(true);
         try {
             const assignees =
                 editScope === "ALL"
                     ? []
-                    : editAssigneeIds.length > 0
-                    ? editAssigneeIds
-                    : [staffUsers[0]?.id || currentUser.id];
+                    : editAssigneeIds;
 
             await workspaceRepository.updateRecurrenceRule(editingRule.id, {
                 title: editTitle.trim(),
@@ -283,6 +302,7 @@ export function RecurrencePage() {
                 priority: editPriority,
                 frequency: editFrequency,
                 dueAfterHours: Number(editDueAfterHours) || 48,
+                ...(vnInput(editingRule.nextRunAt) !== editNextRun ? { nextRunAt: nextRun } : {}),
             });
 
             showToast(`Đã cập nhật lịch "${editTitle.trim()}"`, "success");
@@ -369,8 +389,11 @@ export function RecurrencePage() {
     };
 
     // View submitted details
-    const handleViewSubmission = (task: Task) => {
-        const sub = submissions
+    const handleViewSubmission = async (task: Task) => {
+        try {
+        const taskSubmissions = await workspaceRepository.getSubmissions(task.id);
+        setSubmissions(taskSubmissions);
+        const sub = taskSubmissions
             .filter((s) => s.taskId === task.id)
             .sort(
                 (a, b) =>
@@ -378,6 +401,7 @@ export function RecurrencePage() {
             )[0];
         setViewingTask(task);
         setViewingSubmission(sub || null);
+        } catch { showToast("Không thể tải báo cáo đã nộp", "error"); }
     };
 
     return (
@@ -416,6 +440,7 @@ export function RecurrencePage() {
                     isOpen={isCreateModalOpen}
                     onClose={() => setIsCreateModalOpen(false)}
                     onConfirm={handleCreateRule}
+                    isLoading={isCreating}
                     title="Tạo lịch giao việc định kỳ"
                     confirmText="Tạo lịch"
                     cancelText="Hủy"
@@ -462,9 +487,10 @@ export function RecurrencePage() {
                             </div>
                         </div>
 
-                        <p className="rounded-lg bg-slate-50 px-3 py-2 text-text-secondary">
-                            Hệ thống sẽ giao kỳ đầu sau {createFrequency === "WEEKLY" ? "một tuần" : "một tháng"} và tự giao các kỳ tiếp theo. Nếu cần giao ngay, hãy tạo lịch rồi bấm “Giao kỳ tiếp theo ngay”.
-                        </p>
+                        <label className="block space-y-1 font-bold text-text-secondary">Thời gian giao kỳ đầu (giờ Việt Nam)
+                            <input aria-label="Thời gian giao kỳ đầu" type="datetime-local" value={createNextRun} onChange={(e) => setCreateNextRun(e.target.value)} className="block min-h-10 w-full rounded-btn border border-border bg-surface px-3 text-sm" />
+                        </label>
+                        <p className="rounded-lg bg-slate-50 px-3 py-2 text-text-secondary">Hệ thống kiểm tra lịch mỗi 15 phút. Bạn cũng có thể giao kỳ tiếp theo ngay sau khi tạo lịch.</p>
 
                         {/* Phân công: Cả phòng hoặc Danh sách chuyên viên cụ thể */}
                         <div className="space-y-2 p-3 bg-slate-50 rounded-lg border border-slate-200">
@@ -703,6 +729,10 @@ export function RecurrencePage() {
                                         className="w-full h-9 px-3 rounded-btn bg-surface border border-border text-xs focus:ring-2 focus:ring-brand-700 outline-none"
                                     />
                                 </div>
+
+                                <label className="block space-y-1 font-bold text-text-secondary">Thời gian giao kỳ tiếp theo (giờ Việt Nam)
+                                    <input aria-label="Thời gian giao kỳ tiếp theo" type="datetime-local" value={editNextRun} onChange={(e) => setEditNextRun(e.target.value)} className="block min-h-10 w-full rounded-btn border border-border bg-surface px-3 text-sm" />
+                                </label>
 
                                 <div className="space-y-1">
                                     <label className="font-bold text-text-secondary">

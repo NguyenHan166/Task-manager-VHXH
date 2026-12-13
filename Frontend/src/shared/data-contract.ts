@@ -174,6 +174,7 @@ export interface RecurrenceRule {
   dueAfterHours: number; // dueAt = occurrence creation time + this offset
   nextRunAt: IsoDateTime;
   active: boolean;
+  deletedAt?: IsoDateTime | null;
   createdAt: IsoDateTime;
 }
 
@@ -183,6 +184,7 @@ export interface RecurrenceInstance {
   periodKey: string; // e.g. 2026-W44 or 2026-10; unique per rule
   taskId: Id;
   taskIds?: Id[];
+  tasks?: Task[];
   createdAt: IsoDateTime;
 }
 

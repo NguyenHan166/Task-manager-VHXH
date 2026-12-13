@@ -46,6 +46,7 @@ The local bootstrap command creates one separate `SYSTEM_ADMIN` account with log
 | `npm run auth:check` | Run the localhost-only Phase 02 HTTP security matrix against a seeded disposable DB |
 | `npm run tasks:check` | Run the localhost-only Phase 03 task matrix against a seeded disposable DB |
 | `npm run workflow:check` | Run the Phase 04 OFFICIAL workflow matrix against a seeded disposable DB named `office_workspace_phase04_verify*` (CI uses an isolated service DB) |
+| `npm run recurrence:check` | Verify recurring task roles, notifications, history, scheduling and concurrency against a seeded disposable localhost DB named `office_workspace_phase07_verify_recurrence*`. Bootstrap a test system administrator first and set `RECURRENCE_TEST_ADMIN_EMAIL` and `RECURRENCE_TEST_ADMIN_PASSWORD` for that account. Email and Zalo delivery are disabled in the test server. |
 | `npm run files:cleanup` | Mark expired uploads removed and purge due unlinked objects in a bounded batch |
 | `npm run files:check` | Run the Phase 05 HTTP/storage matrix against a seeded disposable DB using local S3 test storage |
 | `npm run files:check -- --r2` | Run the same matrix against the configured private R2 bucket and verify its CORS response |

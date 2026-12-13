@@ -837,7 +837,8 @@ export class HttpRepository {
   }
 
   async getRecurrenceInstances(): Promise<RecurrenceInstance[]> {
-    return apiClient.request<RecurrenceInstance[]>('/recurrence-instances');
+    const rows = await apiClient.request<Array<Omit<RecurrenceInstance, 'tasks'> & { tasks?: JsonRecord[] }>>('/recurrence-instances');
+    return rows.map((row) => ({ ...row, tasks: row.tasks?.map((task) => asTask(task)) }));
   }
 
   async createRecurrenceRule(input: Omit<RecurrenceRule, 'id' | 'createdAt'>): Promise<RecurrenceRule> {
@@ -848,7 +849,7 @@ export class HttpRepository {
 
   async updateRecurrenceRule(id: Id, updates: Partial<Omit<RecurrenceRule, 'id' | 'createdAt'>>): Promise<RecurrenceRule> {
     const { ownerId: _ownerId, active: _active, primaryAssigneeId: _primary, assigneeIds, ...rest } = updates;
-    const result = await apiClient.request<JsonRecord>(`/recurrence-rules/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ ...rest, ...(updates.scope === 'CUSTOM' && assigneeIds ? { assigneeIds } : {}) }) });
+    const result = await apiClient.request<JsonRecord>(`/recurrence-rules/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ ...rest, ...(assigneeIds !== undefined ? { assigneeIds } : {}) }) });
     return this.changed({ ...result, assigneeIds: Array.isArray(result.assigneeIds) ? result.assigneeIds : [] } as unknown as RecurrenceRule);
   }
 
