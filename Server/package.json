@@ -26,6 +26,7 @@
     "tasks:check": "tsx scripts/check-tasks.ts",
     "workflow:check": "tsx scripts/check-workflow.ts",
     "recurrence:check": "node scripts/check-recurrence.mjs",
+    "projects:check": "node scripts/check-projects.mjs",
     "notifications:check": "tsx scripts/check-notifications.ts",
     "zalo:bot": "tsx scripts/zalo-bot.ts",
     "zalo:check": "tsx scripts/check-zalo.ts",

@@ -30,7 +30,16 @@ export interface User {
   lastLoginAt?: IsoDateTime | null;
 }
 
+export interface ProjectStats {
+  total: number;
+  completed: number;
+  overdue: number;
+  inProgress: number;
+  percent: number;
+}
+
 export interface Project {
+  stats?: ProjectStats;
   id: Id;
   name: string;
   description: string;
@@ -310,6 +319,7 @@ export interface Page<T> {
 }
 
 export interface TaskQuery {
+  projectWork?: boolean;
   scope?: "ALL" | "OWNED" | "COLLABORATING" | "WATCHING";
   type?: TaskType | "ALL";
   status?: TaskStatus | "ALL";

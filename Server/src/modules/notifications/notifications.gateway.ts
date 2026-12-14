@@ -1,3 +1,5 @@
+import { readableProjects } from '../collaboration/project-scope';
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import {
@@ -51,6 +53,8 @@ export class NotificationsGateway
   implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect
 {
   private namespace?: Namespace;
+  private readonly logger = new Logger(NotificationsGateway.name);
+  private readonly watchedProjects = new Map<string, Set<string>>();
   private readonly sessionTimers = new Map<string, NodeJS.Timeout>();
 
   constructor(
@@ -83,6 +87,7 @@ export class NotificationsGateway
     const timer = this.sessionTimers.get(client.id);
     if (timer) clearInterval(timer);
     this.sessionTimers.delete(client.id);
+    this.watchedProjects.delete(client.id);
     this.metrics.increment('socket_disconnects');
   }
 
@@ -147,6 +152,72 @@ export class NotificationsGateway
     return { ok: true };
   }
 
+  @SubscribeMessage('projects:watch')
+  async watchProjects(
+    @ConnectedSocket() client: AuthenticatedSocket,
+    @MessageBody() watch: boolean,
+  ) {
+    if (watch !== true) {
+      this.watchedProjects.delete(client.id);
+      return;
+    }
+    if (this.watchedProjects.has(client.id)) return;
+    const known = new Set<string>();
+    this.watchedProjects.set(client.id, known);
+    if (!(await this.validateSession(client))) return;
+    const actor = client.data.identity!.actor;
+    if (actor.role === 'SYSTEM_ADMIN') {
+      this.watchedProjects.delete(client.id);
+      return;
+    }
+    if (actor.role === 'STAFF') {
+      const projects = await this.prisma.project.findMany({
+        where: readableProjects(actor, this.access),
+        select: { id: true },
+      });
+      projects.forEach((p) => known.add(p.id));
+    }
+  }
+
+  notifyProjectChange(id: string) {
+    void this.publishProjectChanges([id], 'metadata').catch(() =>
+      this.logger.warn('Project refresh deferred until reconnect'),
+    );
+  }
+
+  private async publishProjectChanges(
+    ids: string[],
+    kind: 'metadata' | 'tasks' | 'progress',
+  ) {
+    if (!ids.length || !this.namespace || !this.watchedProjects.size) return;
+    for (const [socketId, known] of this.watchedProjects) {
+      const client = this.namespace.sockets.get(socketId) as
+        | AuthenticatedSocket
+        | undefined;
+      if (!client || !(await this.validateSession(client))) continue;
+      const actor = client.data.identity!.actor;
+      if (actor.role === 'SYSTEM_ADMIN') continue;
+      if (actor.role === 'STAFF') {
+        const visible = await this.prisma.project.findMany({
+          where: {
+            AND: [{ id: { in: ids } }, readableProjects(actor, this.access)],
+          },
+          select: { id: true },
+        });
+        const allowed = new Set(visible.map((p) => p.id));
+        for (const id of ids) {
+          if (allowed.has(id)) known.add(id);
+          else if (known.delete(id))
+            client.emit('project:updated', { id, kind: 'removed' });
+        }
+        // Staff refresh only their own scoped totals and page.
+        for (const id of allowed) client.emit('project:updated', { id, kind });
+      } else {
+        for (const id of ids) client.emit('project:updated', { id, kind });
+      }
+    }
+  }
+
   async publishNotification(
     recipientId: string,
     notificationId: string,
@@ -184,7 +255,7 @@ export class NotificationsGateway
   ): Promise<void> {
     if (!this.namespace) return;
     const sockets = await this.namespace.in(taskRoom(taskId)).fetchSockets();
-    if (!sockets.length) return;
+    if (!sockets.length && !this.watchedProjects.size) return;
     const task = await this.prisma.task.findUnique({
       where: { id: taskId },
       select: {
@@ -196,7 +267,11 @@ export class NotificationsGateway
         primaryAssigneeId: true,
         archivedAt: true,
         parentTaskId: true,
-        events: { where: { id: eventId }, select: { kind: true } },
+        projectId: true,
+        events: {
+          where: { id: eventId },
+          select: { kind: true, before: true },
+        },
         participants: {
           select: {
             userId: true,
@@ -215,6 +290,28 @@ export class NotificationsGateway
         task?.events[0]?.kind ?? '',
       ),
     };
+    if (
+      task &&
+      !task.parentTaskId &&
+      task.type !== 'PERSONAL' &&
+      task.status !== 'DRAFT'
+    ) {
+      const before = task.events[0]?.before;
+      const previous =
+        before && typeof before === 'object' && !Array.isArray(before)
+          ? before.projectId
+          : null;
+      const ids = new Set<string>();
+      if (typeof previous === 'string' && uuidPattern.test(previous))
+        ids.add(previous);
+      if (task.projectId) ids.add(task.projectId);
+      await this.publishProjectChanges(
+        [...ids],
+        payload.progressOnly ? 'progress' : 'tasks',
+      ).catch(() =>
+        this.logger.warn('Project refresh deferred until reconnect'),
+      );
+    }
     for (const socket of sockets) {
       const remote = socket as typeof socket & {
         data: { identity?: SocketIdentity };

@@ -803,6 +803,10 @@ export class MockRepository {
             );
         }
 
+        if (task.projectId && !db.projects.some(p => p.id === task.projectId && p.status === "ACTIVE")) {
+            throw new DomainError("VALIDATION", "Dự án không còn hoạt động. Vui lòng chọn lại.");
+        }
+
         // Strict validation before publishing
         if (
             !task.title ||
@@ -1469,7 +1473,7 @@ export class MockRepository {
             projectId: parent.projectId,
             parentTaskId: parent.id,
             assignedAt: nowIso,
-            dueAt: input.dueAt,
+            dueAt: input.dueAt ?? parent.dueAt,
             completedAt: null,
             approvedById: null,
             approvedAt: null,
@@ -1512,6 +1516,14 @@ export class MockRepository {
         }
 
         const task = db.tasks[idx];
+        if (input.projectId !== undefined) {
+            if (task.parentTaskId || task.type === "PERSONAL") throw new DomainError("VALIDATION", "Không thể đổi dự án của việc này.");
+            if (input.projectId && !db.projects.some(p => p.id === input.projectId && p.status === "ACTIVE")) throw new DomainError("VALIDATION", "Dự án không còn hoạt động.");
+            const children = new Set(db.tasks.filter(t => t.parentTaskId === id).map(t => t.id));
+            for (const child of db.tasks) {
+                if (child.parentTaskId && (child.parentTaskId === id || children.has(child.parentTaskId))) child.projectId = input.projectId;
+            }
+        }
         const nowIso = toIsoUtc();
         const updated: Task = {
             ...task,

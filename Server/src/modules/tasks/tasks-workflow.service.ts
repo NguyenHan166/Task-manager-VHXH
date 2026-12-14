@@ -1,3 +1,4 @@
+import { lockActiveProject } from '../collaboration/project-scope';
 import {
   BadRequestException,
   ConflictException,
@@ -24,7 +25,11 @@ import type { AuthenticatedUser } from '../../common/auth/auth.types';
 import { RequestContextService } from '../../common/http/request-context.service';
 import { TaskAccessPolicy } from '../../common/auth/task-access.policy';
 import { PrismaService } from '../../database/prisma.service';
-import { archiveSubtasks, isWorkTreeAssignee, publishTreeUpdate } from './subtask-scope';
+import {
+  archiveSubtasks,
+  isWorkTreeAssignee,
+  publishTreeUpdate,
+} from './subtask-scope';
 import {
   AdjustTaskDto,
   DecideApprovalDto,
@@ -95,71 +100,75 @@ export class TasksWorkflowService {
   ) {}
 
   async publish(actor: AuthenticatedUser, taskId: string) {
-    return this.prisma.$transaction(async (tx) => {
-      const task = await this.commandTask(tx, actor, taskId);
-      this.requireLeader(actor);
-      this.requireOfficial(task);
-      if (task.createdById !== actor.id && actor.role !== UserRole.MANAGER) {
-        throw forbidden('Only the task creator can publish this draft');
-      }
-      if (task.status !== TaskStatus.DRAFT) {
-        throw conflict('Only a DRAFT task can be published');
-      }
-      if (!task.title.trim() || !task.deliverable.trim()) {
-        throw invalid('Title and deliverable are required before publishing');
-      }
-      if (!task.primaryAssigneeId || !task.dueAt) {
-        throw invalid('An active primary assignee and due date are required');
-      }
-      if (!(await this.lockActiveUser(tx, task.primaryAssigneeId))) {
-        throw invalid('The primary assignee must be ACTIVE');
-      }
+    return this.prisma.$transaction(
+      async (tx) => {
+        const task = await this.commandTask(tx, actor, taskId);
+        this.requireLeader(actor);
+        this.requireOfficial(task);
+        if (task.createdById !== actor.id && actor.role !== UserRole.MANAGER) {
+          throw forbidden('Only the task creator can publish this draft');
+        }
+        if (task.status !== TaskStatus.DRAFT) {
+          throw conflict('Only a DRAFT task can be published');
+        }
+        if (task.projectId) await lockActiveProject(tx, task.projectId);
+        if (!task.title.trim() || !task.deliverable.trim()) {
+          throw invalid('Title and deliverable are required before publishing');
+        }
+        if (!task.primaryAssigneeId || !task.dueAt) {
+          throw invalid('An active primary assignee and due date are required');
+        }
+        if (!(await this.lockActiveUser(tx, task.primaryAssigneeId))) {
+          throw invalid('The primary assignee must be ACTIVE');
+        }
 
-      const now = new Date();
-      const updated = await this.transition(
-        tx,
-        actor,
-        task,
-        {
-          status: TaskStatus.TODO,
-          assignedAt: now,
-        },
-        now,
-      );
-      const event = await this.event(
-        tx,
-        actor,
-        task,
-        'PUBLISHED',
-        'Nhiệm vụ đã được phát hành.',
-        {
-          status: task.status,
-          assignedAt: task.assignedAt?.toISOString() ?? null,
-        },
-        { status: updated.status, assignedAt: now.toISOString() },
-        now,
-      );
-      const collaborators = await tx.taskParticipant.findMany({
-        where: {
-          taskId: task.id,
-          role: ParticipantRole.COLLABORATOR,
-          invitationStatus: 'ACCEPTED',
-        },
-        select: { userId: true },
-      });
-      await this.notify(tx, task, actor.id, event.id, now, [
-        {
-          recipientIds: [
-            task.primaryAssigneeId,
-            ...collaborators.map(({ userId }) => userId),
-          ],
-          type: NotificationType.TASK_ASSIGNED,
-          title: 'Bạn được giao công việc',
-          body: `Bạn được giao thực hiện [${task.code}] ${task.title}.`,
-        },
-      ]);
-      return publicTask(updated);
-    }, { maxWait: 10_000, timeout: 15_000 });
+        const now = new Date();
+        const updated = await this.transition(
+          tx,
+          actor,
+          task,
+          {
+            status: TaskStatus.TODO,
+            assignedAt: now,
+          },
+          now,
+        );
+        const event = await this.event(
+          tx,
+          actor,
+          task,
+          'PUBLISHED',
+          'Nhiệm vụ đã được phát hành.',
+          {
+            status: task.status,
+            assignedAt: task.assignedAt?.toISOString() ?? null,
+          },
+          { status: updated.status, assignedAt: now.toISOString() },
+          now,
+        );
+        const collaborators = await tx.taskParticipant.findMany({
+          where: {
+            taskId: task.id,
+            role: ParticipantRole.COLLABORATOR,
+            invitationStatus: 'ACCEPTED',
+          },
+          select: { userId: true },
+        });
+        await this.notify(tx, task, actor.id, event.id, now, [
+          {
+            recipientIds: [
+              task.primaryAssigneeId,
+              ...collaborators.map(({ userId }) => userId),
+            ],
+            type: NotificationType.TASK_ASSIGNED,
+            title: 'Bạn được giao công việc',
+            body: `Bạn được giao thực hiện [${task.code}] ${task.title}.`,
+          },
+        ]);
+        return publicTask(updated);
+      },
+      { maxWait: 10_000, timeout: 15_000 },
+    );
   }
 
   async start(actor: AuthenticatedUser, taskId: string) {
@@ -629,7 +638,9 @@ export class TasksWorkflowService {
           throw invalid('The new primary assignee must be ACTIVE');
         }
         if (!(await isWorkTreeAssignee(tx, task, input.primaryAssigneeId))) {
-          throw invalid('Người thực hiện việc con phải thuộc nhóm thực hiện việc cha.');
+          throw invalid(
+            'Người thực hiện việc con phải thuộc nhóm thực hiện việc cha.',
+          );
         }
         primaryAssigneeId = input.primaryAssigneeId;
       }
@@ -726,7 +737,8 @@ export class TasksWorkflowService {
   }
 
   async recall(actor: AuthenticatedUser, taskId: string) {
-    if (actor.role !== UserRole.MANAGER) throw forbidden('Only the manager can recall an assignment');
+    if (actor.role !== UserRole.MANAGER)
+      throw forbidden('Only the manager can recall an assignment');
     return this.prisma.$transaction(async (tx) => {
       const task = await this.commandTask(tx, actor, taskId);
       this.requireOfficial(task);
@@ -739,20 +751,53 @@ export class TasksWorkflowService {
       }
       const now = new Date();
       const collaborators = await tx.taskParticipant.findMany({
-        where: { taskId, role: ParticipantRole.COLLABORATOR, invitationStatus: 'ACCEPTED' },
+        where: {
+          taskId,
+          role: ParticipantRole.COLLABORATOR,
+          invitationStatus: 'ACCEPTED',
+        },
         select: { userId: true },
       });
-      const recipientIds = [...new Set([task.primaryAssigneeId, ...collaborators.map(({ userId }) => userId)].filter((id): id is string => Boolean(id) && id !== actor.id))];
-      const notificationIds = await tx.notification.findMany({ where: { taskId }, select: { id: true } });
-      await tx.realtimeOutbox.deleteMany({ where: { OR: [{ taskId }, { notificationId: { in: notificationIds.map(({ id }) => id) } }] } });
+      const recipientIds = [
+        ...new Set(
+          [
+            task.primaryAssigneeId,
+            ...collaborators.map(({ userId }) => userId),
+          ].filter((id): id is string => Boolean(id) && id !== actor.id),
+        ),
+      ];
+      const notificationIds = await tx.notification.findMany({
+        where: { taskId },
+        select: { id: true },
+      });
+      await tx.realtimeOutbox.deleteMany({
+        where: {
+          OR: [
+            { taskId },
+            { notificationId: { in: notificationIds.map(({ id }) => id) } },
+          ],
+        },
+      });
       await tx.notification.deleteMany({ where: { taskId } });
 
       const fileLinks = await tx.fileLink.findMany({
-        where: { OR: [{ submission: { is: { taskId } } }, { comment: { is: { taskId } } }] },
+        where: {
+          OR: [
+            { submission: { is: { taskId } } },
+            { comment: { is: { taskId } } },
+          ],
+        },
         select: { fileId: true },
       });
       const fileIds = [...new Set(fileLinks.map(({ fileId }) => fileId))];
-      await tx.fileLink.deleteMany({ where: { OR: [{ submission: { is: { taskId } } }, { comment: { is: { taskId } } }] } });
+      await tx.fileLink.deleteMany({
+        where: {
+          OR: [
+            { submission: { is: { taskId } } },
+            { comment: { is: { taskId } } },
+          ],
+        },
+      });
       await tx.taskApproval.deleteMany({ where: { taskId } });
       await tx.taskSubmission.deleteMany({ where: { taskId } });
       await tx.taskComment.deleteMany({ where: { taskId } });
@@ -761,35 +806,78 @@ export class TasksWorkflowService {
       await tx.reminderEvent.deleteMany({ where: { taskId } });
       if (fileIds.length) {
         await tx.fileObject.updateMany({
-          where: { id: { in: fileIds }, status: { in: [FileStatus.UPLOADING, FileStatus.READY] }, links: { none: { removedAt: null } } },
-          data: { status: FileStatus.REMOVED, removedAt: now, purgeAfter: new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000), uploadExpiresAt: null },
+          where: {
+            id: { in: fileIds },
+            status: { in: [FileStatus.UPLOADING, FileStatus.READY] },
+            links: { none: { removedAt: null } },
+          },
+          data: {
+            status: FileStatus.REMOVED,
+            removedAt: now,
+            purgeAfter: new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000),
+            uploadExpiresAt: null,
+          },
         });
       }
-      const updated = await this.transition(tx, actor, task, {
-        status: TaskStatus.DRAFT,
-        assignedAt: null,
-        progressPercent: 0,
-        completedAt: null,
-        completionDueAtSnapshot: null,
-        approvedById: null,
-        approvedAt: null,
-        isBlocked: false,
-        blockedReason: null,
-      }, now);
-      const event = await this.event(tx, actor, task, 'RECALLED', 'Trưởng phòng đã thu hồi công việc về bản nháp.',
-        { status: task.status }, { status: TaskStatus.DRAFT }, now);
+      const updated = await this.transition(
+        tx,
+        actor,
+        task,
+        {
+          status: TaskStatus.DRAFT,
+          assignedAt: null,
+          progressPercent: 0,
+          completedAt: null,
+          completionDueAtSnapshot: null,
+          approvedById: null,
+          approvedAt: null,
+          isBlocked: false,
+          blockedReason: null,
+        },
+        now,
+      );
+      const event = await this.event(
+        tx,
+        actor,
+        task,
+        'RECALLED',
+        'Trưởng phòng đã thu hồi công việc về bản nháp.',
+        { status: task.status },
+        { status: TaskStatus.DRAFT },
+        now,
+      );
       if (!task.parentTaskId && recipientIds.length) {
-        const activeUsers = await tx.user.findMany({ where: { id: { in: recipientIds }, status: UserStatus.ACTIVE }, select: { id: true } });
-        await tx.notification.createMany({
-          data: activeUsers.map(({ id }) => ({ recipientId: id, taskId: null, type: NotificationType.TASK_UPDATED,
-            title: 'Công việc đã được thu hồi', body: `[${task.code}] ${task.title} đã được Trưởng phòng thu hồi về bản nháp.`,
-            businessEventId: event.id, createdAt: now })), skipDuplicates: true,
+        const activeUsers = await tx.user.findMany({
+          where: { id: { in: recipientIds }, status: UserStatus.ACTIVE },
+          select: { id: true },
         });
-        const notifications = await tx.notification.findMany({ where: { businessEventId: event.id }, select: { id: true, recipientId: true } });
-        await tx.realtimeOutbox.createMany({ data: notifications.map(({ id, recipientId }) => ({
-          type: RealtimeOutboxType.NOTIFICATION_NEW, idempotencyKey: `notification:${id}`,
-          businessEventId: event.id, recipientId, notificationId: id, createdAt: now,
-        })), skipDuplicates: true });
+        await tx.notification.createMany({
+          data: activeUsers.map(({ id }) => ({
+            recipientId: id,
+            taskId: null,
+            type: NotificationType.TASK_UPDATED,
+            title: 'Công việc đã được thu hồi',
+            body: `[${task.code}] ${task.title} đã được Trưởng phòng thu hồi về bản nháp.`,
+            businessEventId: event.id,
+            createdAt: now,
+          })),
+          skipDuplicates: true,
+        });
+        const notifications = await tx.notification.findMany({
+          where: { businessEventId: event.id },
+          select: { id: true, recipientId: true },
+        });
+        await tx.realtimeOutbox.createMany({
+          data: notifications.map(({ id, recipientId }) => ({
+            type: RealtimeOutboxType.NOTIFICATION_NEW,
+            idempotencyKey: `notification:${id}`,
+            businessEventId: event.id,
+            recipientId,
+            notificationId: id,
+            createdAt: now,
+          })),
+          skipDuplicates: true,
+        });
       }
       return publicTask(updated);
     });
@@ -803,190 +891,229 @@ export class TasksWorkflowService {
     return this.archiveTask(actor, taskId, 'finish');
   }
 
-  private async archiveTask(actor: AuthenticatedUser, taskId: string, mode: 'cancel' | 'finish') {
-    return this.prisma.$transaction(async (tx) => {
-      const task = await tx.task.findFirst({
-        where: { id: taskId, AND: [this.access.readableTaskWhere(actor)] },
-      });
-      if (!task) throw notFound();
-      if (task.type === TaskType.PERSONAL) {
-        throw forbidden('Personal tasks can only be removed by their owner');
-      }
-      if (mode === 'finish') {
-        if (
-          actor.role !== UserRole.MANAGER &&
-          !(actor.role === UserRole.DEPUTY_MANAGER && task.createdById === actor.id)
-        ) {
-          throw forbidden('Only the task assigner or manager can archive a completed task');
-        }
-        if (task.type !== TaskType.OFFICIAL || task.status !== TaskStatus.DONE || !task.approvedAt || !task.approvedById) {
-          throw conflict('Only an approved, completed assignment can be archived');
-        }
-      } else if (
-        task.status !== TaskStatus.DRAFT &&
-        task.status !== TaskStatus.TODO &&
-        task.status !== TaskStatus.IN_PROGRESS &&
-        task.status !== TaskStatus.IN_REVIEW
-      ) {
-        throw conflict('This task cannot be cancelled in its current state');
-      }
-      const now = new Date();
+  private async archiveTask(
+    actor: AuthenticatedUser,
+    taskId: string,
+    mode: 'cancel' | 'finish',
+  ) {
+    return this.prisma
+      .$transaction(
+        async (tx) => {
+          const task = await tx.task.findFirst({
+            where: { id: taskId, AND: [this.access.readableTaskWhere(actor)] },
+          });
+          if (!task) throw notFound();
+          if (task.type === TaskType.PERSONAL) {
+            throw forbidden(
+              'Personal tasks can only be removed by their owner',
+            );
+          }
+          if (mode === 'finish') {
+            if (
+              actor.role !== UserRole.MANAGER &&
+              !(
+                actor.role === UserRole.DEPUTY_MANAGER &&
+                task.createdById === actor.id
+              )
+            ) {
+              throw forbidden(
+                'Only the task assigner or manager can archive a completed task',
+              );
+            }
+            if (
+              task.type !== TaskType.OFFICIAL ||
+              task.status !== TaskStatus.DONE ||
+              !task.approvedAt ||
+              !task.approvedById
+            ) {
+              throw conflict(
+                'Only an approved, completed assignment can be archived',
+              );
+            }
+          } else if (
+            task.status !== TaskStatus.DRAFT &&
+            task.status !== TaskStatus.TODO &&
+            task.status !== TaskStatus.IN_PROGRESS &&
+            task.status !== TaskStatus.IN_REVIEW
+          ) {
+            throw conflict(
+              'This task cannot be cancelled in its current state',
+            );
+          }
+          const now = new Date();
 
-      const fileIds: string[] = [];
-      if (mode === 'cancel') {
-        const fileLinks = await tx.fileLink.findMany({
+          const fileIds: string[] = [];
+          if (mode === 'cancel') {
+            const fileLinks = await tx.fileLink.findMany({
+              where: {
+                removedAt: null,
+                OR: [
+                  { taskId },
+                  { submission: { is: { taskId } } },
+                  { comment: { is: { taskId } } },
+                ],
+              },
+              select: { fileId: true },
+            });
+            fileIds.push(...new Set(fileLinks.map(({ fileId }) => fileId)));
+          }
+          const collaborators = await tx.taskParticipant.findMany({
             where: {
-              removedAt: null,
-              OR: [
-                { taskId },
-                { submission: { is: { taskId } } },
-                { comment: { is: { taskId } } },
-              ],
+              taskId,
+              role: ParticipantRole.COLLABORATOR,
+              invitationStatus: 'ACCEPTED',
             },
-            select: { fileId: true },
+            select: { userId: true },
           });
-        fileIds.push(...new Set(fileLinks.map(({ fileId }) => fileId)));
-      }
-      const collaborators = await tx.taskParticipant.findMany({
-        where: {
-          taskId,
-          role: ParticipantRole.COLLABORATOR,
-          invitationStatus: 'ACCEPTED',
-        },
-        select: { userId: true },
-      });
 
-      const changed = await tx.task.updateMany({
-        where: {
-          id: task.id,
-          archivedAt: null,
-          version: task.version,
-          status: task.status,
-        },
-        data: {
-          archivedAt: now,
-          version: { increment: 1 },
-          updatedAt: now,
-        },
-      });
-      if (changed.count !== 1) {
-        throw conflict('Task changed while the command was running');
-      }
-      const archivedSubtasks = await archiveSubtasks(tx, task.id, now);
+          const changed = await tx.task.updateMany({
+            where: {
+              id: task.id,
+              archivedAt: null,
+              version: task.version,
+              status: task.status,
+            },
+            data: {
+              archivedAt: now,
+              version: { increment: 1 },
+              updatedAt: now,
+            },
+          });
+          if (changed.count !== 1) {
+            throw conflict('Task changed while the command was running');
+          }
+          const archivedSubtasks = await archiveSubtasks(tx, task.id, now);
 
-      if (mode === 'cancel') {
-        await tx.fileLink.updateMany({
-          where: {
-            removedAt: null,
-            OR: [
-              { taskId },
-              { submission: { is: { taskId } } },
-              { comment: { is: { taskId } } },
-            ],
-          },
-          data: { removedAt: now },
-        });
-      }
+          if (mode === 'cancel') {
+            await tx.fileLink.updateMany({
+              where: {
+                removedAt: null,
+                OR: [
+                  { taskId },
+                  { submission: { is: { taskId } } },
+                  { comment: { is: { taskId } } },
+                ],
+              },
+              data: { removedAt: now },
+            });
+          }
 
-      if (fileIds.length) {
-        await tx.fileObject.updateMany({
-          where: {
-            id: { in: fileIds },
-            status: { in: [FileStatus.UPLOADING, FileStatus.READY] },
-            links: { none: { removedAt: null } },
-          },
-          data: {
-            status: FileStatus.REMOVED,
-            removedAt: now,
-            purgeAfter:
-              task.status === TaskStatus.DRAFT
-                ? now
-                : new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000),
-            uploadExpiresAt: null,
-          },
-        });
-      }
+          if (fileIds.length) {
+            await tx.fileObject.updateMany({
+              where: {
+                id: { in: fileIds },
+                status: { in: [FileStatus.UPLOADING, FileStatus.READY] },
+                links: { none: { removedAt: null } },
+              },
+              data: {
+                status: FileStatus.REMOVED,
+                removedAt: now,
+                purgeAfter:
+                  task.status === TaskStatus.DRAFT
+                    ? now
+                    : new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000),
+                uploadExpiresAt: null,
+              },
+            });
+          }
 
-      const event = await this.event(
-        tx,
-        actor,
-        task,
-        mode === 'finish' ? 'FINISHED' : 'DELETED',
-        mode === 'finish'
-          ? 'Đã lưu trữ công việc sau khi duyệt hoàn thành.'
-          : 'Đã thu hồi và lưu trữ công việc theo xác nhận của lãnh đạo.',
-        { status: task.status, archivedAt: null },
-        { status: task.status, archivedAt: now.toISOString() },
-        now,
-        archivedSubtasks,
-      );
+          const event = await this.event(
+            tx,
+            actor,
+            task,
+            mode === 'finish' ? 'FINISHED' : 'DELETED',
+            mode === 'finish'
+              ? 'Đã lưu trữ công việc sau khi duyệt hoàn thành.'
+              : 'Đã thu hồi và lưu trữ công việc theo xác nhận của lãnh đạo.',
+            { status: task.status, archivedAt: null },
+            { status: task.status, archivedAt: now.toISOString() },
+            now,
+            archivedSubtasks,
+          );
 
-      await tx.auditLog.create({
-        data: {
-          actorId: actor.id,
-          action: mode === 'finish' ? 'TASK_FINISHED' : 'TASK_DELETED',
-          entity: 'TASK',
-          entityId: task.id,
-          before: {
-            code: task.code,
-            title: task.title,
-            status: task.status,
-            primaryAssigneeId: task.primaryAssigneeId,
-          },
-          after: { archived: true, archivedAt: now.toISOString() },
-          createdAt: now,
-        },
-      });
-
-      const recipientIds = [
-        task.primaryAssigneeId,
-        ...collaborators.map(({ userId }) => userId),
-      ].filter((id): id is string => Boolean(id) && id !== actor.id);
-      if (!task.parentTaskId && task.status !== TaskStatus.DRAFT && recipientIds.length) {
-        const activeUsers = await tx.user.findMany({
-          where: { id: { in: [...new Set(recipientIds)] }, status: UserStatus.ACTIVE },
-          select: { id: true },
-        });
-        await tx.notification.createMany({
-          data: activeUsers.map(({ id }) => ({
-            recipientId: id,
-            taskId: null,
-            type: NotificationType.TASK_UPDATED,
-            title: mode === 'finish' ? 'Công việc đã được lưu trữ' : 'Công việc đã được thu hồi',
-            body: mode === 'finish'
-              ? `[${task.code}] ${task.title} đã được lưu trữ sau khi hoàn thành.`
-              : `[${task.code}] ${task.title} đã được thu hồi theo xác nhận của lãnh đạo.`,
-            businessEventId: event.id,
-            createdAt: now,
-          })),
-          skipDuplicates: true,
-        });
-        const notifications = await tx.notification.findMany({
-          where: { businessEventId: event.id },
-          select: { id: true, recipientId: true },
-        });
-        if (notifications.length) {
-          await tx.realtimeOutbox.createMany({
-            data: notifications.map(({ id, recipientId }) => ({
-              type: RealtimeOutboxType.NOTIFICATION_NEW,
-              idempotencyKey: `notification:${id}`,
-              businessEventId: event.id,
-              taskId: null,
-              recipientId,
-              notificationId: id,
+          await tx.auditLog.create({
+            data: {
+              actorId: actor.id,
+              action: mode === 'finish' ? 'TASK_FINISHED' : 'TASK_DELETED',
+              entity: 'TASK',
+              entityId: task.id,
+              before: {
+                code: task.code,
+                title: task.title,
+                status: task.status,
+                primaryAssigneeId: task.primaryAssigneeId,
+              },
+              after: { archived: true, archivedAt: now.toISOString() },
               createdAt: now,
-            })),
-            skipDuplicates: true,
+            },
           });
+
+          const recipientIds = [
+            task.primaryAssigneeId,
+            ...collaborators.map(({ userId }) => userId),
+          ].filter((id): id is string => Boolean(id) && id !== actor.id);
+          if (
+            !task.parentTaskId &&
+            task.status !== TaskStatus.DRAFT &&
+            recipientIds.length
+          ) {
+            const activeUsers = await tx.user.findMany({
+              where: {
+                id: { in: [...new Set(recipientIds)] },
+                status: UserStatus.ACTIVE,
+              },
+              select: { id: true },
+            });
+            await tx.notification.createMany({
+              data: activeUsers.map(({ id }) => ({
+                recipientId: id,
+                taskId: null,
+                type: NotificationType.TASK_UPDATED,
+                title:
+                  mode === 'finish'
+                    ? 'Công việc đã được lưu trữ'
+                    : 'Công việc đã được thu hồi',
+                body:
+                  mode === 'finish'
+                    ? `[${task.code}] ${task.title} đã được lưu trữ sau khi hoàn thành.`
+                    : `[${task.code}] ${task.title} đã được thu hồi theo xác nhận của lãnh đạo.`,
+                businessEventId: event.id,
+                createdAt: now,
+              })),
+              skipDuplicates: true,
+            });
+            const notifications = await tx.notification.findMany({
+              where: { businessEventId: event.id },
+              select: { id: true, recipientId: true },
+            });
+            if (notifications.length) {
+              await tx.realtimeOutbox.createMany({
+                data: notifications.map(({ id, recipientId }) => ({
+                  type: RealtimeOutboxType.NOTIFICATION_NEW,
+                  idempotencyKey: `notification:${id}`,
+                  businessEventId: event.id,
+                  taskId: null,
+                  recipientId,
+                  notificationId: id,
+                  createdAt: now,
+                })),
+                skipDuplicates: true,
+              });
+            }
+          }
+          return { success: true, id: task.id, code: task.code };
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      )
+      .catch((error: unknown) => {
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === 'P2034'
+        ) {
+          throw conflict('Công việc vừa thay đổi. Vui lòng thử lại.');
         }
-      }
-      return { success: true, id: task.id, code: task.code };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }).catch((error: unknown) => {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
-        throw conflict('Công việc vừa thay đổi. Vui lòng thử lại.');
-      }
-      throw error;
-    });
+        throw error;
+      });
   }
 
   async reopen(actor: AuthenticatedUser, taskId: string, input: TaskReasonDto) {
@@ -1112,7 +1239,9 @@ export class TasksWorkflowService {
       this.requireLeader(actor);
       this.requireOfficial(task);
       if (task.status !== TaskStatus.IN_REVIEW) {
-        throw conflict('Báo cáo này không còn chờ duyệt. Vui lòng mở lại hồ sơ.');
+        throw conflict(
+          'Báo cáo này không còn chờ duyệt. Vui lòng mở lại hồ sơ.',
+        );
       }
       if ((await findTaskAssigner(tx, task)) !== actor.id) {
         throw forbidden('Chỉ người giao việc được duyệt hoặc trả lại báo cáo.');
@@ -1129,7 +1258,9 @@ export class TasksWorkflowService {
         current.id !== submissionId ||
         submission.status !== SubmissionStatus.PENDING
       ) {
-        throw conflict('Báo cáo đã thay đổi. Vui lòng mở lại hồ sơ để xem bản đang chờ duyệt.');
+        throw conflict(
+          'Báo cáo đã thay đổi. Vui lòng mở lại hồ sơ để xem bản đang chờ duyệt.',
+        );
       }
       const existingApproval = await tx.taskApproval.findUnique({
         where: { submissionId },

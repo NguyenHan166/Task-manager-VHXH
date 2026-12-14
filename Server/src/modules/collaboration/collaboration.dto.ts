@@ -15,6 +15,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 import { TaskPriority } from '@prisma/client';
 
@@ -22,22 +23,37 @@ const trim = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
 
 export class ProjectInputDto {
-  @Transform(trim) @IsString() @MinLength(1) @MaxLength(160)
+  @Transform(trim)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(160)
   name!: string;
-  @IsOptional() @Transform(trim) @IsString() @MaxLength(4_000)
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(4_000)
   description?: string;
   @IsOptional() @IsDateString({ strict: true }) startAt?: string | null;
   @IsOptional() @IsDateString({ strict: true }) endAt?: string | null;
 }
 
 export class ProjectPatchDto {
-  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(160)
+  @ValidateIf((_, value) => value !== undefined)
+  @Transform(trim)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(160)
   name?: string;
-  @IsOptional() @Transform(trim) @IsString() @MaxLength(4_000)
+  @ValidateIf((_, value) => value !== undefined)
+  @Transform(trim)
+  @IsString()
+  @MaxLength(4_000)
   description?: string;
   @IsOptional() @IsDateString({ strict: true }) startAt?: string | null;
   @IsOptional() @IsDateString({ strict: true }) endAt?: string | null;
-  @IsOptional() @IsIn(['ACTIVE', 'ARCHIVED']) status?: 'ACTIVE' | 'ARCHIVED';
+  @ValidateIf((_, value) => value !== undefined)
+  @IsIn(['ACTIVE', 'ARCHIVED'])
+  status?: 'ACTIVE' | 'ARCHIVED';
 }
 
 export class CalendarQueryDto {
@@ -47,30 +63,57 @@ export class CalendarQueryDto {
 }
 
 export class RecurrenceRuleInputDto {
-  @Transform(trim) @IsString() @MinLength(1) @MaxLength(200)
+  @Transform(trim)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
   title!: string;
-  @IsOptional() @Transform(trim) @IsString() @MaxLength(10_000)
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(10_000)
   description?: string;
   @IsOptional() @IsIn(['ALL', 'CUSTOM']) scope: 'ALL' | 'CUSTOM' = 'ALL';
-  @IsOptional() @IsArray() @ArrayMaxSize(200) @ArrayUnique() @IsUUID(undefined, { each: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @ArrayUnique()
+  @IsUUID(undefined, { each: true })
   assigneeIds?: string[];
-  @IsOptional() @IsEnum(TaskPriority) priority: TaskPriority = TaskPriority.NORMAL;
+  @IsOptional() @IsEnum(TaskPriority) priority: TaskPriority =
+    TaskPriority.NORMAL;
   @IsIn(['WEEKLY', 'MONTHLY']) frequency!: 'WEEKLY' | 'MONTHLY';
   @Type(() => Number) @IsInt() @Min(1) @Max(8760) dueAfterHours!: number;
   @IsDateString({ strict: true }) nextRunAt!: string;
 }
 
 export class RecurrenceRulePatchDto {
-  @IsOptional() @Transform(trim) @IsString() @MinLength(1) @MaxLength(200)
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
   title?: string;
-  @IsOptional() @Transform(trim) @IsString() @MaxLength(10_000)
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(10_000)
   description?: string;
   @IsOptional() @IsIn(['ALL', 'CUSTOM']) scope?: 'ALL' | 'CUSTOM';
-  @IsOptional() @IsArray() @ArrayMaxSize(200) @ArrayUnique() @IsUUID(undefined, { each: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @ArrayUnique()
+  @IsUUID(undefined, { each: true })
   assigneeIds?: string[];
   @IsOptional() @IsEnum(TaskPriority) priority?: TaskPriority;
   @IsOptional() @IsIn(['WEEKLY', 'MONTHLY']) frequency?: 'WEEKLY' | 'MONTHLY';
-  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(8760) dueAfterHours?: number;
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(8760)
+  dueAfterHours?: number;
   @IsOptional() @IsDateString({ strict: true }) nextRunAt?: string;
 }
 
@@ -80,18 +123,27 @@ export class ToggleRecurrenceDto {
 
 export class DeadlineRequestInputDto {
   @IsDateString({ strict: true }) proposedDueAt!: string;
-  @Transform(trim) @IsString() @MinLength(1) @MaxLength(2_000)
+  @Transform(trim)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(2_000)
   reason!: string;
 }
 
 export class AssigneeRequestInputDto {
   @IsUUID() proposedAssigneeId!: string;
-  @Transform(trim) @IsString() @MinLength(1) @MaxLength(2_000)
+  @Transform(trim)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(2_000)
   reason!: string;
 }
 
 export class RequestDecisionDto {
   @IsIn(['APPROVED', 'REJECTED']) decision!: 'APPROVED' | 'REJECTED';
-  @IsOptional() @Transform(trim) @IsString() @MaxLength(2_000)
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(2_000)
   reason?: string;
 }

@@ -87,6 +87,13 @@ export class TaskListQueryDto extends TaskPageQueryDto {
     value === 'true' ? true : value === 'false' ? false : value,
   )
   @IsBoolean()
+  projectWork?: boolean;
+
+  @ValidateIf(optional)
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean()
   archived?: boolean;
 
   @ValidateIf(optional)

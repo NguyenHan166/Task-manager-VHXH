@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { AppShell } from "../../components/layout/AppShell";
 import { useSession } from "../auth/SessionContext";
 import {
@@ -94,7 +94,11 @@ export function TaskCreatePage() {
   const [priority, setPriority] = useState<TaskPriority>("NORMAL");
   const [primaryAssigneeId, setPrimaryAssigneeId] = useState("");
   const [collaboratorIds, setCollaboratorIds] = useState<string[]>([]);
-  const [projectId, setProjectId] = useState("");
+  const [params] = useSearchParams();
+  const requestedProject = params.get("projectId") || "";
+  const [projectId, setProjectId] = useState(requestedProject);
+  const [loadedProjects, setLoadedProjects] = useState(false);
+  useEffect(() => setProjectId(requestedProject), [requestedProject]);
   const [dueType, setDueType] = useState<"preset" | "custom">("preset");
   const [dueHours, setDueHours] = useState("48");
   const [customDueAt, setCustomDueAt] = useState(() =>
@@ -126,6 +130,7 @@ export function TaskCreatePage() {
         if (live)
           setProjects(items.filter((project) => project.status === "ACTIVE"));
       })
+      .finally(() => { if (live) setLoadedProjects(true); })
       .catch((loadError: unknown) => {
         if (live)
           showToast(
@@ -223,6 +228,9 @@ export function TaskCreatePage() {
       );
     }
     const dueAt = calculateDueAt();
+    if (projectId && !projects.some(project => project.id === projectId)) {
+      return setError(loadedProjects ? "Dự án không còn khả dụng. Vui lòng chọn lại." : "Đang tải dự án. Vui lòng thử lại sau giây lát.");
+    }
     if (!title.trim()) return setError("Nhập tiêu đề công việc.");
     if (!primaryAssigneeId)
       return setError("Chọn ít nhất một người nhận việc.");
@@ -494,6 +502,11 @@ export function TaskCreatePage() {
                     onChange={(event) => setProjectId(event.target.value)}
                     className="h-11 w-full rounded-btn border border-border bg-white px-3 text-sm font-normal text-text-primary focus:outline-none focus:ring-2 focus:ring-brand-700"
                   >
+                    {projectId && !selectedProject && (
+                      <option value={projectId} disabled>
+                        {loadedProjects ? "Dự án không khả dụng, hãy chọn lại" : "Đang tải dự án…"}
+                      </option>
+                    )}
                     <option value="">Không thuộc dự án cụ thể</option>
                     {projects.map((project) => (
                       <option key={project.id} value={project.id}>

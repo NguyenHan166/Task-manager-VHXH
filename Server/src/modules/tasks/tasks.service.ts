@@ -1,3 +1,4 @@
+import { lockActiveProject, projectWork } from '../collaboration/project-scope';
 import {
   BadRequestException,
   ConflictException,
@@ -333,15 +334,6 @@ export class TasksService {
     if (input.parentTaskId) {
       throw invalid('Create subtasks through the parent task endpoint');
     }
-    if (input.projectId) {
-      const project = await this.prisma.project.findUnique({
-        where: { id: input.projectId },
-        select: { status: true },
-      });
-      if (!project || project.status !== 'ACTIVE') {
-        throw invalid('Project must exist and be active');
-      }
-    }
     if (input.dueAt !== undefined && input.dueDate !== undefined) {
       throw invalid('Provide either dueAt or dueDate, not both');
     }
@@ -362,6 +354,7 @@ export class TasksService {
 
     const now = new Date();
     return this.prisma.$transaction(async (tx) => {
+      if (input.projectId) await lockActiveProject(tx, input.projectId);
       const activeIds = [
         ...new Set([
           ...participantIds,
@@ -458,15 +451,9 @@ export class TasksService {
       if (!this.access.canOperateOfficial(actor, task)) {
         throw forbidden('You cannot edit this task');
       }
-      if (input.projectId) {
-        const project = await tx.project.findUnique({
-          where: { id: input.projectId },
-          select: { status: true },
-        });
-        if (!project || project.status !== 'ACTIVE') {
-          throw invalid('Project must exist and be active');
-        }
-      }
+      if (input.projectId !== undefined && task.parentTaskId)
+        throw invalid('Việc con luôn thuộc dự án của việc cha.');
+      if (input.projectId) await lockActiveProject(tx, input.projectId);
       if (
         task.status === TaskStatus.DONE ||
         task.status === TaskStatus.CANCELLED
@@ -525,6 +512,18 @@ export class TasksService {
         data,
       });
       if (changed.count !== 1) throw conflict('Task changed during update');
+      if (data.projectId !== undefined) {
+        await tx.task.updateMany({
+          where: {
+            OR: [
+              { parentTaskId: taskId },
+              { parent: { parentTaskId: taskId } },
+            ],
+            AND: [this.access.readableTaskWhere(actor)],
+          },
+          data: { projectId: input.projectId, version: { increment: 1 } },
+        });
+      }
       const updated = await tx.task.findUniqueOrThrow({
         where: { id: taskId },
       });
@@ -807,6 +806,10 @@ export class TasksService {
     }
     if (query.priority && query.priority !== 'ALL') {
       filters.push({ priority: query.priority });
+    }
+    if (query.projectWork) {
+      if (!query.projectId) throw invalid('A project is required');
+      filters.push(projectWork);
     }
     if (query.projectId) filters.push({ projectId: query.projectId });
     if (query.primaryAssigneeId) {

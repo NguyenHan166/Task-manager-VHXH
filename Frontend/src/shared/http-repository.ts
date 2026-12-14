@@ -176,6 +176,7 @@ export class HttpRepository {
       status: query.status,
       priority: query.priority,
       projectId: query.projectId,
+      projectWork: query.projectWork,
       primaryAssigneeId: query.primaryAssigneeId,
       search: query.search?.trim(),
       dueFrom: query.dueFrom,
@@ -309,19 +310,20 @@ export class HttpRepository {
     return apiClient.request<TaskInvitationPreview[]>('/tasks/invitations');
   }
 
-  async getProjects(): Promise<Project[]> {
-    return apiClient.request<Project[]>('/projects');
+  async getProjects(summary = false): Promise<Project[]> {
+    return apiClient.request<Project[]>(summary ? '/projects' : '/projects?view=options');
   }
 
-  async getProjectById(id: Id): Promise<Project | null> {
-    return apiClient.request<Project>(`/projects/${encodeURIComponent(id)}`).catch((error: unknown) => {
+  async getProjectById(id: Id, summary = false): Promise<Project | null> {
+    return apiClient.request<Project>(`/projects/${encodeURIComponent(id)}${summary ? "" : "?view=options"}`).catch((error: unknown) => {
       if (error instanceof ApiError && error.status === 404) return null;
       throw error;
     });
   }
 
   async createProject(input: Omit<Project, 'id' | 'createdAt'>): Promise<Project> {
-    return this.changed(await apiClient.request<Project>('/projects', { method: 'POST', body: JSON.stringify(input) }));
+    const { name, description, startAt, endAt } = input;
+    return this.changed(await apiClient.request<Project>('/projects', { method: 'POST', body: JSON.stringify({ name, description, startAt, endAt }) }));
   }
 
   async updateProject(id: Id, updates: Partial<Omit<Project, 'id' | 'createdAt'>>): Promise<Project> {
@@ -506,9 +508,7 @@ export class HttpRepository {
   }
 
   async updateTask(id: Id, input: UpdateTaskInput, _actorId: Id): Promise<Task> {
-    const payload = { ...input } as Record<string, unknown>;
-    delete payload.projectId;
-    const result = await apiClient.request<JsonRecord>(`/tasks/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(payload) });
+    const result = await apiClient.request<JsonRecord>(`/tasks/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(input) });
     return this.changed(asTask(result));
   }
 

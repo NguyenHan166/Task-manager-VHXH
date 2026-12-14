@@ -9,6 +9,18 @@ let socket: Socket | null = null;
 let connectedToken: string | null = null;
 const taskRoomCounts = new Map<string, number>();
 
+type ProjectChange = { id: string; kind: "metadata" | "tasks" | "progress" | "removed" };
+const projectListeners = new Set<(change?: ProjectChange) => void>();
+
+export function watchProjects(listener: (change?: ProjectChange) => void) {
+  projectListeners.add(listener);
+  if (socket?.connected && projectListeners.size === 1) socket.emit("projects:watch", true);
+  return () => {
+    projectListeners.delete(listener);
+    if (socket?.connected && !projectListeners.size) socket.emit("projects:watch", false);
+  };
+}
+
 export type RealtimeTaskUpdate = {
   eventId: string;
   entityId: string;
@@ -38,8 +50,13 @@ export function syncRealtimeSession(
   });
   socket.on("connect", () => {
     taskRoomCounts.forEach((_count, taskId) => socket?.emit("room:join", { taskId }));
+    if (projectListeners.size) {
+      socket?.emit("projects:watch", true);
+      projectListeners.forEach(listener => listener());
+    }
     onDataChanged();
   });
+  socket.on("project:updated", (change: ProjectChange) => projectListeners.forEach(listener => listener(change)));
   socket.on("notification:new", onDataChanged);
   socket.on("task:updated", onTaskUpdated);
   socket.on("connect_error", (error) => {

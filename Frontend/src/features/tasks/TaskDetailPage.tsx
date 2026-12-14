@@ -128,6 +128,9 @@ function TaskDetail({ id }: { id?: string }) {
   // Data states
   const [task, setTask] = useState<Task | null>(null);
   const [project, setProject] = useState<Project | null>(null);
+  const [moveTaskId, setMoveTaskId] = useState<string | null>(null);
+  const [moveTargets, setMoveTargets] = useState<Project[]>([]);
+  const [targetProject, setTargetProject] = useState("");
   const [participants, setParticipants] = useState<TaskParticipant[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [events, setEvents] = useState<TaskEvent[]>([]);
@@ -994,6 +997,36 @@ function TaskDetail({ id }: { id?: string }) {
     }
   };
 
+  const openProjectPicker = async () => {
+    if (!task) return;
+    setIsSubmittingAction(true);
+    try {
+      const projects = await workspaceRepository.getProjects();
+      setMoveTargets(projects.filter(p => p.status === "ACTIVE" && p.id !== task.projectId));
+      setTargetProject(task.projectId || "");
+      setMoveTaskId(task.id);
+    } catch {
+      showToast("Không tải được danh sách dự án.", "error");
+    } finally {
+      setIsSubmittingAction(false);
+    }
+  };
+
+  const changeProject = async () => {
+    if (!task || task.id !== moveTaskId || !currentUser || isSubmittingAction) return;
+    if ((task.projectId || "") === targetProject) return showToast("Hãy chọn dự án khác hoặc gỡ công việc khỏi dự án.", "error");
+    setIsSubmittingAction(true);
+    try {
+      await workspaceRepository.updateTask(task.id, {projectId: targetProject || null}, currentUser.id);
+      setMoveTaskId(null);
+      showToast(targetProject ? "Đã cập nhật dự án của công việc." : "Đã gỡ công việc khỏi dự án.", "success");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Không thể đổi dự án.", "error");
+    } finally {
+      setIsSubmittingAction(false);
+    }
+  };
+
   // Handle Create Subtask
   const handleCreateSubtask = async () => {
     if (!currentUser || !task) return;
@@ -1108,6 +1141,11 @@ function TaskDetail({ id }: { id?: string }) {
   );
   const isAssignee = isPrimaryAssignee || isAssignedCollaborator;
   const isCreator = task.createdById === currentUser?.id;
+  const canMove = isLeader && !task.parentTaskId && !task.archivedAt &&
+    !["DONE", "CANCELLED"].includes(task.status) && (
+      (task.type === "OFFICIAL" && (task.status !== "DRAFT" || isManager || isCreator)) ||
+      (task.type === "TEAM" && isCreator)
+    );
   const assignerId = task.assignedById ?? task.createdById;
   const assignerName = users.find((user) => user.id === assignerId)?.displayName ?? "người giao việc";
   const pendingSubmission = submissions.find((submission) => submission.status === "PENDING");
@@ -1234,18 +1272,33 @@ function TaskDetail({ id }: { id?: string }) {
                 {project && (
                   <>
                     <span>•</span>
-                    <span className="text-brand-700 font-medium">Dự án: {project.name}</span>
+                    <Link to={"/projects/" + project.id} className="break-words text-brand-700 font-medium hover:underline">Dự án {project.name}{project.status === "ARCHIVED" && " (đã lưu trữ)"}</Link>
                   </>
                 )}
               </div>
             </div>
 
+            {canMove && <div>
+              <Button variant="outline" size="sm" disabled={isSubmittingAction} onClick={openProjectPicker}>
+                {task.projectId ? "Đổi hoặc gỡ dự án" : "Gắn vào dự án"}
+              </Button>
+              {moveTaskId === task.id && <ConfirmDialog isOpen title="Dự án của công việc"
+                description="Việc con sẽ đi cùng việc cha. Người thực hiện và hạn hoàn thành được giữ nguyên."
+                confirmLabel="Lưu thay đổi" isLoading={isSubmittingAction} onCancel={() => setMoveTaskId(null)} onConfirm={changeProject}>
+                <Select label="Dự án" value={targetProject} onChange={e => setTargetProject(e.target.value)}>
+                  {task.projectId && <option value={task.projectId} disabled>{project?.name || "Dự án hiện tại"}</option>}
+                  <option value="">{task.projectId ? "Gỡ khỏi dự án" : "Chọn dự án"}</option>
+                  {moveTargets.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </Select>
+                {!moveTargets.length && <p className="mt-2 text-sm text-text-secondary">Chưa có dự án đang triển khai khác.</p>}
+              </ConfirmDialog>}
+            </div>}
             {/* Contextual Action Buttons */}
             <div className="flex items-stretch gap-2 flex-wrap border-t border-border pt-4 max-sm:[&>button]:flex-auto">
               {!isArchivedTask && (
                 <>
               {/* DRAFT: Publish and Assign (Manager or Creator) */}
-              {task.status === "DRAFT" && (isLeader || isCreator) && (
+              {task.status === "DRAFT" && project?.status !== "ARCHIVED" && (isLeader || isCreator) && (
                 <Button
                   variant="primary"
                   size="md"
@@ -1765,7 +1818,7 @@ function TaskDetail({ id }: { id?: string }) {
                           className="gap-1.5"
                           onClick={() => {
                             setSubtaskAssigneeId(subtaskAssignees.find((user) => user.id === task.primaryAssigneeId)?.id ?? subtaskAssignees[0]?.id ?? "");
-                            setSubtaskDueDate(task.dueAt ? task.dueAt.slice(0, 10) : "");
+                            setSubtaskDueDate("");
                             setSubtaskPriority(task.priority);
                             setShowAddSubtaskModal(true);
                           }}
@@ -1792,7 +1845,7 @@ function TaskDetail({ id }: { id?: string }) {
                             size="sm"
                             onClick={() => {
                               setSubtaskAssigneeId(subtaskAssignees.find((user) => user.id === task.primaryAssigneeId)?.id ?? subtaskAssignees[0]?.id ?? "");
-                              setSubtaskDueDate(task.dueAt ? task.dueAt.slice(0, 10) : "");
+                              setSubtaskDueDate("");
                               setSubtaskPriority(task.priority);
                               setShowAddSubtaskModal(true);
                             }}
@@ -2987,12 +3040,14 @@ function TaskDetail({ id }: { id?: string }) {
                 <label className="font-bold text-text-secondary">Giờ (HH:mm)</label>
                 <Input
                   type="time"
+                  disabled={!subtaskDueDate}
                   value={subtaskDueTime}
                   onChange={(e) => setSubtaskDueTime(e.target.value)}
                 />
               </div>
             </div>
 
+            {!subtaskDueDate && task.dueAt && <p className="text-sm text-text-secondary">Để trống ngày để dùng hạn của việc cha ({formatDateTimeVN(task.dueAt)}).</p>}
             {/* Warning if subtask due date exceeds parent due date */}
             {isSubtaskDueAfterParent && (
               <div className="p-3 bg-amber-50 border border-amber-300 rounded text-amber-900 flex items-start gap-2">

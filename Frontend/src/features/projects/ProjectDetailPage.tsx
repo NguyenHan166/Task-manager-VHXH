@@ -1,12 +1,17 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useParams, Link } from "react-router-dom";
 import { AppShell } from "../../components/layout/AppShell";
 import { useSession } from "../auth/SessionContext";
-import { workspaceRepository } from "../../shared/repository";
-import { canSeeTask, isTaskOverdue } from "../../shared/data-contract";
+import { isTaskOverdue } from "../../shared/data-contract";
 import { isTaskDueSoon } from "../tasks/task-selectors";
-import type { Project, Task, TaskParticipant, TaskStatus } from "../../shared/data-contract";
-import { ForbiddenPage } from "../auth/ForbiddenPage";
+import type { Task, TaskStatus } from "../../shared/data-contract";
+import {
+  loadProjects,
+  loadWork,
+  PAGE_SIZE,
+  useProjectData,
+} from "./project-data";
+import { LoadError, ProjectEditor, ProjectSummary } from "./ProjectControls";
 import {
   Breadcrumb,
   Button,
@@ -14,9 +19,8 @@ import {
   CardHeader,
   CardTitle,
   CardContent,
-  ConfirmDialog,
+  PaginationBar,
   Input,
-  Textarea,
   Select,
   StatusBadge,
   PriorityBadge,
@@ -24,7 +28,6 @@ import {
   UserAvatar,
   DataTable,
   EmptyState,
-  useToast,
 } from "../../components/ui";
 import { formatDateTimeVN, formatRelativeVN } from "../../shared/datetime";
 import {
@@ -32,7 +35,6 @@ import {
   Edit,
   PlusCircle,
   Clock,
-  ArrowLeft,
   Layers,
   ChevronDown,
   ChevronUp,
@@ -41,27 +43,56 @@ import {
 export function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { currentUser, isManager, isLeader, users } = useSession();
-  const { showToast } = useToast();
 
-  const [project, setProject] = useState<Project | null>(null);
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [participants, setParticipants] = useState<TaskParticipant[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isForbidden, setIsForbidden] = useState(false);
-
-  // Edit Project Modal state (Manager only)
   const [showEditModal, setShowEditModal] = useState(false);
-  const [nameInput, setNameInput] = useState("");
-  const [descInput, setDescInput] = useState("");
-  const [startInput, setStartInput] = useState("");
-  const [endInput, setEndInput] = useState("");
-  const [statusInput, setStatusInput] = useState<"ACTIVE" | "ARCHIVED">("ACTIVE");
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  // Filter state for project tasks
   const [statusFilter, setStatusFilter] = useState<TaskStatus | "ALL">("ALL");
+  const [assignee, setAssignee] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [expandedTaskIds, setExpandedTaskIds] = useState<Set<string>>(new Set());
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const key = currentUser?.id + "/" + id;
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (search !== searchQuery.trim()) {
+        setSearch(searchQuery.trim());
+        setPage(1);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery, search]);
+  const load = useCallback(
+    () =>
+      currentUser && id ? loadProjects(currentUser, id) : Promise.resolve([]),
+    [currentUser, id],
+  );
+  const summary = useProjectData(key, load, "summary", id);
+  const project = summary.data?.[0];
+  const getTasks = useCallback(() => {
+    if (!currentUser || !id) return Promise.resolve(null);
+    return loadWork(currentUser, {
+      projectId: id,
+      status: statusFilter,
+      primaryAssigneeId: assignee || undefined,
+      page,
+      pageSize: PAGE_SIZE,
+      search,
+    });
+  }, [currentUser, id, statusFilter, assignee, search, page]);
+  const work = useProjectData(
+    JSON.stringify([key, statusFilter, assignee, search, page]),
+    getTasks,
+    "page",
+    id,
+  );
+  const visibleTasks = work.data?.items ?? [];
+  const pages = Math.max(1, Math.ceil((work.data?.total ?? 0) / PAGE_SIZE));
+  useEffect(() => {
+    if (work.data && page > pages) setPage(pages);
+  }, [page, pages, work.data]);
+  const [expandedTaskIds, setExpandedTaskIds] = useState<Set<string>>(
+    new Set(),
+  );
 
   const toggleExpand = (taskId: string) => {
     setExpandedTaskIds((prev) => {
@@ -72,155 +103,27 @@ export function ProjectDetailPage() {
     });
   };
 
-  const loadData = async () => {
-    if (!id || !currentUser) return;
-    try {
-      const [proj, allTasks, allParts] = await Promise.all([
-        workspaceRepository.getProjectById(id),
-        workspaceRepository.getTasks(),
-        workspaceRepository.getParticipants(),
-      ]);
-
-      if (!proj) {
-        setIsForbidden(false);
-        setProject(null);
-        return;
-      }
-
-      // Check permission:
-      // Manager can view any project.
-      // Staff can view only if owner OR has at least 1 permitted task.
-      const projTasks = allTasks.filter((t) => t.projectId === proj.id);
-      const permittedTasks = projTasks.filter((t) => canSeeTask(t, currentUser, allParts));
-
-      if (!isLeader && proj.ownerId !== currentUser.id && permittedTasks.length === 0) {
-        setIsForbidden(true);
-        return;
-      }
-
-      setIsForbidden(false);
-      setProject(proj);
-      setTasks(allTasks);
-      setParticipants(allParts);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    setIsLoading(true);
-    setIsForbidden(false);
-    loadData();
-    const unsub = workspaceRepository.subscribe(loadData);
-    return unsub;
-  }, [id, currentUser]);
-
-  // Tasks in this project filtered by permission and search/status
-  const visibleTasks = useMemo(() => {
-    if (!project || !currentUser) return [];
-
-    let filtered = tasks
-      .filter((t) => t.projectId === project.id)
-      .filter((t) => canSeeTask(t, currentUser, participants));
-
-    if (statusFilter !== "ALL") {
-      filtered = filtered.filter((t) => t.status === statusFilter);
-    }
-
-    if (searchQuery.trim()) {
-      const q = searchQuery.trim().toLowerCase();
-      filtered = filtered.filter(
-        (t) =>
-          t.code.toLowerCase().includes(q) ||
-          t.title.toLowerCase().includes(q) ||
-          t.description.toLowerCase().includes(q)
-      );
-    }
-
-    return filtered;
-  }, [project, tasks, participants, currentUser, statusFilter, searchQuery]);
-
-  // Project statistics
-  const stats = useMemo(() => {
-    if (!project || !currentUser) return { total: 0, completed: 0, inProgress: 0, overdue: 0, percent: 0 };
-    const allPermittedInProj = tasks
-      .filter((t) => t.projectId === project.id)
-      .filter((t) => canSeeTask(t, currentUser, participants));
-
-    const total = allPermittedInProj.length;
-    const completed = allPermittedInProj.filter((t) => t.status === "DONE").length;
-    const inProgress = allPermittedInProj.filter((t) => t.status === "IN_PROGRESS").length;
-    const now = new Date();
-    const overdue = allPermittedInProj.filter((t) => isTaskOverdue(t, now)).length;
-    const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
-
-    return { total, completed, inProgress, overdue, percent };
-  }, [project, tasks, participants, currentUser]);
-
-  // Handle Edit Project
-  const handleUpdateProject = async () => {
-    if (!project || !nameInput.trim()) return;
-    setIsSubmitting(true);
-    try {
-      const updated = await workspaceRepository.updateProject(project.id, {
-        name: nameInput.trim(),
-        description: descInput.trim(),
-        startAt: startInput ? new Date(startInput).toISOString() : null,
-        endAt: endInput ? new Date(endInput).toISOString() : null,
-        status: statusInput,
-      });
-      setProject(updated);
-      setShowEditModal(false);
-      showToast("Đã cập nhật thông tin dự án.", "success");
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Lỗi cập nhật dự án", "error");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  if (isForbidden) {
-    return (
-      <ForbiddenPage
-        message="Bạn không có quyền truy cập dự án này vì không được phân công nhiệm vụ nào thuộc dự án."
-        resourceName={`Dự án ${id}`}
-        backUrl="/projects"
-      />
-    );
-  }
-
-  if (isLoading) {
+  if (!project || !currentUser)
     return (
       <AppShell>
-        <div className="space-y-6">
-          <div className="h-6 w-48 bg-slate-200 rounded animate-pulse" />
-          <div className="h-24 w-full bg-slate-200 rounded animate-pulse" />
-          <div className="h-96 w-full bg-slate-200 rounded animate-pulse" />
-        </div>
-      </AppShell>
-    );
-  }
-
-  if (!project) {
-    return (
-      <AppShell>
-        <div className="text-center py-20 space-y-4 max-w-md mx-auto">
-          <h2 className="text-xl font-bold text-text-primary">404 — Không tìm thấy dự án</h2>
-          <p className="text-xs text-text-secondary leading-relaxed">
-            Dự án bạn đang tìm kiếm không tồn tại trong hệ thống.
-          </p>
-          <div className="pt-2">
-            <Link to="/projects">
-              <Button variant="outline" size="sm" className="gap-2">
-                <ArrowLeft className="w-4 h-4" /> Về danh mục dự án
-              </Button>
+        {summary.failed ? (
+          <LoadError retry={summary.retry} />
+        ) : !summary.data ? (
+          <p role="status">Đang tải dự án…</p>
+        ) : (
+          <div className="space-y-4">
+            <p>Dự án không tồn tại hoặc bạn không còn quyền truy cập.</p>
+            <Link
+              to="/projects"
+              className="font-semibold text-brand-700 underline"
+            >
+              Về danh sách dự án
             </Link>
           </div>
-        </div>
+        )}
       </AppShell>
     );
-  }
-
+  const canEdit = isManager || (isLeader && currentUser.id === project.ownerId);
   const owner = users.find((u) => u.id === project.ownerId);
 
   const columns = [
@@ -229,7 +132,7 @@ export function ProjectDetailPage() {
       header: "Mã việc",
       width: "110px",
       render: (t: Task) => (
-        <span className="font-mono font-bold text-xs bg-slate-100 px-2 py-1 rounded text-text-primary">
+        <span className="font-mono font-bold text-sm bg-slate-100 px-2 py-1 rounded text-text-primary">
           {t.code}
         </span>
       ),
@@ -256,7 +159,7 @@ export function ProjectDetailPage() {
                 </span>
               )}
             </div>
-            <div className="text-[11px] text-text-muted truncate max-w-md">
+            <div className="text-sm text-text-muted truncate max-w-md">
               {t.deliverable || "Chưa có quy định sản phẩm bàn giao."}
             </div>
           </div>
@@ -272,7 +175,7 @@ export function ProjectDetailPage() {
         return (
           <div className="flex items-center gap-2">
             <UserAvatar name={u?.displayName || "—"} size="sm" />
-            <span className="text-xs font-medium text-text-primary truncate">
+            <span className="text-sm font-medium text-text-primary truncate">
               {u?.displayName || "Chưa giao"}
             </span>
           </div>
@@ -296,7 +199,10 @@ export function ProjectDetailPage() {
       header: "Hạn hoàn thành",
       width: "130px",
       render: (t: Task) => (
-        <span className="text-xs text-text-secondary" title={formatDateTimeVN(t.dueAt)}>
+        <span
+          className="text-sm text-text-secondary"
+          title={formatDateTimeVN(t.dueAt)}
+        >
           {t.dueAt ? formatRelativeVN(t.dueAt) : "—"}
         </span>
       ),
@@ -313,124 +219,91 @@ export function ProjectDetailPage() {
           ]}
         />
 
-        {/* Project Header Card */}
-        <div className="bg-surface p-5 sm:p-6 rounded-card border border-border shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-brand-50 text-brand-800 border border-brand-200">
-                  {project.id.toUpperCase()}
-                </span>
-                <span
-                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                    project.status === "ACTIVE"
-                      ? "bg-emerald-50 text-emerald-800 border-emerald-300"
-                      : "bg-slate-100 text-slate-700 border-slate-300"
-                  }`}
-                >
-                  {project.status === "ACTIVE" ? "Đang triển khai" : "Đã lưu trữ"}
-                </span>
-              </div>
-              <h1 className="text-xl sm:text-2xl font-bold text-text-primary tracking-tight">
+        {summary.failed && <LoadError retry={summary.retry} />}
+        <Card>
+          <CardContent className="space-y-4 p-5 sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <h1 className="min-w-0 flex-1 basis-64 break-words text-2xl font-bold">
                 {project.name}
               </h1>
-              <div className="text-xs text-text-muted flex items-center gap-3 flex-wrap">
-                <span>Chủ quản: <strong>{owner?.displayName || "—"}</strong></span>
-                {project.startAt && <span>• Bắt đầu: {formatDateTimeVN(project.startAt)}</span>}
-                {project.endAt && <span>• Hạn chót: {formatDateTimeVN(project.endAt)}</span>}
+              <div className="flex flex-wrap gap-2">
+                {canEdit && (
+                  <Button
+                    variant="outline"
+                    className="gap-2"
+                    onClick={() => setShowEditModal(true)}
+                  >
+                    <Edit className="h-4 w-4" /> Chỉnh sửa
+                  </Button>
+                )}
+                {isLeader && project.status === "ACTIVE" && (
+                  <Link
+                    className="inline-flex items-center gap-2 rounded-btn bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800"
+                    to={
+                      "/tasks/create?projectId=" +
+                      encodeURIComponent(project.id)
+                    }
+                  >
+                    <PlusCircle className="h-4 w-4" /> Thêm việc vào dự án
+                  </Link>
+                )}
               </div>
             </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              {isManager && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setNameInput(project.name);
-                    setDescInput(project.description ?? "");
-                    setStartInput(project.startAt?.slice(0, 10) ?? "");
-                    setEndInput(project.endAt?.slice(0, 10) ?? "");
-                    setStatusInput(project.status);
-                    setShowEditModal(true);
-                  }}
-                  className="gap-1.5 text-xs"
-                >
-                  <Edit className="w-3.5 h-3.5" /> Sửa thông tin
-                </Button>
-              )}
-              {isManager && (
-                <Link to="/tasks/create">
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    className="gap-1.5 bg-brand-700 hover:bg-brand-800 text-white text-xs"
-                  >
-                    <PlusCircle className="w-3.5 h-3.5" /> Thêm việc vào dự án
-                  </Button>
-                </Link>
-              )}
-            </div>
-          </div>
-
-          <p className="text-xs sm:text-sm text-text-secondary leading-relaxed max-w-4xl">
-            {project.description || "Chưa có mô tả mục tiêu cho dự án này."}
-          </p>
-        </div>
-
-        {/* Project KPI Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-          <Card>
-            <CardContent className="p-4 text-center">
-              <div className="text-text-muted text-[11px] font-bold uppercase">Tổng nhiệm vụ</div>
-              <div className="font-mono font-bold text-xl text-text-primary mt-1">{stats.total}</div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-4 text-center">
-              <div className="text-blue-700 text-[11px] font-bold uppercase">Đang làm</div>
-              <div className="font-mono font-bold text-xl text-blue-900 mt-1">{stats.inProgress}</div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-4 text-center">
-              <div className="text-emerald-700 text-[11px] font-bold uppercase">Hoàn thành</div>
-              <div className="font-mono font-bold text-xl text-emerald-900 mt-1">{stats.completed}</div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-4 text-center">
-              <div className="text-danger text-[11px] font-bold uppercase">Quá hạn</div>
-              <div className="font-mono font-bold text-xl text-danger mt-1">{stats.overdue}</div>
-            </CardContent>
-          </Card>
-          <Card className="col-span-2 sm:col-span-1">
-            <CardContent className="p-4 text-center">
-              <div className="text-brand-700 text-[11px] font-bold uppercase">Tỷ lệ xong</div>
-              <div className="font-mono font-bold text-xl text-brand-800 mt-1">{stats.percent}%</div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Tasks in Project */}
+            {project.description && (
+              <p className="whitespace-pre-line break-words text-text-secondary">
+                {project.description}
+              </p>
+            )}
+            <ProjectSummary
+              project={project}
+              leader={isLeader}
+              owner={owner?.displayName}
+            />
+            {project.status === "ARCHIVED" && (
+              <p className="text-sm text-text-secondary">
+                Bạn vẫn có thể xử lý các việc đã giao trong dự án này.
+              </p>
+            )}
+          </CardContent>
+        </Card>
         <Card>
-          <CardHeader className="pb-3 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <CardHeader className="space-y-3">
             <CardTitle className="flex items-center gap-2 text-base">
-              <Layers className="w-4 h-4 text-brand-700" />
-              Nhiệm vụ trong dự án ({visibleTasks.length})
+              <Layers className="h-4 w-4 text-brand-700" /> Công việc trong dự
+              án {work.data && "(" + work.data.total + ")"}
             </CardTitle>
-
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="grid w-full gap-3 md:grid-cols-3">
               <Input
-                placeholder="Tìm nhiệm vụ..."
+                aria-label="Tìm công việc"
+                placeholder="Tìm tên, mã hoặc mô tả"
+                maxLength={200}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-48 h-8 text-xs"
               />
               <Select
+                aria-label="Lọc theo người chủ trì"
+                value={assignee}
+                onChange={(e) => {
+                  setAssignee(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">Tất cả người chủ trì</option>
+                {users
+                  .filter((u) => u.role !== "SYSTEM_ADMIN")
+                  .map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.displayName}
+                    </option>
+                  ))}
+              </Select>
+              <Select
+                aria-label="Lọc theo trạng thái"
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as TaskStatus | "ALL")}
-                className="w-36 h-8 text-xs"
+                onChange={(e) => {
+                  setStatusFilter(e.target.value as TaskStatus | "ALL");
+                  setPage(1);
+                }}
               >
                 <option value="ALL">Tất cả trạng thái</option>
                 <option value="TODO">Chưa làm</option>
@@ -440,18 +313,24 @@ export function ProjectDetailPage() {
               </Select>
             </div>
           </CardHeader>
-
           <CardContent className="p-0">
-            {visibleTasks.length === 0 ? (
+            {work.failed && <LoadError retry={work.retry} />}
+            {!work.data ? (
+              !work.failed && (
+                <p role="status" className="p-5">
+                  Đang tải công việc…
+                </p>
+              )
+            ) : visibleTasks.length === 0 ? (
               <EmptyState
                 icon={<FolderKanban className="w-10 h-10 text-slate-400" />}
-                title="Không có công việc nào trong dự án"
+                title="Không có công việc phù hợp"
                 description="Chưa có nhiệm vụ phù hợp với bộ lọc tìm kiếm hiện tại."
               />
             ) : (
               <>
                 {/* Desktop View (>= 768px) */}
-                <div className="hidden md:block">
+                <div className="hidden xl:block">
                   <DataTable
                     data={visibleTasks}
                     columns={columns}
@@ -460,12 +339,14 @@ export function ProjectDetailPage() {
                 </div>
 
                 {/* Mobile View (< 768px) */}
-                <div className="block md:hidden p-3 space-y-3">
+                <div className="block xl:hidden p-3 space-y-3">
                   {visibleTasks.map((t) => {
                     const isExpanded = expandedTaskIds.has(t.id);
                     const overdue = isTaskOverdue(t);
                     const dueSoon = isTaskDueSoon(t);
-                    const assignee = users.find((u) => u.id === t.primaryAssigneeId);
+                    const assignee = users.find(
+                      (u) => u.id === t.primaryAssigneeId,
+                    );
 
                     return (
                       <div
@@ -499,7 +380,10 @@ export function ProjectDetailPage() {
                         {/* Assignee & Due date */}
                         <div className="flex items-center justify-between text-xs text-text-secondary pt-0.5">
                           <div className="flex items-center gap-1.5 min-w-0">
-                            <UserAvatar name={assignee?.displayName || "—"} size="sm" />
+                            <UserAvatar
+                              name={assignee?.displayName || "—"}
+                              size="sm"
+                            />
                             <span className="font-medium text-text-primary truncate max-w-[120px]">
                               {assignee?.displayName || "Chưa giao"}
                             </span>
@@ -511,8 +395,8 @@ export function ProjectDetailPage() {
                                 overdue
                                   ? "text-danger"
                                   : dueSoon
-                                  ? "text-amber-700"
-                                  : "text-text-primary"
+                                    ? "text-amber-700"
+                                    : "text-text-primary"
                               }`}
                             >
                               {formatDateTimeVN(t.dueAt)}
@@ -529,8 +413,16 @@ export function ProjectDetailPage() {
                           onClick={() => toggleExpand(t.id)}
                           className="w-full pt-1.5 border-t border-border/70 flex items-center justify-between text-xs text-brand-700 font-medium hover:text-brand-800 transition-colors"
                         >
-                          <span>{isExpanded ? "Thu gọn chi tiết" : "Xem thêm (kết quả, ưu tiên, tiến độ)"}</span>
-                          {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                          <span>
+                            {isExpanded
+                              ? "Thu gọn chi tiết"
+                              : "Xem thêm (kết quả, ưu tiên, tiến độ)"}
+                          </span>
+                          {isExpanded ? (
+                            <ChevronUp className="w-4 h-4" />
+                          ) : (
+                            <ChevronDown className="w-4 h-4" />
+                          )}
                         </button>
 
                         {/* Expanded details */}
@@ -538,22 +430,28 @@ export function ProjectDetailPage() {
                           <div className="pt-2 border-t border-dashed border-border/70 space-y-2.5 text-xs bg-slate-50 p-2.5 rounded-lg">
                             {t.deliverable && (
                               <div>
-                                <span className="font-semibold text-text-secondary block text-[11px] mb-0.5">
+                                <span className="font-semibold text-text-secondary block text-sm mb-0.5">
                                   Đầu ra kết quả:
                                 </span>
-                                <span className="text-text-primary">{t.deliverable}</span>
+                                <span className="text-text-primary">
+                                  {t.deliverable}
+                                </span>
                               </div>
                             )}
 
                             <div>
-                              <span className="text-[11px] text-text-muted block mb-0.5">Ưu tiên:</span>
+                              <span className="text-sm text-text-muted block mb-0.5">
+                                Ưu tiên:
+                              </span>
                               <PriorityBadge priority={t.priority} />
                             </div>
 
                             <div>
-                              <div className="flex items-center justify-between text-[11px] text-text-muted mb-1">
+                              <div className="flex items-center justify-between text-sm text-text-muted mb-1">
                                 <span>Tiến độ hoàn thành:</span>
-                                <span className="font-bold text-text-primary font-mono">{t.progressPercent}%</span>
+                                <span className="font-bold text-text-primary font-mono">
+                                  {t.progressPercent}%
+                                </span>
                               </div>
                               <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
                                 <div
@@ -577,62 +475,27 @@ export function ProjectDetailPage() {
                 </div>
               </>
             )}
+
+            {pages > 1 && (
+              <PaginationBar
+                currentPage={page}
+                totalPages={pages}
+                pageSize={PAGE_SIZE}
+                onPageChange={setPage}
+                className="p-4"
+              />
+            )}
           </CardContent>
         </Card>
-
-        {/* Modal: Sửa thông tin dự án (Manager) */}
-        <ConfirmDialog
-          isOpen={showEditModal}
-          title="Chỉnh sửa thông tin dự án"
-          description="Cập nhật tên, mô tả và thời gian triển khai của dự án."
-          confirmLabel="Lưu thay đổi"
-          isLoading={isSubmitting}
-          onConfirm={handleUpdateProject}
-          onCancel={() => setShowEditModal(false)}
-        >
-          <div className="space-y-4 pt-2 text-xs">
-            <Input
-              label="Tên dự án *"
-              value={nameInput}
-              onChange={(e) => setNameInput(e.target.value)}
-              required
-            />
-            <Textarea
-              label="Mô tả mục tiêu"
-              rows={3}
-              value={descInput}
-              onChange={(e) => setDescInput(e.target.value)}
-            />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block font-semibold text-text-primary mb-1">Ngày bắt đầu</label>
-                <input
-                  type="date"
-                  value={startInput}
-                  onChange={(e) => setStartInput(e.target.value)}
-                  className="w-full h-10 px-3 rounded-btn bg-surface border border-border text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-brand-700"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-text-primary mb-1">Ngày kết thúc dự kiến</label>
-                <input
-                  type="date"
-                  value={endInput}
-                  onChange={(e) => setEndInput(e.target.value)}
-                  className="w-full h-10 px-3 rounded-btn bg-surface border border-border text-xs text-text-primary focus:outline-none focus:ring-2 focus:ring-brand-700"
-                />
-              </div>
-            </div>
-            <Select
-              label="Trạng thái triển khai"
-              value={statusInput}
-              onChange={(e) => setStatusInput(e.target.value as "ACTIVE" | "ARCHIVED")}
-            >
-              <option value="ACTIVE">Đang triển khai (ACTIVE)</option>
-              <option value="ARCHIVED">Đã lưu trữ (ARCHIVED)</option>
-            </Select>
-          </div>
-        </ConfirmDialog>
+        {showEditModal && canEdit && (
+          <ProjectEditor
+            key={project.id}
+            project={project}
+            userId={currentUser.id}
+            close={() => setShowEditModal(false)}
+            onSaved={summary.retry}
+          />
+        )}
       </div>
     </AppShell>
   );
