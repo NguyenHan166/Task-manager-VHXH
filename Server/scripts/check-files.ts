@@ -934,6 +934,20 @@ async function main(): Promise<void> {
     200,
     'list submission files',
   );
+  const dossier = expect<{ files: UploadedFile[] }>(
+    await request(
+      'GET',
+      `/tasks/${created.id}/review-dossier/${submitted.submission.id}`,
+      managerToken,
+    ),
+    200,
+    'review dossier with attachment',
+  );
+  assert.deepEqual(
+    dossier.files,
+    submissionFiles.items,
+    'The review dossier contains only READY files from its pinned submission.',
+  );
   check(
     submissionFiles.total === 1,
     'Submitted file is linked to the submission.',

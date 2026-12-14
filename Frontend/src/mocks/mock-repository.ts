@@ -1,6 +1,8 @@
 import type {
     AppSettings,
     ApprovalDecision,
+    ApprovalQueuePage,
+    ApprovalQueueQuery,
     CreateAssigneeRequestInput,
     CreateDeadlineRequestInput,
     CreateTaskInput,
@@ -15,6 +17,7 @@ import type {
     Project,
     RecurrenceInstance,
     RecurrenceRule,
+    ReviewDossier,
     SubmitTaskInput,
     Task,
     TaskApproval,
@@ -566,10 +569,18 @@ export class MockRepository {
 
     // --- Tasks ---
 
+    private taskAssignerId(task: Task): Id {
+        const publications = this.getDb().events.filter((event) => event.taskId === task.id && event.kind === "PUBLISHED");
+        publications.sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt) || right.id.localeCompare(left.id));
+        return publications[0]?.actorId ?? task.createdById;
+    }
+
     public async getTasks(): Promise<Task[]> {
         await this.delay();
         this.checkFailure();
-        return this.getDb().tasks.filter((task) => !task.archivedAt && !task.parentTaskId);
+        return this.getDb().tasks
+            .filter((task) => !task.archivedAt && !task.parentTaskId)
+            .map((task) => ({ ...task, assignedById: this.taskAssignerId(task) }));
     }
 
     public async getArchivedTasks(): Promise<Task[]> {
@@ -589,7 +600,7 @@ export class MockRepository {
         await this.delay();
         this.checkFailure();
         const task = this.getDb().tasks.find((t) => t.id === id);
-        return task ? { ...task } : null;
+        return task ? { ...task, assignedById: this.taskAssignerId(task) } : null;
     }
 
     public async getTaskTree(id: Id, viewer: User): Promise<TaskTreeDetail> {
@@ -1923,6 +1934,108 @@ export class MockRepository {
 
     // --- Submissions & Approvals ---
 
+    public async queryApprovalQueue(query: ApprovalQueueQuery, viewer: User): Promise<ApprovalQueuePage> {
+        await this.delay();
+        this.checkFailure();
+        const db = this.getDb();
+        const tasks = new Map(db.tasks.filter((task) =>
+            task.type === "OFFICIAL" && !task.parentTaskId && !task.archivedAt &&
+            canSeeTask(task, viewer, db.participants),
+        ).map((task) => [task.id, task]));
+        const users = new Map(db.users.map((user) => [user.id, user]));
+        const person = (id: Id) => {
+            const user = users.get(id);
+            return { displayName: user?.displayName ?? "", jobTitle: user?.jobTitle ?? "" };
+        };
+        const preview = ({ id, code, title, dueAt }: Task) => ({ id, code, title, dueAt });
+        const submissions = db.submissions.filter((row) =>
+            row.status === "PENDING" && tasks.get(row.taskId)?.status === "IN_REVIEW");
+        const deadlines = db.deadlineRequests.filter((row) => row.status === "PENDING" && tasks.has(row.taskId));
+        const assignees = db.assigneeRequests.filter((row) => row.status === "PENDING" && tasks.has(row.taskId));
+        const history = db.approvals.filter((row) => tasks.has(row.taskId));
+        const { page, pageSize, search } = query;
+        const result = { page, pageSize, counts: {
+            SUBMISSIONS: submissions.length, DEADLINES: deadlines.length,
+            ASSIGNEES: assignees.length, HISTORY: history.length,
+        } };
+        const term = search?.toLocaleLowerCase("vi");
+        const matches = (...values: (string | null | undefined)[]) =>
+            !term || values.some((value) => value?.toLocaleLowerCase("vi").includes(term));
+        const taskMatches = (task: Task) => matches(task.code, task.title);
+        function paginate<T extends { id: Id }>(items: T[], date: (item: T) => string) {
+            return items.sort((a, b) => date(b).localeCompare(date(a)) || b.id.localeCompare(a.id))
+                .slice((page - 1) * pageSize, page * pageSize);
+        }
+
+        switch (query.tab) {
+            case "SUBMISSIONS": {
+                const rows = submissions.filter((row) => {
+                    const task = tasks.get(row.taskId)!;
+                    return taskMatches(task) || matches(
+                        task.description, task.deliverable,
+                        ...Object.values(person(task.primaryAssigneeId ?? "")),
+                        ...Object.values(person(row.submittedById)),
+                        row.summary, row.details, row.notes,
+                    );
+                });
+                return { ...result, total: rows.length, submissions: paginate(rows, (row) => row.submittedAt).map((row) => {
+                    const task = tasks.get(row.taskId)!;
+                    return {
+                        id: row.id, submittedAt: row.submittedAt, submitter: person(row.submittedById),
+                        task: { ...preview(task), priority: task.priority, createdById: task.createdById, assignedById: this.taskAssignerId(task) },
+                    };
+                }) };
+            }
+            case "DEADLINES": {
+                const rows = deadlines.filter((row) =>
+                    taskMatches(tasks.get(row.taskId)!) || matches(row.reason, ...Object.values(person(row.requestedById))));
+                return { ...result, total: rows.length, deadlines: paginate(rows, (row) => row.createdAt).map((row) => ({
+                    ...row, task: preview(tasks.get(row.taskId)!), requester: person(row.requestedById),
+                })) };
+            }
+            case "ASSIGNEES": {
+                const rows = assignees.filter((row) => taskMatches(tasks.get(row.taskId)!) ||
+                    matches(row.reason, ...Object.values(person(row.requestedById)), ...Object.values(person(row.proposedAssigneeId))));
+                return { ...result, total: rows.length, assignees: paginate(rows, (row) => row.createdAt).map((row) => ({
+                    ...row, task: preview(tasks.get(row.taskId)!),
+                    requester: person(row.requestedById), proposedAssignee: person(row.proposedAssigneeId),
+                })) };
+            }
+            case "HISTORY": {
+                const rows = history.filter((row) =>
+                    taskMatches(tasks.get(row.taskId)!) || matches(row.reason, row.decision, ...Object.values(person(row.decidedById))));
+                return { ...result, total: rows.length, history: paginate(rows, (row) => row.decidedAt).map((row) => ({
+                    ...row, decider: person(row.decidedById),
+                })) };
+            }
+        }
+    }
+
+    public async getReviewDossier(taskId: Id, submissionId: Id, viewer: User): Promise<ReviewDossier> {
+        await this.delay();
+        this.checkFailure();
+        const db = this.getDb();
+        const task = db.tasks.find((row) => row.id === taskId && !row.parentTaskId && !row.archivedAt &&
+            row.type === "OFFICIAL" && canSeeTask(row, viewer, db.participants));
+        if (!task) throw new DomainError("NOT_FOUND", "Không tìm thấy công việc.");
+        const submission = db.submissions.find((row) =>
+            row.taskId === taskId && row.id === submissionId && row.status === "PENDING");
+        if (!submission || task.status !== "IN_REVIEW") {
+            throw new DomainError("CONFLICT", "Báo cáo đã thay đổi. Vui lòng mở lại hồ sơ.");
+        }
+        const user = db.users.find((entry) => entry.id === submission.submittedById);
+        const fileIds = new Set(db.fileLinks.filter((link) =>
+            link.entityType === "SUBMISSION" && link.entityId === submissionId).map((link) => link.fileId));
+        return {
+            task: { ...task, assignedById: this.taskAssignerId(task) },
+            submission,
+            submitter: { displayName: user?.displayName ?? "", jobTitle: user?.jobTitle ?? "" },
+            files: db.files.filter((file) => file.status === "READY" && fileIds.has(file.id)),
+            previousReturns: db.approvals.filter((row) => row.taskId === taskId && row.decision === "RETURNED")
+                .sort((a, b) => b.decidedAt.localeCompare(a.decidedAt)),
+        };
+    }
+
     public async getSubmissions(taskId?: Id): Promise<TaskSubmission[]> {
         await this.delay();
         this.checkFailure();
@@ -2029,10 +2142,10 @@ export class MockRepository {
             createdAt: nowIso,
         });
 
-        // Notify leaders (Manager and Deputy)
+        // Notify the person responsible for reviewing the report.
         const leaders = db.users.filter(
             (u) =>
-                (u.role === "MANAGER" || u.role === "DEPUTY_MANAGER") &&
+                u.id === this.taskAssignerId(task) &&
                 u.status === "ACTIVE" &&
                 u.id !== submittedById,
         );
@@ -2087,7 +2200,11 @@ export class MockRepository {
         }
 
         const task = db.tasks[taskIdx];
-        if (task.status !== "IN_REVIEW") {
+        const reviewer = db.users.find((user) => user.id === decidedById);
+        if ((reviewer?.role !== "MANAGER" && reviewer?.role !== "DEPUTY_MANAGER") || this.taskAssignerId(task) !== decidedById) {
+            throw new DomainError("FORBIDDEN", "Chỉ người giao việc được duyệt hoặc trả lại báo cáo.");
+        }
+        if (task.status !== "IN_REVIEW" || sub.status !== "PENDING") {
             throw new DomainError(
                 "CONFLICT",
                 "Công việc không ở trạng thái Chờ duyệt (IN_REVIEW). Trạng thái có thể đã bị thay đổi.",

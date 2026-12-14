@@ -371,8 +371,8 @@ export class TaskService {
     reason: string | null,
     viewer: User
   ): Promise<TaskApproval> {
-    if (viewer.role !== "MANAGER") {
-      throw new DomainError("FORBIDDEN", "Chỉ Trưởng phòng mới có quyền duyệt hoặc trả lại kết quả");
+    if (viewer.role !== "MANAGER" && viewer.role !== "DEPUTY_MANAGER") {
+      throw new DomainError("FORBIDDEN", "Chỉ người giao việc được duyệt hoặc trả lại báo cáo.");
     }
     return this.repo.decideApproval(submissionId, decision, reason, viewer.id);
   }

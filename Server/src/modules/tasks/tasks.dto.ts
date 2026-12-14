@@ -63,6 +63,24 @@ export class TaskPageQueryDto {
   pageSize = 10;
 }
 
+export enum ApprovalQueueTab {
+  SUBMISSIONS = 'SUBMISSIONS',
+  DEADLINES = 'DEADLINES',
+  ASSIGNEES = 'ASSIGNEES',
+  HISTORY = 'HISTORY',
+}
+
+export class ApprovalQueueQueryDto extends TaskPageQueryDto {
+  @IsEnum(ApprovalQueueTab)
+  tab = ApprovalQueueTab.SUBMISSIONS;
+
+  @ValidateIf(optional)
+  @Transform(trim)
+  @IsString()
+  @MaxLength(200)
+  search?: string;
+}
+
 export class TaskListQueryDto extends TaskPageQueryDto {
   @ValidateIf(optional)
   @Transform(({ value }: { value: unknown }) =>

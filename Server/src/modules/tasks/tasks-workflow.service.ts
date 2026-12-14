@@ -19,7 +19,7 @@ import {
   UserRole,
   UserStatus,
 } from '@prisma/client';
-import { randomUUID } from 'node:crypto';
+import { findTaskAssigner } from './task-assigner';
 import type { AuthenticatedUser } from '../../common/auth/auth.types';
 import { RequestContextService } from '../../common/http/request-context.service';
 import { TaskAccessPolicy } from '../../common/auth/task-access.policy';
@@ -421,7 +421,7 @@ export class TasksWorkflowService {
       );
       await this.notify(tx, task, actor.id, event.id, now, [
         {
-          recipientIds: await this.activeLeaders(tx, actor.id),
+          recipientIds: [await findTaskAssigner(tx, task)],
           type: NotificationType.SUBMISSION_RECEIVED,
           title: 'Có kết quả chờ duyệt',
           body: `[${task.code}] ${task.title} đã được nộp kết quả.`,
@@ -513,7 +513,7 @@ export class TasksWorkflowService {
       );
       await this.notify(tx, task, actor.id, event.id, now, [
         {
-          recipientIds: await this.activeLeaders(tx, actor.id),
+          recipientIds: [await findTaskAssigner(tx, task)],
           type: NotificationType.SUBMISSION_WITHDRAWN,
           title: 'Kết quả đã được thu hồi',
           body: `[${task.code}] ${task.title} đã được thu hồi${reason ? `: ${reason}` : '.'}`,
@@ -1112,7 +1112,10 @@ export class TasksWorkflowService {
       this.requireLeader(actor);
       this.requireOfficial(task);
       if (task.status !== TaskStatus.IN_REVIEW) {
-        throw conflict('Only an IN_REVIEW task can be decided');
+        throw conflict('Báo cáo này không còn chờ duyệt. Vui lòng mở lại hồ sơ.');
+      }
+      if ((await findTaskAssigner(tx, task)) !== actor.id) {
+        throw forbidden('Chỉ người giao việc được duyệt hoặc trả lại báo cáo.');
       }
       const submission = await tx.taskSubmission.findFirst({
         where: { id: submissionId, taskId },
@@ -1126,7 +1129,7 @@ export class TasksWorkflowService {
         current.id !== submissionId ||
         submission.status !== SubmissionStatus.PENDING
       ) {
-        throw conflict('Only the current PENDING submission can be decided');
+        throw conflict('Báo cáo đã thay đổi. Vui lòng mở lại hồ sơ để xem bản đang chờ duyệt.');
       }
       const existingApproval = await tx.taskApproval.findUnique({
         where: { submissionId },

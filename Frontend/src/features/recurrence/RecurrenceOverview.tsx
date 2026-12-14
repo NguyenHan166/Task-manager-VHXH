@@ -72,7 +72,7 @@ export function RecurrenceOverview(props: Props) {
   }, [rules, instances, tasks, isLeader, currentUserId]);
 
   const needsAction = rows.filter(({ task }) => isLeader
-    ? task.status === "IN_REVIEW"
+    ? task.status === "IN_REVIEW" && (task.assignedById ?? task.createdById) === currentUserId
     : task.status === "TODO" || task.status === "IN_PROGRESS" || task.status === "IN_REVIEW");
 
   const taskActions = (row: Row) => (
@@ -86,7 +86,7 @@ export function RecurrenceOverview(props: Props) {
         <Button type="button" size="sm" variant="outline" onClick={() => onViewReport(row.task)}>Xem báo cáo đã nộp</Button>
       )}
       <Link to={`/tasks/${row.task.id}`} className="inline-flex h-8 items-center rounded-lg border border-border bg-white px-3 text-xs font-semibold text-brand-700 hover:bg-brand-50">
-        {isLeader && row.task.status === "IN_REVIEW" ? "Xem và duyệt" : "Mở nhiệm vụ"}
+        {isLeader && row.task.status === "IN_REVIEW" && (row.task.assignedById ?? row.task.createdById) === currentUserId ? "Xem và duyệt" : "Mở nhiệm vụ"}
       </Link>
     </div>
   );

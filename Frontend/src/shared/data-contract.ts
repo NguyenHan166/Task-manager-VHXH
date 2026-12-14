@@ -54,6 +54,7 @@ export interface Task {
   createdById: Id;
   creatorName?: string;
   assignedByName?: string;
+  assignedById?: Id;
   primaryAssigneeId: Id | null;
   projectId: Id | null;
   parentTaskId: Id | null;
@@ -159,6 +160,42 @@ export interface TaskAssigneeRequest {
   decidedAt: IsoDateTime | null;
   decisionReason: string | null;
   createdAt: IsoDateTime;
+}
+
+export type ApprovalQueueTab = "SUBMISSIONS" | "DEADLINES" | "ASSIGNEES" | "HISTORY";
+
+export interface ApprovalQueueQuery {
+  tab: ApprovalQueueTab;
+  page: number;
+  pageSize: number;
+  search?: string;
+}
+
+type ApprovalPerson = Pick<User, "displayName" | "jobTitle">;
+type ApprovalTaskPreview = Pick<Task, "id" | "code" | "title" | "dueAt">;
+export type ReviewTask = ApprovalTaskPreview & Pick<Task, "priority" | "createdById" | "assignedById">;
+
+export interface PendingReport {
+  id: Id;
+  submittedAt: IsoDateTime;
+  submitter: ApprovalPerson;
+  task: ReviewTask;
+}
+
+export interface ApprovalQueuePage extends Omit<Page<never>, "items"> {
+  counts: Record<ApprovalQueueTab, number>;
+  submissions?: PendingReport[];
+  deadlines?: (TaskDeadlineRequest & { task: ApprovalTaskPreview; requester: ApprovalPerson })[];
+  assignees?: (TaskAssigneeRequest & { task: ApprovalTaskPreview; requester: ApprovalPerson; proposedAssignee: ApprovalPerson })[];
+  history?: (TaskApproval & { decider: ApprovalPerson })[];
+}
+
+export interface ReviewDossier {
+  task: ReviewTask;
+  submission: TaskSubmission;
+  submitter: ApprovalPerson;
+  files: FileObject[];
+  previousReturns: TaskApproval[];
 }
 
 export interface RecurrenceRule {

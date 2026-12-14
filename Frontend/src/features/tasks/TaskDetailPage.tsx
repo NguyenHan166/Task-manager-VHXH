@@ -180,13 +180,12 @@ function TaskDetail({ id }: { id?: string }) {
   const [submissionDeliverableUrl, setSubmissionDeliverableUrl] = useState("");
   const [submissionNotes, setSubmissionNotes] = useState("");
   const [submissionFiles, setSubmissionFiles] = useState<File[]>([]);
+  const [submissionError, setSubmissionError] = useState("");
+  const uploadedSubmissionFiles = useRef(new WeakMap<File, string>());
   const submissionFileInputRef = useRef<HTMLInputElement>(null);
 
-  const [showApproveModal, setShowApproveModal] = useState(false);
-  const [approveReason, setApproveReason] = useState("");
-
-  const [showReturnModal, setShowReturnModal] = useState(false);
-  const [returnReason, setReturnReason] = useState("");
+  const [review, setReview] = useState<{ submission: TaskSubmission; decision: "APPROVED" | "RETURNED" } | null>(null);
+  const [reviewReason, setReviewReason] = useState("");
 
   const [showWithdrawModal, setShowWithdrawModal] = useState(false);
   const [withdrawReason, setWithdrawReason] = useState("");
@@ -341,7 +340,7 @@ function TaskDetail({ id }: { id?: string }) {
         if (next.version === currentVersion && currentVersion !== undefined) return;
         // A version gap can include changes to related data.
         if (currentVersion === undefined || next.version !== currentVersion + 1) return loadAll();
-        showTask(next);
+        showTask({ ...next, assignedById: next.assignedById ?? visibleTask.assignedById });
         const nextEvents = await workspaceRepository.getEvents(taskId);
         if (active) showEvents(nextEvents);
         return;
@@ -547,14 +546,15 @@ function TaskDetail({ id }: { id?: string }) {
 
   // Action 5: Submit Deliverable (IN_PROGRESS -> IN_REVIEW)
   const handleSubmitDeliverable = async () => {
-    if (!task || !currentUser) return;
+    if (!task || !currentUser || isSubmittingAction) return;
     if (!submissionSummary.trim()) {
       showToast("Vui lòng nhập tóm tắt báo cáo kết quả nộp.", "error");
       return;
     }
+    setSubmissionError("");
     setIsSubmittingAction(true);
     try {
-      // 1. Upload any attached files first
+      // Reuse files already linked to this task by a previous attempt.
       const uploadedFileIds: string[] = [];
       const mimeMap: Record<string, string> = {
         pdf: "application/pdf",
@@ -570,6 +570,11 @@ function TaskDetail({ id }: { id?: string }) {
       };
 
       for (const f of submissionFiles) {
+        const uploadedId = uploadedSubmissionFiles.current.get(f);
+        if (uploadedId) {
+          uploadedFileIds.push(uploadedId);
+          continue;
+        }
         const ext = f.name.split(".").pop()?.toLowerCase() || "";
         const mimeType = f.type || mimeMap[ext] || "application/octet-stream";
         const actualFile = f.type ? f : new File([f], f.name, { type: mimeType });
@@ -577,6 +582,7 @@ function TaskDetail({ id }: { id?: string }) {
           ? await workspaceRepository.uploadMockFile({ originalName: f.name, mimeType, sizeBytes: f.size }, currentUser.id)
           : await httpRepository.uploadFile(actualFile, "TASK", task.id);
         if (isMockMode) setSessionFile(uploaded.id, f);
+        uploadedSubmissionFiles.current.set(f, uploaded.id);
         uploadedFileIds.push(uploaded.id);
       }
 
@@ -597,57 +603,47 @@ function TaskDetail({ id }: { id?: string }) {
       setSubmissionDeliverableUrl("");
       setSubmissionNotes("");
       setSubmissionFiles([]);
-      showToast("Đã nộp báo cáo kết quả. Công việc chuyển sang Chờ duyệt (IN_REVIEW).", "success");
+      uploadedSubmissionFiles.current = new WeakMap();
+      showToast("Đã nộp báo cáo kết quả. Công việc chuyển sang Chờ duyệt.", "success");
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Lỗi nộp kết quả", "error");
+      setSubmissionError(err instanceof Error ? err.message : "Không thể nộp báo cáo.");
     } finally {
       setIsSubmittingAction(false);
     }
   };
 
-  // Action 6: Approve (IN_REVIEW -> DONE)
-  const handleApprove = async () => {
-    if (!task || !currentUser || submissions.length === 0) return;
-    setIsSubmittingAction(true);
-    try {
-      const latestSub = submissions[0];
-      await workspaceRepository.decideApproval(
-        latestSub.id,
-        "APPROVED",
-        approveReason.trim() || null,
-        currentUser.id
-      );
-      setShowApproveModal(false);
-      setApproveReason("");
-      showToast("Đã phê duyệt hoàn thành công việc.", "success");
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Lỗi phê duyệt", "error");
-    } finally {
-      setIsSubmittingAction(false);
+  const handleReview = async () => {
+    if (!currentUser || !review || isSubmittingAction) return;
+    if (task?.status !== "IN_REVIEW" || !submissions.some((item) => item.id === review.submission.id && item.status === "PENDING")) {
+      setReview(null);
+      showToast("Báo cáo đã thay đổi. Vui lòng mở lại bản đang chờ duyệt.", "warning");
+      return;
     }
-  };
-
-  // Action 7: Return (IN_REVIEW -> IN_PROGRESS)
-  const handleReturn = async () => {
-    if (!task || !currentUser || submissions.length === 0) return;
-    if (!returnReason.trim()) {
+    if (review.decision === "RETURNED" && !reviewReason.trim()) {
       showToast("Vui lòng nhập lý do trả lại kết quả.", "error");
       return;
     }
     setIsSubmittingAction(true);
     try {
-      const latestSub = submissions[0];
       await workspaceRepository.decideApproval(
-        latestSub.id,
-        "RETURNED",
-        returnReason.trim(),
+        review.submission.id,
+        review.decision,
+        reviewReason.trim() || null,
         currentUser.id
       );
-      setShowReturnModal(false);
-      setReturnReason("");
-      showToast("Đã trả lại báo cáo để bổ sung. Công việc chuyển về Đang làm.", "warning");
+      setReview(null);
+      showToast(
+        review.decision === "APPROVED" ? "Đã duyệt hoàn thành công việc." : "Đã trả lại báo cáo để bổ sung.",
+        review.decision === "APPROVED" ? "success" : "warning",
+      );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Lỗi trả lại", "error");
+      if (err instanceof ApiError && err.status === 409) {
+        setReview(null);
+        retryLoad.current();
+        showToast("Báo cáo đã thay đổi. Vui lòng mở lại hồ sơ.", "warning");
+      } else {
+        showToast(err instanceof Error ? err.message : "Không thể xử lý báo cáo.", "error");
+      }
     } finally {
       setIsSubmittingAction(false);
     }
@@ -1112,6 +1108,19 @@ function TaskDetail({ id }: { id?: string }) {
   );
   const isAssignee = isPrimaryAssignee || isAssignedCollaborator;
   const isCreator = task.createdById === currentUser?.id;
+  const assignerId = task.assignedById ?? task.createdById;
+  const assignerName = users.find((user) => user.id === assignerId)?.displayName ?? "người giao việc";
+  const pendingSubmission = submissions.find((submission) => submission.status === "PENDING");
+  const canReview = task.type === "OFFICIAL" && task.status === "IN_REVIEW" && isLeader && currentUser?.id === assignerId && Boolean(pendingSubmission);
+  const returnedSubmission = submissions[0]?.status === "RETURNED" ? submissions[0] : undefined;
+  const needsRevision = task.status === "IN_PROGRESS" && Boolean(returnedSubmission);
+  const returnFeedback = returnedSubmission && approvals.find((approval) => approval.submissionId === returnedSubmission.id && approval.decision === "RETURNED");
+  const openReview = (decision: "APPROVED" | "RETURNED") => {
+    if (!canReview || !pendingSubmission) return;
+    setReviewReason("");
+    setReview({ submission: pendingSubmission, decision });
+  };
+  const reviewFiles = review ? files.filter((file) => review.submission.fileIds?.includes(file.id)) : [];
   const canActAsAssignee = task.type === "OFFICIAL"
     ? isAssignee || isLeader
     : task.primaryAssigneeId ? isPrimaryAssignee : isCreator;
@@ -1284,7 +1293,7 @@ function TaskDetail({ id }: { id?: string }) {
                   onClick={() => setShowSubmitModal(true)}
                   className="gap-1.5 bg-brand-700 hover:bg-brand-800 text-white"
                 >
-                  <FileCheck className="w-3.5 h-3.5" /> Nộp báo cáo kết quả
+                  <FileCheck className="w-3.5 h-3.5" /> {needsRevision ? "Nộp lại báo cáo" : "Nộp báo cáo kết quả"}
                 </Button>
               )}
 
@@ -1317,24 +1326,22 @@ function TaskDetail({ id }: { id?: string }) {
                 </Button>
               )}
 
-              {/* IN_REVIEW: Approve (Manager only) */}
-              {task.status === "IN_REVIEW" && isLeader && (
+              {canReview && (
                 <Button
                   variant="primary"
                   size="md"
-                  onClick={() => setShowApproveModal(true)}
+                  onClick={() => openReview("APPROVED")}
                   className="gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" /> Duyệt kết quả
                 </Button>
               )}
 
-              {/* IN_REVIEW: Return (Manager only) */}
-              {task.status === "IN_REVIEW" && isLeader && (
+              {canReview && (
                 <Button
                   variant="outline"
                   size="md"
-                  onClick={() => setShowReturnModal(true)}
+                  onClick={() => openReview("RETURNED")}
                   className="gap-1.5 text-amber-800 border-amber-300 hover:bg-amber-50"
                 >
                   <RotateCcw className="w-3.5 h-3.5 text-amber-700" /> Trả lại yêu cầu bổ sung
@@ -1357,7 +1364,7 @@ function TaskDetail({ id }: { id?: string }) {
               )}
 
               {/* Request Deadline Extension (Assignee when active) */}
-              {task.status !== "DONE" && task.status !== "CANCELLED" && task.status !== "DRAFT" && isPrimaryAssignee && task.type === "OFFICIAL" && (
+              {(task.status === "TODO" || task.status === "IN_PROGRESS") && isPrimaryAssignee && task.type === "OFFICIAL" && (
                 <Button
                   variant="outline"
                   size="md"
@@ -1556,59 +1563,17 @@ function TaskDetail({ id }: { id?: string }) {
           </div>
         )}
 
-                {/* IN_REVIEW Status Banner */}
+        {needsRevision && (
+          <div className="rounded-card border border-amber-300 bg-amber-50 p-4" role="status">
+            <p className="font-semibold text-amber-900">Cần bổ sung kết quả</p>
+            {returnFeedback?.reason && <p className="mt-1 whitespace-pre-wrap break-words text-sm text-amber-950">{returnFeedback.reason}</p>}
+          </div>
+        )}
+
         {task.status === "IN_REVIEW" && (
-          <div className="p-4 bg-purple-50 border border-purple-200 rounded-card flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5">
-              <Clock className="w-5 h-5 text-purple-700 shrink-0 mt-0.5" />
-              <div>
-                <div className="text-xs font-bold text-purple-950">
-                  Báo cáo kết quả công việc đang chờ Lãnh đạo phê duyệt
-                </div>
-                <div className="text-xs text-purple-800 mt-0.5">
-                  {isAssignee
-                    ? "Bạn đã hoàn thành và gửi báo cáo kết quả. Bạn có thể thu hồi lại báo cáo để bổ sung tài liệu hoặc chỉnh sửa nội dung nếu Lãnh đạo chưa duyệt."
-                    : isLeader
-                    ? "Chuyên viên đã hoàn thành và nộp báo cáo kết quả kèm sản phẩm. Vui lòng xem xét phê duyệt hoặc yêu cầu bổ sung."
-                    : "Chuyên viên đã hoàn thành và gửi báo cáo kết quả đang chờ duyệt."}
-                </div>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              {isAssignee && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setWithdrawReason("");
-                    setShowWithdrawModal(true);
-                  }}
-                  className="gap-1.5 text-amber-800 border-amber-300 hover:bg-amber-50 text-xs py-1 h-8"
-                >
-                  <Undo2 className="w-3.5 h-3.5 text-amber-700" /> Thu hồi báo cáo
-                </Button>
-              )}
-              {isLeader && (
-                <>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setShowReturnModal(true)}
-                    className="gap-1.5 text-amber-800 border-amber-300 hover:bg-amber-50 text-xs py-1 h-8"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5 text-amber-700" /> Trả lại
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() => setShowApproveModal(true)}
-                    className="gap-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs py-1 h-8"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Phê duyệt
-                  </Button>
-                </>
-              )}
-            </div>
+          <div className="rounded-card border border-purple-200 bg-purple-50 p-4 text-sm text-purple-950">
+            <p className="font-semibold">Báo cáo kết quả đang chờ duyệt</p>
+            <p className="mt-1">{canReview ? "Bạn là người giao việc. Hãy xem báo cáo trước khi duyệt hoặc yêu cầu bổ sung." : "Người duyệt báo cáo là " + assignerName + "."}</p>
           </div>
         )}
 
@@ -2389,18 +2354,21 @@ function TaskDetail({ id }: { id?: string }) {
         <ConfirmDialog
           isOpen={showSubmitModal}
           title="Nộp báo cáo kết quả công việc"
-          description="Sau khi nộp, công việc chuyển sang Chờ duyệt. Người duyệt sẽ nhận được thông báo."
+          description="Sau khi nộp, công việc chuyển sang Chờ duyệt. Báo cáo được gửi đến người giao việc."
           confirmLabel="Nộp duyệt kết quả"
           variant="primary"
           isLoading={isSubmittingAction}
           onConfirm={handleSubmitDeliverable}
-          onCancel={() => {
-            setShowSubmitModal(false);
-            setSubmissionFiles([]);
-          }}
+          onCancel={() => setShowSubmitModal(false)}
           maxWidth="xl"
         >
-          <div className="space-y-3.5 pt-1 text-xs">
+          <fieldset disabled={isSubmittingAction} className="min-w-0 space-y-3.5 pt-1 text-xs">
+            {submissionError && (
+              <div role="alert" className="rounded-btn border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                <p>{submissionError}</p>
+                <p className="mt-1">Nội dung và tệp đã chọn vẫn còn. Bạn có thể nộp lại sau khi xử lý lỗi.</p>
+              </div>
+            )}
             {/* 1. Yêu cầu sản phẩm đầu ra đã giao */}
             {task.deliverable && (
               <div className="p-3 bg-brand-50/70 border border-brand-200/80 rounded-btn space-y-1">
@@ -2497,7 +2465,13 @@ function TaskDetail({ id }: { id?: string }) {
                       }
                     }
                     if (validFiles.length > 0) {
-                      setSubmissionFiles((prev) => [...prev, ...validFiles]);
+                      setSubmissionFiles((prev) => {
+                        const next = [...prev];
+                        for (const file of validFiles) {
+                          if (!next.some((selected) => selected.name === file.name && selected.size === file.size && selected.lastModified === file.lastModified)) next.push(file);
+                        }
+                        return next;
+                      });
                     }
                     e.target.value = "";
                   }}
@@ -2518,6 +2492,7 @@ function TaskDetail({ id }: { id?: string }) {
                         <span className="text-xs text-text-muted shrink-0">
                           ({(f.size / 1024).toFixed(0)} KB)
                         </span>
+                        {uploadedSubmissionFiles.current.has(f) && <span className="shrink-0 text-success">Đã tải lên</span>}
                       </div>
                       <button
                         type="button"
@@ -2534,52 +2509,51 @@ function TaskDetail({ id }: { id?: string }) {
                 </div>
               )}
             </div>
-          </div>
+          </fieldset>
         </ConfirmDialog>
 
-        {/* --- MODAL 3: PHÊ DUYỆT KẾT QUẢ (MANAGER) --- */}
-        <ConfirmDialog
-          isOpen={showApproveModal}
-          title="Phê duyệt hoàn thành công việc"
-          description="Ghi nhận công việc đạt trạng thái HOÀN THÀNH, tính vào chỉ số hoàn thành đúng hạn của đơn vị."
-          confirmLabel="Duyệt hoàn thành"
-          variant="primary"
-          isLoading={isSubmittingAction}
-          onConfirm={handleApprove}
-          onCancel={() => setShowApproveModal(false)}
-        >
-          <div className="space-y-3 pt-2 text-xs">
-            <Input
-              label="Ý kiến đánh giá (Tùy chọn)"
-              placeholder="Ghi nhận hoàn thành tốt..."
-              value={approveReason}
-              onChange={(e) => setApproveReason(e.target.value)}
-            />
-          </div>
-        </ConfirmDialog>
-
-        {/* --- MODAL 4: TRẢ LẠI KẾT QUẢ (MANAGER) --- */}
-        <ConfirmDialog
-          isOpen={showReturnModal}
-          title="Trả lại báo cáo yêu cầu bổ sung"
-          description="Công việc sẽ quay trở về trạng thái ĐANG LÀM để chuyên viên chỉnh sửa, bổ sung."
-          confirmLabel="Xác nhận trả lại"
-          variant="danger"
-          isLoading={isSubmittingAction}
-          onConfirm={handleReturn}
-          onCancel={() => setShowReturnModal(false)}
-        >
-          <div className="space-y-3 pt-2 text-xs">
-            <Textarea
-              label="Lý do trả lại & Yêu cầu bổ sung"
-              placeholder="Nêu rõ điểm chưa đạt hoặc tài liệu cần bổ sung..."
-              rows={3}
-              required
-              value={returnReason}
-              onChange={(e) => setReturnReason(e.target.value)}
-            />
-          </div>
-        </ConfirmDialog>
+        {review && (
+          <ConfirmDialog
+            isOpen
+            title={review.decision === "APPROVED" ? "Duyệt báo cáo kết quả" : "Trả lại báo cáo yêu cầu bổ sung"}
+            confirmLabel={review.decision === "APPROVED" ? "Duyệt hoàn thành" : "Xác nhận trả lại"}
+            variant={review.decision === "RETURNED" ? "danger" : "primary"}
+            isLoading={isSubmittingAction}
+            onConfirm={handleReview}
+            onCancel={() => setReview(null)}
+            maxWidth="xl"
+          >
+            <div className="space-y-4">
+              <section className="space-y-2 rounded-btn border border-border bg-slate-50 p-3 text-sm">
+                <h4 className="font-semibold text-text-primary">Báo cáo đang xem</h4>
+                <p className="text-text-secondary">
+                  {users.find((user) => user.id === review.submission.submittedById)?.displayName ?? "Người nộp báo cáo"} · {formatDateTimeVN(review.submission.submittedAt)}
+                </p>
+                <p className="whitespace-pre-wrap break-words">{review.submission.summary}</p>
+                {review.submission.details && <p className="whitespace-pre-wrap break-words">{review.submission.details}</p>}
+                {review.submission.deliverableUrl && <p className="break-all">Liên kết kết quả {review.submission.deliverableUrl}</p>}
+                {review.submission.notes && <p className="whitespace-pre-wrap break-words">{review.submission.notes}</p>}
+                {reviewFiles.length > 0 && (
+                  <ul className="space-y-1.5">
+                    {reviewFiles.map((file) => (
+                      <li key={file.id} className="flex items-center justify-between gap-2">
+                        <span className="min-w-0 break-words">{file.originalName}</span>
+                        <Button size="sm" variant="outline" disabled={downloadingFileId === file.id} onClick={() => void handleDownloadFile(file)}>Tải tệp</Button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+              <Textarea
+                label={review.decision === "RETURNED" ? "Lý do và nội dung cần bổ sung" : "Ý kiến đánh giá (tùy chọn)"}
+                rows={3}
+                required={review.decision === "RETURNED"}
+                value={reviewReason}
+                onChange={(event) => setReviewReason(event.target.value)}
+              />
+            </div>
+          </ConfirmDialog>
+        )}
 
         {/* --- MODAL 4B: THU HỒI BÁO CÁO KẾT QUẢ (ASSIGNEE) --- */}
         <ConfirmDialog

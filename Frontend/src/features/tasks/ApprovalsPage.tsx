@@ -1,17 +1,20 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { AppShell } from "../../components/layout/AppShell";
 import { useSession } from "../auth/SessionContext";
-import { workspaceRepository, isMockMode } from "../../shared/repository";
+import { workspaceRepository } from "../../shared/repository";
+import type { RepositoryChange } from "../../shared/http-repository";
 import { setSidebarCount } from "../../shared/sidebar-counts";
+import { ApiError } from "../../shared/api-client";
+import { downloadFile } from "../files/file-download";
 import type {
-  Task,
-  User,
-  TaskSubmission,
-  TaskApproval,
+  ApprovalQueuePage,
+  ApprovalQueueTab,
+  PendingReport,
+  ReviewDossier,
+  ReviewTask,
   TaskDeadlineRequest,
   TaskAssigneeRequest,
-  FileObject,
 } from "../../shared/data-contract";
 import {
   Breadcrumb,
@@ -20,6 +23,7 @@ import {
   PriorityBadge,
   UserAvatar,
   DataTable,
+  PaginationBar,
   EmptyState,
   useToast,
   ConfirmDialog,
@@ -29,7 +33,6 @@ import { formatDateTimeVN, formatRelativeVN } from "../../shared/datetime";
 import {
   CheckCircle2,
   RotateCcw,
-  FileText,
   Clock,
   UserCheck,
   History,
@@ -40,41 +43,37 @@ import {
   X,
 } from "lucide-react";
 
-type ApprovalTab = "SUBMISSIONS" | "DEADLINES" | "ASSIGNEES" | "HISTORY";
-
-const normalizeSearchText = (value: string): string =>
-  value
-    .toLocaleLowerCase("vi")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/đ/g, "d");
+const PAGE_SIZE = 10;
 
 export function ApprovalsPage() {
-  const { currentUser } = useSession();
+  const { currentUser, isLeader } = useSession();
   const { showToast } = useToast();
 
-  const [activeTab, setActiveTab] = useState<ApprovalTab>("SUBMISSIONS");
-
-  // Data states
-  const [allTasks, setAllTasks] = useState<Task[]>([]);
-  const [reviewTasks, setReviewTasks] = useState<Task[]>([]);
-  const [users, setUsers] = useState<User[]>([]);
-  const [submissions, setSubmissions] = useState<TaskSubmission[]>([]);
-  const [approvals, setApprovals] = useState<TaskApproval[]>([]);
-  const [deadlineRequests, setDeadlineRequests] = useState<TaskDeadlineRequest[]>([]);
-  const [assigneeRequests, setAssigneeRequests] = useState<TaskAssigneeRequest[]>([]);
-  const [files, setFiles] = useState<FileObject[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [query, setQuery] = useState({ tab: "SUBMISSIONS" as ApprovalQueueTab, page: 1, search: "" });
+  const { tab: activeTab, page } = query;
+  const [loaded, setLoaded] = useState<{ key: string; data: ApprovalQueuePage } | null>(null);
+  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const [revision, setRevision] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
+  const viewKey = JSON.stringify([currentUser?.id, activeTab, page, query.search]);
+  const data = loaded?.key === viewKey ? loaded.data : null;
+  const counts = loaded?.data.counts;
+  const isLoading = !data && failedKey !== viewKey;
+  const setActiveTab = (tab: ApprovalQueueTab) =>
+    setQuery((current) => ({ ...current, tab, page: 1, search: searchQuery.trim() }));
 
   // Modal states for Submission Review
-  const [selectedTask, setSelectedTask] = useState<Task | null>(null);
-  const [selectedSub, setSelectedSub] = useState<TaskSubmission | null>(null);
-  const [taskApprovals, setTaskApprovals] = useState<TaskApproval[]>([]);
-  const [taskFiles, setTaskFiles] = useState<FileObject[]>([]);
+  const [dossier, setDossier] = useState<ReviewDossier | null>(null);
+  const [openingId, setOpeningId] = useState<string | null>(null);
+  const selectedTask = dossier?.task;
+  const selectedSub = dossier?.submission;
+  const taskApprovals = dossier?.previousReturns ?? [];
+  const taskFiles = dossier?.files ?? [];
   const [decisionMode, setDecisionMode] = useState<"NONE" | "APPROVE" | "RETURN">("NONE");
   const [approvalNote, setApprovalNote] = useState("");
   const [isSubmittingDecision, setIsSubmittingDecision] = useState(false);
+  const dossierRequest = useRef(0);
+  const canReview = (task: ReviewTask) => isLeader && currentUser?.id === (task.assignedById ?? task.createdById);
 
   // Modal states for Deadline Request
   const [activeDeadlineReq, setActiveDeadlineReq] = useState<TaskDeadlineRequest | null>(null);
@@ -88,73 +87,86 @@ export function ApprovalsPage() {
   const [assigneeReason, setAssigneeReason] = useState("");
   const [isDecidingAssignee, setIsDecidingAssignee] = useState(false);
 
-  const loadData = async () => {
-    try {
-      const [allTasks, allUsers, allSubs, allApps, allDeadlines, allAssignees, allFiles] = await Promise.all([
-        workspaceRepository.getTasks(),
-        workspaceRepository.getUsers(),
-        workspaceRepository.getSubmissions(""),
-        workspaceRepository.getApprovals(),
-        workspaceRepository.getDeadlineRequests(),
-        workspaceRepository.getAssigneeRequests(),
-        workspaceRepository.getFiles(),
-      ]);
-      setAllTasks(allTasks);
-      setReviewTasks(allTasks.filter((task) => task.type === "OFFICIAL" && task.status === "IN_REVIEW"));
-      setUsers(allUsers);
-      setSubmissions(allSubs);
-      setApprovals(allApps);
-      setDeadlineRequests(allDeadlines);
-      setAssigneeRequests(allAssignees);
-      setFiles(allFiles);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const search = searchQuery.trim();
+      setQuery((current) => current.search === search ? current : { ...current, search, page: 1 });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
 
   useEffect(() => {
-    loadData();
-    const unsub = workspaceRepository.subscribe(loadData);
-    return unsub;
-  }, []);
+    if (!currentUser) return;
+    let latestRequest = 0;
+    let refreshTimer: number | undefined;
+    const load = async () => {
+      const requestId = ++latestRequest;
+      setFailedKey(null);
+      try {
+        const next = await workspaceRepository.queryApprovalQueue({ ...query, pageSize: PAGE_SIZE }, currentUser);
+        if (requestId !== latestRequest) return;
+        const lastPage = Math.max(1, Math.ceil(next.total / PAGE_SIZE));
+        if (page > lastPage) {
+          setQuery((current) => ({ ...current, page: lastPage }));
+          return;
+        }
+        setLoaded({ key: viewKey, data: next });
+        setSidebarCount(currentUser.id, "approvals", next.counts.SUBMISSIONS + next.counts.DEADLINES + next.counts.ASSIGNEES);
+      } catch {
+        if (requestId === latestRequest) setFailedKey(viewKey);
+      }
+    };
 
-  // Open dossier modal for a task in review
-  const handleOpenDossier = async (task: Task) => {
-    setSelectedTask(task);
-    setApprovalNote("");
-    setDecisionMode("NONE");
+    void load();
+    const unsubscribe = workspaceRepository.subscribe((change?: RepositoryChange) => {
+      if (change?.type === "task-progress") return;
+      window.clearTimeout(refreshTimer);
+      refreshTimer = window.setTimeout(() => void load(), 150);
+    });
+    return () => {
+      latestRequest += 1;
+      unsubscribe();
+      window.clearTimeout(refreshTimer);
+    };
+  }, [currentUser, page, query, revision, viewKey]);
 
-    const [subs, apps] = await Promise.all([
-      workspaceRepository.getSubmissions(task.id),
-      workspaceRepository.getApprovals(task.id),
-    ]);
-    const links = isMockMode
-      ? await workspaceRepository.getFileLinks()
-      : (await Promise.all([
-          workspaceRepository.getFileLinks("TASK", task.id),
-          ...subs.map((submission) => workspaceRepository.getFileLinks("SUBMISSION", submission.id)),
-        ])).flat();
+  useEffect(() => {
+    setOpeningId(null);
+    return () => { dossierRequest.current += 1; };
+  }, [viewKey]);
 
-    setTaskApprovals(apps);
+  useEffect(() => {
+    setDossier(null);
+    setActiveDeadlineReq(null);
+    setActiveAssigneeReq(null);
+  }, [currentUser?.id]);
 
-    const subIds = new Set(subs.map((s) => s.id));
-    const linkedFileIds = new Set(
-      links
-        .filter(
-          (l) =>
-            (l.entityType === "TASK" && l.entityId === task.id) ||
-            (l.entityType === "SUBMISSION" && subIds.has(l.entityId))
-        )
-        .map((l) => l.fileId)
-    );
-
-    setTaskFiles(files.filter((f) => linkedFileIds.has(f.id)));
-    setSelectedSub(subs[0] || null);
+  const handleOpenDossier = async (row: PendingReport) => {
+    if (!currentUser) return;
+    const requestId = ++dossierRequest.current;
+    setOpeningId(row.id);
+    try {
+      const next = await workspaceRepository.getReviewDossier(row.task.id, row.id, currentUser);
+      if (requestId !== dossierRequest.current) return;
+      setDossier(next);
+      setApprovalNote("");
+      setDecisionMode("NONE");
+    } catch (err) {
+      if (requestId !== dossierRequest.current) return;
+      if (err instanceof ApiError && (err.status === 409 || err.status === 404)) {
+        showToast("Hồ sơ đã thay đổi. Danh sách sẽ được cập nhật.", "warning");
+        setRevision((value) => value + 1);
+      } else {
+        showToast(err instanceof Error ? err.message : "Không thể tải hồ sơ kết quả.", "error");
+      }
+    } finally {
+      if (requestId === dossierRequest.current) setOpeningId(null);
+    }
   };
 
   // Submit Approval or Return
   const handleExecuteApproval = async () => {
-    if (!selectedTask || !selectedSub || !currentUser) return;
+    if (!selectedTask || !selectedSub || !currentUser || !canReview(selectedTask) || decisionMode === "NONE") return;
 
     if (decisionMode === "RETURN" && !approvalNote.trim()) {
       showToast("Vui lòng nhập lý do trả lại yêu cầu bổ sung", "warning");
@@ -167,7 +179,8 @@ export function ApprovalsPage() {
         selectedSub.id,
         decisionMode === "APPROVE" ? "APPROVED" : "RETURNED",
         approvalNote.trim() || null,
-        currentUser.id
+        currentUser.id,
+        selectedTask.id,
       );
 
       showToast(
@@ -177,11 +190,17 @@ export function ApprovalsPage() {
         decisionMode === "APPROVE" ? "success" : "warning"
       );
 
-      setSelectedTask(null);
-      setSelectedSub(null);
+      setDossier(null);
       setDecisionMode("NONE");
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Lỗi xử lý duyệt", "error");
+      if (err instanceof ApiError && err.status === 409) {
+        setDossier(null);
+        setDecisionMode("NONE");
+        setRevision((value) => value + 1);
+        showToast("Báo cáo đã thay đổi. Vui lòng mở lại hồ sơ.", "warning");
+      } else {
+        showToast(err instanceof Error ? err.message : "Lỗi xử lý duyệt", "error");
+      }
     } finally {
       setIsSubmittingDecision(false);
     }
@@ -202,7 +221,8 @@ export function ApprovalsPage() {
           decision: deadlineDecision,
           reason: deadlineReason.trim() || null,
         },
-        currentUser.id
+        currentUser.id,
+        activeDeadlineReq.taskId,
       );
 
       showToast(
@@ -235,7 +255,8 @@ export function ApprovalsPage() {
           decision: assigneeDecision,
           reason: assigneeReason.trim() || null,
         },
-        currentUser.id
+        currentUser.id,
+        activeAssigneeReq.taskId,
       );
 
       showToast(
@@ -253,56 +274,10 @@ export function ApprovalsPage() {
     }
   };
 
-  const pendingDeadlines = deadlineRequests.filter((r) => r.status === "PENDING");
-  const pendingAssignees = assigneeRequests.filter((r) => r.status === "PENDING");
-  useEffect(() => {
-    if (!currentUser || isLoading) return;
-    setSidebarCount(currentUser.id, "approvals", reviewTasks.length + pendingDeadlines.length + pendingAssignees.length);
-  }, [currentUser?.id, isLoading, reviewTasks.length, pendingDeadlines.length, pendingAssignees.length]);
-  const query = normalizeSearchText(searchQuery.trim());
-  const matchesSearch = (...values: Array<string | number | null | undefined>) =>
-    !query || values.some((value) => normalizeSearchText(String(value ?? "")).includes(query));
-
-  const filteredReviewTasks = reviewTasks.filter((task) => {
-    const taskSubmissions = submissions.filter((submission) => submission.taskId === task.id);
-    const assignee = users.find((user) => user.id === task.primaryAssigneeId);
-    return matchesSearch(
-      task.code,
-      task.title,
-      task.description,
-      task.deliverable,
-      assignee?.displayName,
-      assignee?.jobTitle,
-      ...taskSubmissions.flatMap((submission) => {
-        const submitter = users.find((user) => user.id === submission.submittedById);
-        return [submission.summary, submission.details, submission.notes, submitter?.displayName, submitter?.jobTitle];
-      }),
-    );
-  });
-  const filteredDeadlines = pendingDeadlines.filter((request) => {
-    const task = allTasks.find((item) => item.id === request.taskId);
-    const requester = users.find((user) => user.id === request.requestedById);
-    return matchesSearch(task?.code, task?.title, requester?.displayName, request.reason, request.proposedDueAt);
-  });
-  const filteredAssignees = pendingAssignees.filter((request) => {
-    const task = allTasks.find((item) => item.id === request.taskId);
-    const requester = users.find((user) => user.id === request.requestedById);
-    const proposed = users.find((user) => user.id === request.proposedAssigneeId);
-    return matchesSearch(
-      task?.code,
-      task?.title,
-      requester?.displayName,
-      requester?.jobTitle,
-      proposed?.displayName,
-      proposed?.jobTitle,
-      request.reason,
-    );
-  });
-  const filteredApprovals = approvals.filter((approval) => {
-    const task = allTasks.find((item) => item.id === approval.taskId);
-    const decider = users.find((user) => user.id === approval.decidedById);
-    return matchesSearch(task?.code, task?.title, approval.reason, approval.decision, decider?.displayName, formatDateTimeVN(approval.decidedAt));
-  });
+  const reports = data?.submissions ?? [];
+  const deadlines = data?.deadlines ?? [];
+  const assignees = data?.assignees ?? [];
+  const history = data?.history ?? [];
 
   // Columns for Submissions in review
   const submissionColumns = [
@@ -310,7 +285,7 @@ export function ApprovalsPage() {
       key: "code",
       header: "Mã việc",
       width: "110px",
-      render: (t: Task) => (
+      render: ({ task: t }: PendingReport) => (
         <span className="font-mono font-bold text-xs bg-slate-100 px-2 py-1 rounded text-text-primary">
           {t.code}
         </span>
@@ -318,31 +293,18 @@ export function ApprovalsPage() {
     },
     {
       key: "title",
-      header: "Tên công việc & Kết quả nộp",
-      render: (t: Task) => {
-        const sub = submissions.find((s) => s.taskId === t.id);
-        return (
-          <div className="space-y-1">
-            <Link
-              to={`/tasks/${t.id}`}
-              className="font-semibold text-text-primary hover:text-brand-700 hover:underline"
-            >
-              {t.title}
-            </Link>
-            <div className="text-[11px] text-purple-900 bg-purple-50 px-2 py-0.5 rounded border border-purple-200 inline-flex items-center gap-1.5 line-clamp-1">
-              <FileText className="w-3 h-3 text-purple-700 shrink-0" />
-              <span>{sub?.summary || t.deliverable}</span>
-            </div>
-          </div>
-        );
-      },
+      header: "Tên công việc",
+      render: ({ task }: PendingReport) => (
+        <Link to={`/tasks/${task.id}`} className="font-semibold text-text-primary hover:text-brand-700 hover:underline">
+          {task.title}
+        </Link>
+      ),
     },
     {
       key: "assignee",
-      header: "Người nộp (Chủ trì)",
+      header: "Người nộp",
       width: "180px",
-      render: (t: Task) => {
-        const u = users.find((user) => user.id === t.primaryAssigneeId);
+      render: ({ submitter: u }: PendingReport) => {
         return (
           <div className="flex items-center gap-2">
             <UserAvatar name={u?.displayName || "—"} size="sm" />
@@ -358,13 +320,11 @@ export function ApprovalsPage() {
       key: "submittedAt",
       header: "Thời điểm nộp",
       width: "150px",
-      render: (t: Task) => {
-        const sub = submissions.find((s) => s.taskId === t.id);
-        if (!sub) return <span className="text-text-muted">—</span>;
+      render: ({ submittedAt }: PendingReport) => {
         return (
           <div className="text-xs">
-            <div className="text-text-primary font-medium">{formatRelativeVN(sub.submittedAt)}</div>
-            <div className="text-[10px] text-text-muted">{formatDateTimeVN(sub.submittedAt)}</div>
+            <div className="text-text-primary font-medium">{formatRelativeVN(submittedAt)}</div>
+            <div className="text-[10px] text-text-muted">{formatDateTimeVN(submittedAt)}</div>
           </div>
         );
       },
@@ -373,21 +333,22 @@ export function ApprovalsPage() {
       key: "priority",
       header: "Ưu tiên",
       width: "100px",
-      render: (t: Task) => <PriorityBadge priority={t.priority} />,
+      render: ({ task }: PendingReport) => <PriorityBadge priority={task.priority} />,
     },
     {
       key: "actions",
       header: "Thao tác",
       width: "170px",
       align: "right" as const,
-      render: (t: Task) => (
+      render: (row: PendingReport) => (
         <Button
           variant="primary"
           size="sm"
-          onClick={() => handleOpenDossier(t)}
+          onClick={() => handleOpenDossier(row)}
+          isLoading={openingId === row.id}
           className="gap-1.5 bg-brand-700 hover:bg-brand-800 text-white"
         >
-          <FileCheck className="w-3.5 h-3.5" /> Xem hồ sơ & Duyệt
+          <FileCheck className="w-3.5 h-3.5" /> {canReview(row.task) ? "Xem và duyệt" : "Xem hồ sơ"}
         </Button>
       ),
     },
@@ -415,9 +376,9 @@ export function ApprovalsPage() {
           >
             <FileCheck className="w-4 h-4 text-purple-700" />
             Hồ sơ kết quả chờ duyệt
-            {reviewTasks.length > 0 && (
+            {!!counts?.SUBMISSIONS && (
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-700 text-white">
-                {reviewTasks.length}
+                {counts.SUBMISSIONS}
               </span>
             )}
           </button>
@@ -432,9 +393,9 @@ export function ApprovalsPage() {
           >
             <Clock className="w-4 h-4 text-amber-700" />
             Đề nghị gia hạn hạn nộp
-            {pendingDeadlines.length > 0 && (
+            {!!counts?.DEADLINES && (
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-600 text-white">
-                {pendingDeadlines.length}
+                {counts.DEADLINES}
               </span>
             )}
           </button>
@@ -449,9 +410,9 @@ export function ApprovalsPage() {
           >
             <UserCheck className="w-4 h-4 text-blue-700" />
             Đề nghị chuyển chủ trì
-            {pendingAssignees.length > 0 && (
+            {!!counts?.ASSIGNEES && (
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-600 text-white">
-                {pendingAssignees.length}
+                {counts.ASSIGNEES}
               </span>
             )}
           </button>
@@ -465,7 +426,7 @@ export function ApprovalsPage() {
             }`}
           >
             <History className="w-4 h-4 text-slate-600" />
-            Lịch sử đã quyết định ({approvals.length})
+            Lịch sử đã quyết định {counts && `(${counts.HISTORY})`}
           </button>
         </div>
 
@@ -474,6 +435,7 @@ export function ApprovalsPage() {
           <input
             type="text"
             value={searchQuery}
+            maxLength={200}
             onChange={(event) => setSearchQuery(event.target.value)}
             placeholder="Tìm mã việc, tên công việc, người gửi hoặc nội dung..."
             aria-label="Tìm kiếm trong trung tâm phê duyệt"
@@ -491,16 +453,23 @@ export function ApprovalsPage() {
           )}
         </div>
 
+        {isLoading && <p role="status" className="text-sm text-text-secondary">Đang tải danh sách…</p>}
+        {failedKey === viewKey && (
+          <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-text-secondary">
+            Không thể tải danh sách.
+            <Button size="sm" variant="outline" onClick={() => setRevision((value) => value + 1)}>Thử lại</Button>
+          </div>
+        )}
         {/* TAB 1: SUBMISSIONS IN REVIEW */}
-        {activeTab === "SUBMISSIONS" && (
+        {data && activeTab === "SUBMISSIONS" && (
           <div>
-            {reviewTasks.length === 0 && !isLoading ? (
+            {counts?.SUBMISSIONS === 0 ? (
               <EmptyState
                 icon={<CheckCircle2 className="w-10 h-10 text-emerald-600" />}
                 title="Không có kết quả nào đang chờ duyệt"
                 description="Toàn bộ các nhiệm vụ đã được thẩm định hoặc chuyên viên đang tiếp tục triển khai."
               />
-            ) : filteredReviewTasks.length === 0 && !isLoading ? (
+            ) : reports.length === 0 ? (
               <EmptyState
                 icon={<Search className="w-10 h-10 text-slate-400" />}
                 title="Không tìm thấy hồ sơ phù hợp"
@@ -511,18 +480,16 @@ export function ApprovalsPage() {
                 {/* Desktop View (>= 768px) */}
                 <div className="hidden md:block">
                   <DataTable
-                    data={filteredReviewTasks}
+                    data={reports}
                     columns={submissionColumns}
                     keyExtractor={(t) => t.id}
-                    isLoading={isLoading}
                   />
                 </div>
 
                 {/* Mobile View (< 768px) */}
                 <div className="block md:hidden space-y-3">
-                {filteredReviewTasks.map((t) => {
-                    const sub = submissions.find((s) => s.taskId === t.id);
-                    const u = users.find((user) => user.id === t.primaryAssigneeId);
+                {reports.map((row) => {
+                    const { task: t, submitter: u, submittedAt } = row;
 
                     return (
                       <div
@@ -564,37 +531,21 @@ export function ApprovalsPage() {
                             </div>
                           </div>
 
-                          {sub && (
-                            <div className="text-right shrink-0">
-                              <span className="text-text-primary font-medium block">
-                                {formatRelativeVN(sub.submittedAt)}
-                              </span>
-                              <span className="text-[10px] text-text-muted block">
-                                {formatDateTimeVN(sub.submittedAt)}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Deliverable / Summary Box */}
-                        <div className="bg-purple-50/70 p-2.5 rounded-lg border border-purple-200/80 text-xs space-y-1">
-                          <div className="flex items-center gap-1.5 font-semibold text-purple-900 text-[11px]">
-                            <FileText className="w-3.5 h-3.5 text-purple-700 shrink-0" />
-                            <span>Báo cáo hoàn thành:</span>
+                          <div className="text-right shrink-0">
+                            <span className="text-text-primary font-medium block">{formatRelativeVN(submittedAt)}</span>
+                            <span className="text-[10px] text-text-muted block">{formatDateTimeVN(submittedAt)}</span>
                           </div>
-                          <p className="text-purple-950 leading-relaxed text-xs">
-                            {sub?.summary || t.deliverable || "Chuyên viên đã báo cáo hoàn thành nhiệm vụ."}
-                          </p>
                         </div>
 
                         {/* Action Button */}
                         <Button
                           variant="primary"
                           size="sm"
-                          onClick={() => handleOpenDossier(t)}
+                          onClick={() => handleOpenDossier(row)}
+                          isLoading={openingId === row.id}
                           className="w-full gap-2 bg-brand-700 hover:bg-brand-800 text-white font-semibold py-2"
                         >
-                          <FileCheck className="w-4 h-4" /> Xem hồ sơ & Phê duyệt
+                          <FileCheck className="w-4 h-4" /> {canReview(t) ? "Xem và duyệt" : "Xem hồ sơ"}
                         </Button>
                       </div>
                     );
@@ -606,15 +557,15 @@ export function ApprovalsPage() {
         )}
 
         {/* TAB 2: DEADLINE REQUESTS */}
-        {activeTab === "DEADLINES" && (
+        {data && activeTab === "DEADLINES" && (
           <div className="space-y-4">
-            {pendingDeadlines.length === 0 ? (
+            {counts?.DEADLINES === 0 ? (
               <EmptyState
                 icon={<Clock className="w-10 h-10 text-slate-400" />}
                 title="Không có yêu cầu gia hạn nào đang chờ xử lý"
                 description="Chuyên viên chưa gửi đề xuất gia hạn thời gian nào cho các nhiệm vụ."
               />
-            ) : filteredDeadlines.length === 0 ? (
+            ) : deadlines.length === 0 ? (
               <EmptyState
                 icon={<Search className="w-10 h-10 text-slate-400" />}
                 title="Không tìm thấy đề nghị phù hợp"
@@ -622,14 +573,8 @@ export function ApprovalsPage() {
               />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {filteredDeadlines.map((req) => {
-                  const t = allTasks.find((task) => task.id === req.taskId) || {
-                    id: req.taskId,
-                    code: "CV",
-                    title: "Nhiệm vụ liên quan",
-                    dueAt: null,
-                  };
-                  const requester = users.find((u) => u.id === req.requestedById);
+                {deadlines.map((req) => {
+                  const { task: t, requester } = req;
                   return (
                     <div
                       key={req.id}
@@ -701,15 +646,15 @@ export function ApprovalsPage() {
         )}
 
         {/* TAB 3: ASSIGNEE REQUESTS */}
-        {activeTab === "ASSIGNEES" && (
+        {data && activeTab === "ASSIGNEES" && (
           <div className="space-y-4">
-            {pendingAssignees.length === 0 ? (
+            {counts?.ASSIGNEES === 0 ? (
               <EmptyState
                 icon={<UserCheck className="w-10 h-10 text-slate-400" />}
                 title="Không có đề nghị đổi chủ trì nào đang chờ xử lý"
                 description="Chưa có yêu cầu chuyển nhượng phân công từ phía các chuyên viên."
               />
-            ) : filteredAssignees.length === 0 ? (
+            ) : assignees.length === 0 ? (
               <EmptyState
                 icon={<Search className="w-10 h-10 text-slate-400" />}
                 title="Không tìm thấy đề nghị phù hợp"
@@ -717,9 +662,8 @@ export function ApprovalsPage() {
               />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {filteredAssignees.map((req) => {
-                  const requester = users.find((u) => u.id === req.requestedById);
-                  const proposed = users.find((u) => u.id === req.proposedAssigneeId);
+                {assignees.map((req) => {
+                  const { requester, proposedAssignee: proposed } = req;
                   return (
                     <div
                       key={req.id}
@@ -785,15 +729,15 @@ export function ApprovalsPage() {
         )}
 
         {/* TAB 4: DECISION HISTORY */}
-        {activeTab === "HISTORY" && (
+        {data && activeTab === "HISTORY" && (
           <div className="space-y-3">
-            {approvals.length === 0 ? (
+            {counts?.HISTORY === 0 ? (
               <EmptyState
                 icon={<History className="w-10 h-10 text-slate-400" />}
                 title="Chưa có lịch sử phê duyệt"
                 description="Các quyết định duyệt hoặc trả lại kết quả sẽ được lưu vết đầy đủ tại đây."
               />
-            ) : filteredApprovals.length === 0 ? (
+            ) : history.length === 0 ? (
               <EmptyState
                 icon={<Search className="w-10 h-10 text-slate-400" />}
                 title="Không tìm thấy lịch sử phù hợp"
@@ -801,8 +745,8 @@ export function ApprovalsPage() {
               />
             ) : (
               <div className="bg-surface rounded-card border border-border divide-y divide-border">
-                {filteredApprovals.map((app) => {
-                  const decider = users.find((u) => u.id === app.decidedById);
+                {history.map((app) => {
+                  const { decider } = app;
                   return (
                     <div key={app.id} className="p-4 flex items-start justify-between gap-4">
                       <div className="space-y-1">
@@ -842,6 +786,15 @@ export function ApprovalsPage() {
           </div>
         )}
 
+        {data && data.total > PAGE_SIZE && (
+          <PaginationBar
+            currentPage={data.page}
+            totalPages={Math.ceil(data.total / PAGE_SIZE)}
+            pageSize={PAGE_SIZE}
+            onPageChange={(nextPage) => setQuery((current) => ({ ...current, page: nextPage }))}
+          />
+        )}
+
         {/* MODAL: SUBMISSION REVIEW DOSSIER */}
         {selectedTask && selectedSub && (
           <ConfirmDialog
@@ -862,14 +815,12 @@ export function ApprovalsPage() {
               if (decisionMode !== "NONE") {
                 setDecisionMode("NONE");
               } else {
-                setSelectedTask(null);
-                setSelectedSub(null);
+                setDossier(null);
               }
             }}
             onConfirm={() => {
               if (decisionMode === "NONE") {
-                setSelectedTask(null);
-                setSelectedSub(null);
+                setDossier(null);
               } else {
                 handleExecuteApproval();
               }
@@ -878,10 +829,10 @@ export function ApprovalsPage() {
             <div className="space-y-4 py-2 text-xs">
               {/* Submission details */}
               <div className="p-3 bg-purple-50 rounded border border-purple-200 space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-bold text-purple-900">Nội dung kết quả bàn giao:</span>
                   <span className="text-[11px] text-purple-700">
-                    Nộp {formatRelativeVN(selectedSub.submittedAt)}
+                    {dossier?.submitter.displayName || "Người nộp báo cáo"} · {formatDateTimeVN(selectedSub.submittedAt)}
                   </span>
                 </div>
                 <p className="text-text-primary whitespace-pre-wrap leading-relaxed">
@@ -932,12 +883,15 @@ export function ApprovalsPage() {
                         className="flex items-center gap-2 p-2 rounded border border-border bg-slate-50"
                       >
                         <Paperclip className="w-4 h-4 text-brand-700 shrink-0" />
-                        <div className="truncate">
+                        <div className="min-w-0 flex-1">
                           <div className="font-medium text-text-primary truncate">{file.originalName}</div>
                           <div className="text-[10px] text-text-muted">
                             {(file.sizeBytes / 1024).toFixed(0)} KB
                           </div>
                         </div>
+                        <Button variant="outline" size="sm" onClick={() => void downloadFile(file).catch(() => showToast("Không thể tải tệp. Vui lòng thử lại.", "error"))}>
+                          Tải tệp
+                        </Button>
                       </div>
                     ))}
                   </div>
@@ -963,7 +917,9 @@ export function ApprovalsPage() {
               )}
 
               {/* Action Decision Choice */}
-              {decisionMode === "NONE" ? (
+              {!canReview(selectedTask) ? (
+                <p className="text-sm text-text-secondary">Người giao việc sẽ duyệt hoặc trả lại báo cáo.</p>
+              ) : decisionMode === "NONE" ? (
                 <div className="pt-3 border-t border-border flex items-center justify-end gap-3">
                   <Button
                     variant="outline"
@@ -1014,9 +970,7 @@ export function ApprovalsPage() {
                     value={approvalNote}
                     onChange={(e) => setApprovalNote(e.target.value)}
                   />
-                  <p className="text-[11px] text-text-muted">
-                    * Công việc sẽ được chuyển về trạng thái <code>IN_PROGRESS</code> và gửi thông báo trực tiếp đến chuyên viên chủ trì.
-                  </p>
+                  <p className="text-xs text-text-muted">Người nộp và người chủ trì sẽ nhận được yêu cầu bổ sung.</p>
                 </div>
               )}
             </div>

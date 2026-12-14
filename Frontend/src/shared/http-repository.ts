@@ -1,6 +1,8 @@
 import type {
   AppSettings,
   ApprovalDecision,
+  ApprovalQueuePage,
+  ApprovalQueueQuery,
   AppError,
   Project,
   RecurrenceRule,
@@ -13,6 +15,7 @@ import type {
   NotificationPage,
   Page,
   ProgressInput,
+  ReviewDossier,
   Task,
   TaskApproval,
   TaskComment,
@@ -92,6 +95,7 @@ function asTask(value: JsonRecord): Task {
     createdById: String(value.createdById ?? ""),
     creatorName: typeof value.creatorName === "string" ? value.creatorName : undefined,
     assignedByName: typeof value.assignedByName === "string" ? value.assignedByName : undefined,
+    assignedById: typeof value.assignedById === "string" ? value.assignedById : undefined,
     primaryAssigneeId: typeof value.primaryAssigneeId === "string" ? value.primaryAssigneeId : null,
     projectId: typeof value.projectId === "string" ? value.projectId : null,
     parentTaskId: typeof value.parentTaskId === "string" ? value.parentTaskId : null,
@@ -379,8 +383,16 @@ export class HttpRepository {
     return batches.flat().sort((a, b) => Date.parse(b.decidedAt) - Date.parse(a.decidedAt));
   }
 
-  async decideApproval(submissionId: Id, decision: ApprovalDecision, reason: string | null, _decidedById: Id): Promise<TaskApproval> {
-    let taskId = this.submissionTaskIds.get(submissionId);
+  async queryApprovalQueue(query: ApprovalQueueQuery, _viewer: User): Promise<ApprovalQueuePage> {
+    return apiClient.request(`/tasks/approval-queue${queryString({ ...query })}`);
+  }
+
+  async getReviewDossier(taskId: Id, submissionId: Id, _viewer: User): Promise<ReviewDossier> {
+    return apiClient.request(`/tasks/${encodeURIComponent(taskId)}/review-dossier/${encodeURIComponent(submissionId)}`);
+  }
+
+  async decideApproval(submissionId: Id, decision: ApprovalDecision, reason: string | null, _decidedById: Id, knownTaskId?: Id): Promise<TaskApproval> {
+    let taskId = knownTaskId ?? this.submissionTaskIds.get(submissionId);
     if (!taskId) {
       const submissions = await this.getSubmissions();
       taskId = this.submissionTaskIds.get(submissionId) ?? submissions.find((item) => item.id === submissionId)?.taskId;
@@ -790,10 +802,10 @@ export class HttpRepository {
     return this.changed(await apiClient.request<TaskDeadlineRequest>(`/tasks/${encodeURIComponent(taskId)}/deadline-requests`, { method: 'POST', body: JSON.stringify(input) }));
   }
 
-  async decideDeadlineRequest(requestId: Id, input: { decision: 'APPROVED' | 'REJECTED'; reason?: string | null }, _actorId: Id): Promise<TaskDeadlineRequest> {
-    const request = (await this.getDeadlineRequests()).find((item) => item.id === requestId);
-    if (!request) throw new ApiError('NOT_FOUND', 'Không tìm thấy đề nghị gia hạn.', undefined, 404);
-    return this.changed(await apiClient.request<TaskDeadlineRequest>(`/tasks/${encodeURIComponent(request.taskId)}/deadline-requests/${encodeURIComponent(requestId)}/decision`, { method: 'POST', body: JSON.stringify(input) }));
+  async decideDeadlineRequest(requestId: Id, input: { decision: 'APPROVED' | 'REJECTED'; reason?: string | null }, _actorId: Id, knownTaskId?: Id): Promise<TaskDeadlineRequest> {
+    const taskId = knownTaskId ?? (await this.getDeadlineRequests()).find((item) => item.id === requestId)?.taskId;
+    if (!taskId) throw new ApiError('NOT_FOUND', 'Không tìm thấy đề nghị gia hạn.', undefined, 404);
+    return this.changed(await apiClient.request<TaskDeadlineRequest>(`/tasks/${encodeURIComponent(taskId)}/deadline-requests/${encodeURIComponent(requestId)}/decision`, { method: 'POST', body: JSON.stringify(input) }));
   }
 
   async createAssigneeRequest(taskId: Id, input: { proposedAssigneeId: Id; reason: string }, _actorId: Id): Promise<TaskAssigneeRequest> {
@@ -805,10 +817,10 @@ export class HttpRepository {
     return this.changed(asTask(result));
   }
 
-  async decideAssigneeRequest(requestId: Id, input: { decision: 'APPROVED' | 'REJECTED'; reason?: string | null }, _actorId: Id): Promise<TaskAssigneeRequest> {
-    const request = (await this.getAssigneeRequests()).find((item) => item.id === requestId);
-    if (!request) throw new ApiError('NOT_FOUND', 'Không tìm thấy đề nghị đổi chủ trì.', undefined, 404);
-    return this.changed(await apiClient.request<TaskAssigneeRequest>(`/tasks/${encodeURIComponent(request.taskId)}/assignee-requests/${encodeURIComponent(requestId)}/decision`, { method: 'POST', body: JSON.stringify(input) }));
+  async decideAssigneeRequest(requestId: Id, input: { decision: 'APPROVED' | 'REJECTED'; reason?: string | null }, _actorId: Id, knownTaskId?: Id): Promise<TaskAssigneeRequest> {
+    const taskId = knownTaskId ?? (await this.getAssigneeRequests()).find((item) => item.id === requestId)?.taskId;
+    if (!taskId) throw new ApiError('NOT_FOUND', 'Không tìm thấy đề nghị đổi chủ trì.', undefined, 404);
+    return this.changed(await apiClient.request<TaskAssigneeRequest>(`/tasks/${encodeURIComponent(taskId)}/assignee-requests/${encodeURIComponent(requestId)}/decision`, { method: 'POST', body: JSON.stringify(input) }));
   }
 
   async respondInvitation(participantId: Id, status: 'ACCEPTED' | 'DECLINED', _actorId: Id) {

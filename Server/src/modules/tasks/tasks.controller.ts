@@ -18,6 +18,7 @@ import { CurrentUser, Roles } from '../../common/auth/auth.decorators';
 import type { AuthenticatedUser } from '../../common/auth/auth.types';
 import {
   CommentDto,
+  ApprovalQueueQueryDto,
   ConvertTeamTaskDto,
   CreateAssignmentDto,
   CreateTaskDto,
@@ -39,6 +40,7 @@ import {
 import { TasksService } from './tasks.service';
 import { TasksWorkflowService } from './tasks-workflow.service';
 import { TaskCollaborationService } from './task-collaboration.service';
+import { ApprovalQueueService } from './approval-queue.service';
 import { AssigneeRequestInputDto, DeadlineRequestInputDto, RequestDecisionDto } from '../collaboration/collaboration.dto';
 
 const ReadThrottle = () =>
@@ -54,6 +56,7 @@ export class TasksController {
     private readonly tasks: TasksService,
     private readonly workflow: TasksWorkflowService,
     private readonly collaboration: TaskCollaborationService,
+    private readonly approvalQueue: ApprovalQueueService,
   ) {}
 
   @Get()
@@ -72,6 +75,27 @@ export class TasksController {
     @Query() query: TaskParticipantsQueryDto,
   ) {
     return this.tasks.participants(actor, query.taskIds);
+  }
+
+  @Roles(UserRole.MANAGER, UserRole.DEPUTY_MANAGER)
+  @Get('approval-queue')
+  @ReadThrottle()
+  listApprovalQueue(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query() query: ApprovalQueueQueryDto,
+  ) {
+    return this.approvalQueue.list(actor, query);
+  }
+
+  @Roles(UserRole.MANAGER, UserRole.DEPUTY_MANAGER)
+  @Get(':id/review-dossier/:submissionId')
+  @ReadThrottle()
+  reviewDossier(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) taskId: string,
+    @Param('submissionId', new ParseUUIDPipe()) submissionId: string,
+  ) {
+    return this.approvalQueue.dossier(actor, taskId, submissionId);
   }
 
   @Post()

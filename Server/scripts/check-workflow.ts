@@ -23,6 +23,7 @@ type Task = {
   completedAt: string | null;
   approvedById: string | null;
   approvedAt: string | null;
+  assignedById?: string;
   completionDueAtSnapshot: string | null;
 };
 type Page<T> = { items: T[]; total: number; page: number; pageSize: number };
@@ -125,9 +126,10 @@ async function main(): Promise<void> {
       title: string,
       assignee: string | null = userId('u02'),
       collaborators: string[] = [],
+      creator = 'u01',
     ): Promise<Task> =>
       expect<Task>(
-        await request('POST', '/tasks', token('u01'), {
+        await request('POST', '/tasks', token(creator), {
           type: 'OFFICIAL',
           title,
           deliverable: 'Kết quả nghiệm thu',
@@ -162,6 +164,167 @@ async function main(): Promise<void> {
         201,
         `submit ${task.code}`,
       );
+
+    // A manager can publish another leader's draft. The publisher then owns the review.
+    const draft = await createDraft(
+      'Review belongs to the publisher',
+      userId('u02'),
+      [],
+      'u06',
+    );
+    await start(await publish(draft));
+    const detail = expect<{ task: Task }>(
+      await request('GET', `/tasks/${draft.id}`, token('u06')),
+      200,
+      'other leader can read the assignment',
+    );
+    assert.equal(detail.task.assignedById, userId('u01'));
+    const firstReport = await submit(draft, 'Bản cần bổ sung');
+    const reviewPath = `/tasks/${draft.id}`;
+    const queuePath = '/tasks/approval-queue';
+    type Queue = {
+      total: number;
+      counts: Record<string, number>;
+      submissions?: Array<{ id: string; task: { assignedById: string } }>;
+    };
+    const pageOne = expect<Queue>(
+      await request('GET', `${queuePath}?page=1&pageSize=1`, token('u01')),
+      200,
+      'review queue first page',
+    );
+    const pageTwo = expect<Queue>(
+      await request('GET', `${queuePath}?page=2&pageSize=1`, token('u01')),
+      200,
+      'review queue second page',
+    );
+    assert.ok(pageOne.total >= 2);
+    assert.equal(pageOne.total, pageOne.counts.SUBMISSIONS);
+    assert.equal(pageOne.submissions?.length, 1);
+    assert.equal(pageTwo.submissions?.length, 1);
+    assert.notEqual(pageOne.submissions?.[0]?.id, pageTwo.submissions?.[0]?.id);
+    const search = await request(
+      'GET',
+      `${queuePath}?search=${encodeURIComponent('Bản cần bổ sung')}`,
+      token('u06'),
+    );
+    const found = expect<Queue>(
+      search,
+      200,
+      'search by report text before pagination',
+    );
+    assert.equal(found.total, 1);
+    assert.equal(found.submissions?.[0]?.id, firstReport.submission.id);
+    assert.equal(found.submissions?.[0]?.task.assignedById, userId('u01'));
+    assert.ok(!JSON.stringify(search.data).includes('Bản cần bổ sung'));
+    assert.equal(found.counts.SUBMISSIONS, pageOne.counts.SUBMISSIONS);
+    expect(
+      await request('GET', queuePath, token('u02')),
+      403,
+      'staff cannot access approval queue',
+    );
+    for (const tab of ['DEADLINES', 'ASSIGNEES', 'HISTORY']) {
+      const reply = expect<Queue>(
+        await request(
+          'GET',
+          `${queuePath}?tab=${tab}&pageSize=1`,
+          token('u01'),
+        ),
+        200,
+        `load ${tab} only`,
+      );
+      assert.equal(reply.total, reply.counts[tab]);
+      assert.equal(reply.submissions, undefined);
+    }
+    const dossierPath = `${reviewPath}/review-dossier/${firstReport.submission.id}`;
+    const dossier = expect<{
+      submission: { summary: string };
+      files: unknown[];
+    }>(
+      await request('GET', dossierPath, token('u06')),
+      200,
+      'other leader can read the pinned report',
+    );
+    assert.equal(dossier.submission.summary, 'Bản cần bổ sung');
+    assert.deepEqual(dossier.files, []);
+    expect(
+      await request('GET', dossierPath, token('u02')),
+      403,
+      'staff cannot use review dossier route',
+    );
+
+    for (const action of ['approve', 'return']) {
+      expect(
+        await request('POST', `${reviewPath}/${action}`, token('u06'), {
+          submissionId: firstReport.submission.id,
+          reason: 'Bổ sung số liệu',
+        }),
+        403,
+        'a leader who did not publish cannot decide',
+      );
+    }
+    const notices = await prisma.notification.findMany({
+      where: { taskId: draft.id, type: 'SUBMISSION_RECEIVED' },
+      select: { recipientId: true },
+    });
+    assert.deepEqual(notices, [{ recipientId: userId('u01') }]);
+    expect(
+      await request('POST', `${reviewPath}/return`, token('u01'), {
+        submissionId: firstReport.submission.id,
+        reason: 'Bổ sung số liệu',
+      }),
+      200,
+      'publisher can return a report',
+    );
+    const replacement = await submit(draft, 'Bản đã bổ sung');
+    expect(
+      await request('GET', dossierPath, token('u01')),
+      409,
+      'stale dossier does not show replacement',
+    );
+    expect(
+      await request('POST', `${reviewPath}/approve`, token('u01'), {
+        submissionId: firstReport.submission.id,
+      }),
+      409,
+      'a decision on the old submission cannot apply to its replacement',
+    );
+    const decisions = await Promise.all(
+      [1, 2].map(() =>
+        request('POST', `${reviewPath}/approve`, token('u01'), {
+          submissionId: replacement.submission.id,
+        }),
+      ),
+    );
+    assert.deepEqual(decisions.map((reply) => reply.status).sort(), [200, 409]);
+    const deputyAssignment = await createDraft(
+      'Assignment issued by deputy',
+      userId('u02'),
+      [],
+      'u06',
+    );
+    await start(await publish(deputyAssignment, 'u06'));
+    const deputyReport = await submit(
+      deputyAssignment,
+      'Kết quả giao bởi Phó phòng',
+    );
+    const deputyDecision = `/tasks/${deputyAssignment.id}/approve`;
+    const decisionInput = { submissionId: deputyReport.submission.id };
+    expect(
+      await request('POST', deputyDecision, token('u01'), decisionInput),
+      403,
+      'manager cannot approve a report assigned by another leader',
+    );
+    expect(
+      await request('POST', deputyDecision, token('u06'), decisionInput),
+      200,
+      'deputy approves a report they assigned',
+    );
+    if (process.argv.includes('--review-only')) {
+      process.stdout.write(
+        'PASS approval queue pagination and dossier, assignment reviewer, return, replacement and concurrent decisions\n',
+      );
+      return;
+    }
 
     const invalidDraft = await createDraft('Phase 04 invalid draft', null);
     expect(
@@ -406,7 +569,7 @@ async function main(): Promise<void> {
         type: 'SUBMISSION_RECEIVED',
       },
     });
-    assert.equal(submitNotices, 2, 'submission notifies active leaders');
+    assert.equal(submitNotices, 1, 'submission notifies the publisher');
     const withdrawals = await Promise.all([
       request(
         'POST',
@@ -465,12 +628,12 @@ async function main(): Promise<void> {
       'adjustment does not change pending submission',
     );
     expect(
-      await request('POST', `/tasks/${journey.id}/return`, token('u06'), {
+      await request('POST', `/tasks/${journey.id}/return`, token('u01'), {
         submissionId: secondSubmission.submission.id,
         reason: 'Bổ sung căn cứ',
       }),
       200,
-      'deputy returns submission',
+      'publisher returns submission',
     );
     const returnApproval = await prisma.taskApproval.findUniqueOrThrow({
       where: { submissionId: secondSubmission.submission.id },
@@ -504,14 +667,14 @@ async function main(): Promise<void> {
       request('POST', `/tasks/${journey.id}/approve`, token('u01'), {
         submissionId: thirdSubmission.submission.id,
       }),
-      request('POST', `/tasks/${journey.id}/approve`, token('u06'), {
+      request('POST', `/tasks/${journey.id}/approve`, token('u01'), {
         submissionId: thirdSubmission.submission.id,
       }),
     ]);
     assert.deepEqual(
       approvalsRace.map((reply) => reply.status).sort(),
       [200, 409],
-      'only one concurrent leader decision succeeds',
+      'only one concurrent decision by the publisher succeeds',
     );
     const approvedTask = await prisma.task.findUniqueOrThrow({
       where: { id: journey.id },

@@ -26,6 +26,7 @@ import { TaskAccessPolicy } from '../../common/auth/task-access.policy';
 import { BusinessCodeService } from '../../database/business-code.service';
 import { PrismaService } from '../../database/prisma.service';
 import { getSubtaskScope } from './subtask-scope';
+import { taskPublication } from './task-assigner';
 import {
   type CommentDto,
   type CreateAssignmentDto,
@@ -48,10 +49,9 @@ type Page<T> = {
 const taskAttribution = {
   creator: { select: { displayName: true } },
   events: {
-    where: { kind: 'PUBLISHED' },
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    ...taskPublication,
     take: 1,
-    select: { actor: { select: { displayName: true } } },
+    select: { actorId: true, actor: { select: { displayName: true } } },
   },
 } satisfies Prisma.TaskInclude;
 
@@ -76,6 +76,7 @@ const toPublicTask = (task: TaskWithAttribution) => ({
   createdById: task.createdById,
   creatorName: task.creator?.displayName,
   assignedByName: task.events?.[0]?.actor.displayName,
+  assignedById: task.events?.[0]?.actorId ?? task.createdById,
   primaryAssigneeId: task.primaryAssigneeId,
   projectId: task.projectId,
   parentTaskId: task.parentTaskId,
