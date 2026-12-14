@@ -77,7 +77,9 @@ async function main() {
 
 void main().catch((error: unknown) => {
   console.error(
-    error instanceof Error ? error.message : 'System administrator bootstrap failed',
+    error instanceof Error
+      ? error.message
+      : 'System administrator bootstrap failed',
   );
   process.exitCode = 1;
 });

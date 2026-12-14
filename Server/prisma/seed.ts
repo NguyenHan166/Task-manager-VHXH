@@ -125,10 +125,8 @@ const recurrenceTitles: Record<string, string> = {
   rr02: 'Báo cáo tiến độ công việc hàng tuần',
 };
 const recurrenceDescriptions: Record<string, string> = {
-  rr01:
-    'Tổng hợp kết quả chuyên môn trong tháng và nộp báo cáo kết quả để Lãnh đạo duyệt.',
-  rr02:
-    'Toàn thể chuyên viên trong phòng nộp tóm tắt các đầu việc đã thực hiện trong tuần, khó khăn vướng mắc và kế hoạch tuần tới.',
+  rr01: 'Tổng hợp kết quả chuyên môn trong tháng và nộp báo cáo kết quả để Lãnh đạo duyệt.',
+  rr02: 'Toàn thể chuyên viên trong phòng nộp tóm tắt các đầu việc đã thực hiện trong tuần, khó khăn vướng mắc và kế hoạch tuần tới.',
 };
 const projectNames: Record<string, string> = {
   p01: 'Công tác tổng hợp',
@@ -330,14 +328,16 @@ async function main(): Promise<void> {
         for (const rule of fixture.recurrence.rules) {
           const ownerId = userIds.u01;
           const title = recurrenceTitles[rule.alias];
-          const nextRunHours = rule.alias === fixture.recurrence.instance.rule ? 168 : 240;
+          const nextRunHours =
+            rule.alias === fixture.recurrence.instance.rule ? 168 : 240;
           const createdHours = rule.alias === 'rr01' ? 240 : 120;
           const data = {
             title,
             description: recurrenceDescriptions[rule.alias],
             ownerId,
             scope: rule.scope,
-            priority: rule.alias === 'rr02' ? TaskPriority.HIGH : TaskPriority.NORMAL,
+            priority:
+              rule.alias === 'rr02' ? TaskPriority.HIGH : TaskPriority.NORMAL,
             frequency: rule.frequency,
             dueAfterHours: rule.dueAfterHours,
             nextRunAt: new Date(clock.getTime() + nextRunHours * 3_600_000),
@@ -348,11 +348,16 @@ async function main(): Promise<void> {
             select: { id: true },
           });
           const saved = existing
-            ? await tx.recurrenceRule.update({ where: { id: existing.id }, data })
+            ? await tx.recurrenceRule.update({
+                where: { id: existing.id },
+                data,
+              })
             : await tx.recurrenceRule.create({
                 data: {
                   ...data,
-                  createdAt: new Date(clock.getTime() - createdHours * 3_600_000),
+                  createdAt: new Date(
+                    clock.getTime() - createdHours * 3_600_000,
+                  ),
                 },
               });
           recurrenceRuleIds[rule.alias] = saved.id;
@@ -370,7 +375,8 @@ async function main(): Promise<void> {
           }
         }
 
-        const instanceRuleId = recurrenceRuleIds[fixture.recurrence.instance.rule];
+        const instanceRuleId =
+          recurrenceRuleIds[fixture.recurrence.instance.rule];
         const instance = await tx.recurrenceInstance.upsert({
           where: {
             ruleId_periodKey: {

@@ -194,7 +194,10 @@ export class ZaloDeliveryService {
               attempts: 0,
               errorCode: null,
               startedAt: null,
-              OR: [{ key: { startsWith: 'event:' } }, { key: { startsWith: 'schedule:' } }],
+              OR: [
+                { key: { startsWith: 'event:' } },
+                { key: { startsWith: 'schedule:' } },
+              ],
             },
           ],
         },
@@ -231,7 +234,10 @@ export class ZaloDeliveryService {
     }
     const explicit = EXPLICIT_KINDS.has(job.kind);
     const kind = job.kind === 'URGENT' ? 'ANNOUNCEMENT' : job.kind;
-    if (!explicit && (!link.enabled || !receivesZaloKind(link.preferences, kind))) {
+    if (
+      !explicit &&
+      (!link.enabled || !receivesZaloKind(link.preferences, kind))
+    ) {
       await this.finish(job.id, {
         status: 'SKIPPED',
         errorCode: 'PREFERENCE_DISABLED',
@@ -275,7 +281,10 @@ export class ZaloDeliveryService {
         current.user.status !== 'ACTIVE'
       )
         return 'UNLINKED';
-      if (!explicit && (!current.enabled || !receivesZaloKind(current.preferences, kind)))
+      if (
+        !explicit &&
+        (!current.enabled || !receivesZaloKind(current.preferences, kind))
+      )
         return 'PREFERENCE_DISABLED';
       if (job.kind === 'TASK_UPDATED' && job.taskId) {
         const duplicate = await tx.zaloJob.findFirst({
@@ -536,10 +545,9 @@ export class ZaloDeliveryService {
         task.primaryAssigneeId !== actor.id)
     )
       return null;
-    const summary =
-      REMINDER_KINDS.has(kind)
-        ? await this.summaries.summary(actor, kind, new Date(), job.taskId)
-        : (job.text ?? '');
+    const summary = REMINDER_KINDS.has(kind)
+      ? await this.summaries.summary(actor, kind, new Date(), job.taskId)
+      : (job.text ?? '');
     if (summary === null) return null;
     const templateValue = objectOf(rawTemplates)[kind];
     const template =

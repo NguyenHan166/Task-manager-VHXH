@@ -364,8 +364,8 @@ export class ZaloAdminService {
       },
       select: { userId: true, preferences: true },
     });
-    const candidates = recipients.filter(
-      (link) => receivesZaloKind(link.preferences, 'ANNOUNCEMENT'),
+    const candidates = recipients.filter((link) =>
+      receivesZaloKind(link.preferences, 'ANNOUNCEMENT'),
     );
     const text = `${input.title.trim()}\n${input.text.trim()}`;
     const key = input.requestId || randomUUID();

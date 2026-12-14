@@ -211,7 +211,9 @@ export class ZaloAdminController {
             (id: unknown) => typeof id !== 'string' || !UUID.test(id),
           ))) ||
       (role !== undefined &&
-        !['SYSTEM_ADMIN', 'MANAGER', 'DEPUTY_MANAGER', 'STAFF'].includes(String(role))) ||
+        !['SYSTEM_ADMIN', 'MANAGER', 'DEPUTY_MANAGER', 'STAFF'].includes(
+          String(role),
+        )) ||
       (date && !Number.isFinite(date.getTime())) ||
       (confirmed === true &&
         (typeof requestId !== 'string' ||

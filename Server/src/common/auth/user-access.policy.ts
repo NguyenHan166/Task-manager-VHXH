@@ -38,8 +38,7 @@ export class UserAccessPolicy {
         message: 'User not found',
       });
     }
-    if (this.canReadAdminUser(actor) || target.status === 'ACTIVE')
-      return;
+    if (this.canReadAdminUser(actor) || target.status === 'ACTIVE') return;
     throw new NotFoundException({
       code: 'NOT_FOUND',
       message: 'User not found',

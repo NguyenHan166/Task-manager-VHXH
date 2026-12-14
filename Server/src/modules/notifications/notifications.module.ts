@@ -11,7 +11,10 @@ import { ZaloDeliveryService } from './zalo/zalo-delivery.service';
 import { ZaloScheduleService } from './zalo/zalo-schedule.service';
 import { ZaloBotService } from './zalo/zalo-bot.service';
 import { ZaloTaskSummaries } from './zalo/zalo-task-summaries';
-import { EmailController, EmailAdminController } from './email/email.controller';
+import {
+  EmailController,
+  EmailAdminController,
+} from './email/email.controller';
 import { EmailDeliveryService } from './email/email-delivery.service';
 import { GmailApi } from './email/gmail-api';
 

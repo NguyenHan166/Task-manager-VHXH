@@ -85,7 +85,9 @@ export class FilesService {
     const result = await this.prisma.$transaction(async (tx) => {
       const target = await this.resolveWriteTarget(tx, actor, input);
       if (target.task) {
-        await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM tasks WHERE id = ${target.task.id}::uuid FOR UPDATE`;
+        await tx.$queryRaw<
+          Array<{ id: string }>
+        >`SELECT id FROM tasks WHERE id = ${target.task.id}::uuid FOR UPDATE`;
       }
       const lockedTarget = await this.resolveWriteTarget(tx, actor, input);
       const linkWhere = this.linkTargetWhere(lockedTarget);
@@ -561,20 +563,25 @@ export class FilesService {
       ) {
         throw conflict('Task files can only be uploaded before submission');
       }
-      const assignedCollaborator = targetTask.type === TaskType.OFFICIAL
-        ? await tx.taskParticipant.findFirst({
-            where: {
-              taskId: targetTask.id,
-              userId: actor.id,
-              role: 'COLLABORATOR',
-              invitationStatus: 'ACCEPTED',
-            },
-            select: { id: true },
-          })
-        : null;
-      const canWriteTask = targetTask.type === TaskType.OFFICIAL
-        ? this.access.canOperateOfficial(actor, targetTask) || targetTask.primaryAssigneeId === actor.id || Boolean(assignedCollaborator)
-        : targetTask.createdById === actor.id || targetTask.primaryAssigneeId === actor.id;
+      const assignedCollaborator =
+        targetTask.type === TaskType.OFFICIAL
+          ? await tx.taskParticipant.findFirst({
+              where: {
+                taskId: targetTask.id,
+                userId: actor.id,
+                role: 'COLLABORATOR',
+                invitationStatus: 'ACCEPTED',
+              },
+              select: { id: true },
+            })
+          : null;
+      const canWriteTask =
+        targetTask.type === TaskType.OFFICIAL
+          ? this.access.canOperateOfficial(actor, targetTask) ||
+            targetTask.primaryAssigneeId === actor.id ||
+            Boolean(assignedCollaborator)
+          : targetTask.createdById === actor.id ||
+            targetTask.primaryAssigneeId === actor.id;
       if (!canWriteTask) {
         throw forbidden(
           'Only the task creator, leader or current assignee can upload files',
@@ -599,7 +606,9 @@ export class FilesService {
     }
     return {
       task: targetTask,
-      entityType: input.entityType as FileEntityType.TASK | FileEntityType.COMMENT,
+      entityType: input.entityType as
+        | FileEntityType.TASK
+        | FileEntityType.COMMENT,
       entityId: input.entityId,
     };
   }
@@ -610,10 +619,10 @@ export class FilesService {
     requireUploadWrite: boolean,
     includeRemovedLinks = false,
     includeArchivedCompleted = false,
-  ): Promise<
-    Pick<Task, 'id' | 'type' | 'status' | 'createdById' | 'primaryAssigneeId'>
-    | null
-  > {
+  ): Promise<Pick<
+    Task,
+    'id' | 'type' | 'status' | 'createdById' | 'primaryAssigneeId'
+  > | null> {
     const links = await this.prisma.fileLink.findMany({
       where: {
         fileId,
@@ -646,26 +655,34 @@ export class FilesService {
               select: { authorId: true },
             })
           : null;
-        const assignedCollaborator = task.type === TaskType.OFFICIAL
-          ? await this.prisma.taskParticipant.findFirst({
-              where: {
-                taskId: task.id,
-                userId: actor.id,
-                role: 'COLLABORATOR',
-                invitationStatus: 'ACCEPTED',
-              },
-              select: { id: true },
-            })
-          : null;
-        const canWrite = task.type === TaskType.OFFICIAL
-          ? this.access.canOperateOfficial(actor, task) || task.primaryAssigneeId === actor.id || Boolean(assignedCollaborator) || commentAuthor?.authorId === actor.id
-          : task.createdById === actor.id || task.primaryAssigneeId === actor.id || commentAuthor?.authorId === actor.id;
+        const assignedCollaborator =
+          task.type === TaskType.OFFICIAL
+            ? await this.prisma.taskParticipant.findFirst({
+                where: {
+                  taskId: task.id,
+                  userId: actor.id,
+                  role: 'COLLABORATOR',
+                  invitationStatus: 'ACCEPTED',
+                },
+                select: { id: true },
+              })
+            : null;
+        const canWrite =
+          task.type === TaskType.OFFICIAL
+            ? this.access.canOperateOfficial(actor, task) ||
+              task.primaryAssigneeId === actor.id ||
+              Boolean(assignedCollaborator) ||
+              commentAuthor?.authorId === actor.id
+            : task.createdById === actor.id ||
+              task.primaryAssigneeId === actor.id ||
+              commentAuthor?.authorId === actor.id;
         if (!canWrite) {
           throw forbidden('File upload permission is no longer active');
         }
         const isCommentAttachment = Boolean(link.commentId);
-        if (task.type === TaskType.OFFICIAL && (
-          isCommentAttachment
+        if (
+          task.type === TaskType.OFFICIAL &&
+          (isCommentAttachment
             ? new Set<TaskStatus>([
                 TaskStatus.DRAFT,
                 TaskStatus.DONE,
@@ -675,11 +692,16 @@ export class FilesService {
                 TaskStatus.DRAFT,
                 TaskStatus.TODO,
                 TaskStatus.IN_PROGRESS,
-              ]).has(task.status)
-        )) {
+              ]).has(task.status))
+        ) {
           throw conflict('File upload permission is no longer active');
         }
-        if (task.type !== TaskType.OFFICIAL && (task.status === TaskStatus.DONE || task.status === TaskStatus.CANCELLED)) throw conflict('File upload permission is no longer active');
+        if (
+          task.type !== TaskType.OFFICIAL &&
+          (task.status === TaskStatus.DONE ||
+            task.status === TaskStatus.CANCELLED)
+        )
+          throw conflict('File upload permission is no longer active');
       }
       return task;
     }
@@ -776,7 +798,10 @@ export class FilesService {
     }
     if (!taskId) throw notFound();
     const task = await prisma.task.findFirst({
-      where: { id: taskId, AND: [this.access.readableTaskWhere(actor, includeArchivedCompleted)] },
+      where: {
+        id: taskId,
+        AND: [this.access.readableTaskWhere(actor, includeArchivedCompleted)],
+      },
       select: { id: true },
     });
     if (!task) throw notFound();
@@ -786,7 +811,8 @@ export class FilesService {
   private linkTargetWhere(
     target: Pick<ResolvedTarget, 'entityType' | 'entityId'>,
   ): Prisma.FileLinkWhereInput {
-    if (target.entityType === FileEntityType.TASK) return { taskId: target.entityId };
+    if (target.entityType === FileEntityType.TASK)
+      return { taskId: target.entityId };
     return { commentId: target.entityId };
   }
 

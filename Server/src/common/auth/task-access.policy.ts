@@ -28,7 +28,8 @@ export class TaskAccessPolicy {
           participant.invitationStatus === 'ACCEPTED',
       ) ?? false;
     if (task.type === TaskType.OFFICIAL) {
-      if (task.status === TaskStatus.DRAFT) return isCreator || actor.role === 'MANAGER';
+      if (task.status === TaskStatus.DRAFT)
+        return isCreator || actor.role === 'MANAGER';
       if (actor.role === 'MANAGER' || actor.role === 'DEPUTY_MANAGER')
         return true;
     }
@@ -59,40 +60,43 @@ export class TaskAccessPolicy {
       actor.role === 'MANAGER'
         ? { type: 'OFFICIAL' as const }
         : actor.role === 'DEPUTY_MANAGER'
-        ? {
-            OR: [
-              { type: 'OFFICIAL' as const, status: { not: 'DRAFT' as const } },
-              {
-                type: 'OFFICIAL' as const,
-                status: 'DRAFT' as const,
-                createdById: actor.id,
-              },
-            ],
-          }
-        : {
-            type: 'OFFICIAL' as const,
-            OR: [
-              {
-                status: 'DRAFT' as const,
-                createdById: actor.id,
-              },
-              {
-                status: { not: 'DRAFT' as const },
-                OR: [
-                  { createdById: actor.id },
-                  { primaryAssigneeId: actor.id },
-                  {
-                    participants: {
-                      some: {
-                        userId: actor.id,
-                        invitationStatus: 'ACCEPTED',
+          ? {
+              OR: [
+                {
+                  type: 'OFFICIAL' as const,
+                  status: { not: 'DRAFT' as const },
+                },
+                {
+                  type: 'OFFICIAL' as const,
+                  status: 'DRAFT' as const,
+                  createdById: actor.id,
+                },
+              ],
+            }
+          : {
+              type: 'OFFICIAL' as const,
+              OR: [
+                {
+                  status: 'DRAFT' as const,
+                  createdById: actor.id,
+                },
+                {
+                  status: { not: 'DRAFT' as const },
+                  OR: [
+                    { createdById: actor.id },
+                    { primaryAssigneeId: actor.id },
+                    {
+                      participants: {
+                        some: {
+                          userId: actor.id,
+                          invitationStatus: 'ACCEPTED',
+                        },
                       },
                     },
-                  },
-                ],
-              },
-            ],
-          };
+                  ],
+                },
+              ],
+            };
     const activeTasks: Prisma.TaskWhereInput = {
       archivedAt: null,
       parentTaskId: null,
@@ -106,19 +110,37 @@ export class TaskAccessPolicy {
       approvedAt: { not: null },
       approvedById: { not: null },
     };
-    const includeArchived = includeArchivedCompleted && actor.role === 'MANAGER';
+    const includeArchived =
+      includeArchivedCompleted && actor.role === 'MANAGER';
     const subtaskMembers: Prisma.TaskWhereInput = {
       OR: [
         { createdById: actor.id },
         { primaryAssigneeId: actor.id },
-        { participants: { some: { userId: actor.id, role: 'COLLABORATOR', invitationStatus: 'ACCEPTED' } } },
-        ...(actor.role === 'MANAGER' || actor.role === 'DEPUTY_MANAGER' ? [{ type: TaskType.OFFICIAL }] : []),
+        {
+          participants: {
+            some: {
+              userId: actor.id,
+              role: 'COLLABORATOR',
+              invitationStatus: 'ACCEPTED',
+            },
+          },
+        },
+        ...(actor.role === 'MANAGER' || actor.role === 'DEPUTY_MANAGER'
+          ? [{ type: TaskType.OFFICIAL }]
+          : []),
       ],
     };
     const activeSubtaskRoot: Prisma.TaskWhereInput = {
-      AND: [activeTasks, subtaskMembers, { type: { in: ['OFFICIAL', 'TEAM'] }, status: { not: 'CANCELLED' } }],
+      AND: [
+        activeTasks,
+        subtaskMembers,
+        { type: { in: ['OFFICIAL', 'TEAM'] }, status: { not: 'CANCELLED' } },
+      ],
     };
-    const descendants = (root: Prisma.TaskWhereInput, archived: boolean): Prisma.TaskWhereInput => ({
+    const descendants = (
+      root: Prisma.TaskWhereInput,
+      archived: boolean,
+    ): Prisma.TaskWhereInput => ({
       archivedAt: archived ? { not: null } : null,
       OR: [
         { parent: { is: root } },
@@ -137,7 +159,9 @@ export class TaskAccessPolicy {
       OR: [
         activeTasks,
         descendants(activeSubtaskRoot, false),
-        ...(includeArchived ? [archivedRoot, descendants(archivedRoot, true)] : []),
+        ...(includeArchived
+          ? [archivedRoot, descendants(archivedRoot, true)]
+          : []),
       ],
     };
   }

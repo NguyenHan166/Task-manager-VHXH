@@ -86,11 +86,10 @@ export class R2StorageService {
     mimeType: string;
   }): Promise<string> {
     const { client, bucket } = this.requireStorage();
-    const previewMimeType = /^(application\/pdf|image\/(gif|jpeg|png|webp))$/i.test(
-      input.mimeType,
-    )
-      ? input.mimeType
-      : 'application/octet-stream';
+    const previewMimeType =
+      /^(application\/pdf|image\/(gif|jpeg|png|webp))$/i.test(input.mimeType)
+        ? input.mimeType
+        : 'application/octet-stream';
     try {
       return await getSignedUrl(
         client,
@@ -98,7 +97,9 @@ export class R2StorageService {
           Bucket: bucket,
           Key: input.objectKey,
           ResponseContentType: previewMimeType,
-          ResponseContentDisposition: this.inlineDisposition(input.originalName),
+          ResponseContentDisposition: this.inlineDisposition(
+            input.originalName,
+          ),
         }),
         { expiresIn: this.signedUrlTtlSeconds() },
       );

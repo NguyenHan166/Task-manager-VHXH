@@ -160,7 +160,8 @@ export class UsersService {
     if (input.role === UserRole.SYSTEM_ADMIN) {
       throw new ForbiddenException({
         code: 'FORBIDDEN',
-        message: 'The system administrator account can only be provisioned by the bootstrap command',
+        message:
+          'The system administrator account can only be provisioned by the bootstrap command',
       });
     }
     const generatedPassword = input.initialPassword
@@ -237,13 +238,15 @@ export class UsersService {
         if (before.role === UserRole.SYSTEM_ADMIN) {
           throw new ForbiddenException({
             code: 'FORBIDDEN',
-            message: 'The system administrator account cannot be changed through member management',
+            message:
+              'The system administrator account cannot be changed through member management',
           });
         }
         if (input.role === UserRole.SYSTEM_ADMIN) {
           throw new ForbiddenException({
             code: 'FORBIDDEN',
-            message: 'The system administrator account can only be provisioned by the bootstrap command',
+            message:
+              'The system administrator account can only be provisioned by the bootstrap command',
           });
         }
         const updateData: Prisma.UserUpdateInput = {
@@ -332,7 +335,8 @@ export class UsersService {
     if (user.role === UserRole.SYSTEM_ADMIN) {
       throw new ForbiddenException({
         code: 'FORBIDDEN',
-        message: 'The system administrator must change their own password from their profile',
+        message:
+          'The system administrator must change their own password from their profile',
       });
     }
     const now = new Date();
@@ -436,10 +440,9 @@ export class UsersService {
     ).length;
 
     return {
-      user:
-        this.access.canReadAdminUser(actor)
-          ? toSafeUser(user)
-          : directoryProjection(user),
+      user: this.access.canReadAdminUser(actor)
+        ? toSafeUser(user)
+        : directoryProjection(user),
       primaryCount: primaryTasks.length,
       collabCount,
       doneCount: doneTasks.length,

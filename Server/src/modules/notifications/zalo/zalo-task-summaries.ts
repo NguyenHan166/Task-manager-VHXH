@@ -17,11 +17,7 @@ const DUE_DATE = new Intl.DateTimeFormat('vi-VN', {
   timeZone: ZALO_ZONE,
 });
 
-export const ZALO_REMINDERS = [
-  'DUE_TOMORROW',
-  'DUE_TODAY',
-  'OVERDUE',
-] as const;
+export const ZALO_REMINDERS = ['DUE_TOMORROW', 'DUE_TODAY', 'OVERDUE'] as const;
 type Reminder = (typeof ZALO_REMINDERS)[number];
 
 export function personalTasks(actor: AuthenticatedUser): Prisma.TaskWhereInput {
@@ -74,7 +70,9 @@ export class ZaloTaskSummaries {
     now: Date,
     taskId?: string | null,
   ) {
-    const readable = { AND: [{ parentTaskId: null }, this.access.readableTaskWhere(actor)] };
+    const readable = {
+      AND: [{ parentTaskId: null }, this.access.readableTaskWhere(actor)],
+    };
     const day = localClock(now).day;
     const today = localTime(day);
     const tomorrow = new Date(today.getTime() + DAY);

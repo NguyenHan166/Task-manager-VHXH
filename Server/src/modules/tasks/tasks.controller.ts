@@ -41,7 +41,11 @@ import { TasksService } from './tasks.service';
 import { TasksWorkflowService } from './tasks-workflow.service';
 import { TaskCollaborationService } from './task-collaboration.service';
 import { ApprovalQueueService } from './approval-queue.service';
-import { AssigneeRequestInputDto, DeadlineRequestInputDto, RequestDecisionDto } from '../collaboration/collaboration.dto';
+import {
+  AssigneeRequestInputDto,
+  DeadlineRequestInputDto,
+  RequestDecisionDto,
+} from '../collaboration/collaboration.dto';
 
 const ReadThrottle = () =>
   applyDecorators(
@@ -129,7 +133,13 @@ export class TasksController {
     @CurrentUser() actor: AuthenticatedUser,
     @Param('participantId', new ParseUUIDPipe()) participantId: string,
     @Body() input: TeamInvitationResponseDto,
-  ) { return this.collaboration.respondInvitationById(actor, participantId, input.status); }
+  ) {
+    return this.collaboration.respondInvitationById(
+      actor,
+      participantId,
+      input.status,
+    );
+  }
 
   @Get(':id/comments')
   @ReadThrottle()
@@ -175,11 +185,16 @@ export class TasksController {
     @Param('id', new ParseUUIDPipe()) taskId: string,
     @Body() input: UpdateTaskDto,
   ) {
-    return this.collaboration.update(actor, taskId, input).then((result) => result ?? this.tasks.update(actor, taskId, input));
+    return this.collaboration
+      .update(actor, taskId, input)
+      .then((result) => result ?? this.tasks.update(actor, taskId, input));
   }
 
   @Delete(':id')
-  delete(@CurrentUser() actor: AuthenticatedUser, @Param('id', new ParseUUIDPipe()) taskId: string) {
+  delete(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) taskId: string,
+  ) {
     return this.collaboration.deletePersonal(actor, taskId);
   }
 
@@ -190,56 +205,103 @@ export class TasksController {
     @Param('id', new ParseUUIDPipe()) taskId: string,
     @Param('participantId', new ParseUUIDPipe()) participantId: string,
     @Body() input: TeamInvitationResponseDto,
-  ) { return this.collaboration.respondInvitation(actor, taskId, participantId, input.status); }
+  ) {
+    return this.collaboration.respondInvitation(
+      actor,
+      taskId,
+      participantId,
+      input.status,
+    );
+  }
 
   @Roles(UserRole.MANAGER, UserRole.DEPUTY_MANAGER)
   @HttpCode(HttpStatus.OK)
   @Post(':id/convert-official')
-  convertTeam(@CurrentUser() actor: AuthenticatedUser, @Param('id', new ParseUUIDPipe()) taskId: string, @Body() input: ConvertTeamTaskDto) {
+  convertTeam(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) taskId: string,
+    @Body() input: ConvertTeamTaskDto,
+  ) {
     return this.collaboration.convertTeam(actor, taskId, input);
   }
 
   @Post(':id/subtasks')
-  createSubtask(@CurrentUser() actor: AuthenticatedUser, @Param('id', new ParseUUIDPipe()) taskId: string, @Body() input: CreateSubtaskDto) {
+  createSubtask(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) taskId: string,
+    @Body() input: CreateSubtaskDto,
+  ) {
     return this.collaboration.createSubtask(actor, taskId, input);
   }
 
   @Post(':id/deadline-requests')
-  createDeadlineRequest(@CurrentUser() actor: AuthenticatedUser, @Param('id', new ParseUUIDPipe()) taskId: string, @Body() input: DeadlineRequestInputDto) {
+  createDeadlineRequest(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) taskId: string,
+    @Body() input: DeadlineRequestInputDto,
+  ) {
     return this.collaboration.createDeadlineRequest(actor, taskId, input);
   }
 
   @Get(':id/deadline-requests')
   @ReadThrottle()
-  deadlineRequests(@CurrentUser() actor: AuthenticatedUser, @Param('id', new ParseUUIDPipe()) taskId: string) { return this.collaboration.deadlineRequests(actor, taskId); }
+  deadlineRequests(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) taskId: string,
+  ) {
+    return this.collaboration.deadlineRequests(actor, taskId);
+  }
 
   @Roles(UserRole.MANAGER, UserRole.DEPUTY_MANAGER)
   @HttpCode(HttpStatus.OK)
   @Post(':id/deadline-requests/:requestId/decision')
-  decideDeadline(@CurrentUser() actor: AuthenticatedUser, @Param('id', new ParseUUIDPipe()) taskId: string, @Param('requestId', new ParseUUIDPipe()) requestId: string, @Body() input: RequestDecisionDto) {
+  decideDeadline(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) taskId: string,
+    @Param('requestId', new ParseUUIDPipe()) requestId: string,
+    @Body() input: RequestDecisionDto,
+  ) {
     return this.collaboration.decideDeadline(actor, taskId, requestId, input);
   }
 
   @Post(':id/assignee-requests')
-  createAssigneeRequest(@CurrentUser() actor: AuthenticatedUser, @Param('id', new ParseUUIDPipe()) taskId: string, @Body() input: AssigneeRequestInputDto) {
+  createAssigneeRequest(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) taskId: string,
+    @Body() input: AssigneeRequestInputDto,
+  ) {
     return this.collaboration.createAssigneeRequest(actor, taskId, input);
   }
 
   @Roles(UserRole.STAFF)
   @HttpCode(HttpStatus.OK)
   @Post(':id/transfer')
-  transfer(@CurrentUser() actor: AuthenticatedUser, @Param('id', new ParseUUIDPipe()) taskId: string, @Body() input: TransferTaskDto) {
+  transfer(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) taskId: string,
+    @Body() input: TransferTaskDto,
+  ) {
     return this.collaboration.transfer(actor, taskId, input);
   }
 
   @Get(':id/assignee-requests')
   @ReadThrottle()
-  assigneeRequests(@CurrentUser() actor: AuthenticatedUser, @Param('id', new ParseUUIDPipe()) taskId: string) { return this.collaboration.assigneeRequests(actor, taskId); }
+  assigneeRequests(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) taskId: string,
+  ) {
+    return this.collaboration.assigneeRequests(actor, taskId);
+  }
 
   @Roles(UserRole.MANAGER, UserRole.DEPUTY_MANAGER)
   @HttpCode(HttpStatus.OK)
   @Post(':id/assignee-requests/:requestId/decision')
-  decideAssignee(@CurrentUser() actor: AuthenticatedUser, @Param('id', new ParseUUIDPipe()) taskId: string, @Param('requestId', new ParseUUIDPipe()) requestId: string, @Body() input: RequestDecisionDto) {
+  decideAssignee(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) taskId: string,
+    @Param('requestId', new ParseUUIDPipe()) requestId: string,
+    @Body() input: RequestDecisionDto,
+  ) {
     return this.collaboration.decideAssignee(actor, taskId, requestId, input);
   }
 
@@ -259,7 +321,13 @@ export class TasksController {
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', new ParseUUIDPipe()) taskId: string,
   ) {
-    return this.collaboration.isP1Task(taskId).then((p1) => p1 ? this.collaboration.start(actor, taskId) : this.workflow.start(actor, taskId));
+    return this.collaboration
+      .isP1Task(taskId)
+      .then((p1) =>
+        p1
+          ? this.collaboration.start(actor, taskId)
+          : this.workflow.start(actor, taskId),
+      );
   }
 
   @HttpCode(HttpStatus.OK)
@@ -269,12 +337,21 @@ export class TasksController {
     @Param('id', new ParseUUIDPipe()) taskId: string,
     @Body() input: TaskProgressDto,
   ) {
-    return this.collaboration.isP1Task(taskId).then((p1) => p1 ? this.collaboration.progress(actor, taskId, input) : this.workflow.progress(actor, taskId, input));
+    return this.collaboration
+      .isP1Task(taskId)
+      .then((p1) =>
+        p1
+          ? this.collaboration.progress(actor, taskId, input)
+          : this.workflow.progress(actor, taskId, input),
+      );
   }
 
   @HttpCode(HttpStatus.OK)
   @Post(':id/complete')
-  complete(@CurrentUser() actor: AuthenticatedUser, @Param('id', new ParseUUIDPipe()) taskId: string) {
+  complete(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('id', new ParseUUIDPipe()) taskId: string,
+  ) {
     return this.collaboration.complete(actor, taskId);
   }
 
@@ -397,6 +474,12 @@ export class TasksController {
     @Param('id', new ParseUUIDPipe()) taskId: string,
     @Body() input: TaskReasonDto,
   ) {
-    return this.collaboration.isP1Task(taskId).then((p1) => p1 ? this.collaboration.reopen(actor, taskId, input) : this.workflow.reopen(actor, taskId, input));
+    return this.collaboration
+      .isP1Task(taskId)
+      .then((p1) =>
+        p1
+          ? this.collaboration.reopen(actor, taskId, input)
+          : this.workflow.reopen(actor, taskId, input),
+      );
   }
 }

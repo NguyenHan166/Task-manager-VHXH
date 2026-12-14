@@ -121,22 +121,18 @@ export class ZaloBotService {
     if (!kind)
       return reply('Lệnh không được hỗ trợ. Gõ /help để xem hướng dẫn.');
     const actor = { ...link.user, username: link.user.email, sessionId: '' };
-    const result = await this.summaries.summary(
-      actor,
-      kind,
-      new Date(),
-    );
+    const result = await this.summaries.summary(actor, kind, new Date());
     return reply(
       result ??
         (kind === 'APPROVALS'
           ? 'Tài khoản không có quyền xem danh sách phê duyệt.'
           : 'Hiện không có nhiệm vụ phù hợp.'),
       kind === 'APPROVALS' &&
-      (actor.role === 'MANAGER' || actor.role === 'DEPUTY_MANAGER')
+        (actor.role === 'MANAGER' || actor.role === 'DEPUTY_MANAGER')
         ? '/approvals'
         : actor.role === 'SYSTEM_ADMIN'
           ? '/settings'
-        : '/tasks',
+          : '/tasks',
     );
   }
 }

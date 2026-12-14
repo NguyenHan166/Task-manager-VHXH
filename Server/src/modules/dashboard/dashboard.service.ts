@@ -123,7 +123,9 @@ export class DashboardService {
   private async sidebarCounts(actor: AuthenticatedUser) {
     const isLeader =
       actor.role === UserRole.MANAGER || actor.role === UserRole.DEPUTY_MANAGER;
-    const readableTasks: Prisma.TaskWhereInput = { AND: [{ parentTaskId: null }, this.access.readableTaskWhere(actor)] };
+    const readableTasks: Prisma.TaskWhereInput = {
+      AND: [{ parentTaskId: null }, this.access.readableTaskWhere(actor)],
+    };
     const projectWhere: Prisma.ProjectWhereInput = isLeader
       ? {}
       : {
@@ -142,38 +144,44 @@ export class DashboardService {
           }
         : {};
 
-    const [tasks, projects, recurrence, reviewTasks, deadlineRequests, assigneeRequests] =
-      await Promise.all([
-        this.prisma.task.count({ where: readableTasks }),
-        this.prisma.project.count({ where: projectWhere }),
-        this.prisma.recurrenceRule.count({ where: recurrenceWhere }),
-        isLeader
-          ? this.prisma.task.count({
-              where: {
-                AND: [
-                  readableTasks,
-                  { type: TaskType.OFFICIAL, status: TaskStatus.IN_REVIEW },
-                ],
-              },
-            })
-          : Promise.resolve(0),
-        isLeader
-          ? this.prisma.taskDeadlineRequest.count({
-              where: {
-                status: RequestStatus.PENDING,
-                task: { is: { AND: [readableTasks] } },
-              },
-            })
-          : Promise.resolve(0),
-        isLeader
-          ? this.prisma.taskAssigneeRequest.count({
-              where: {
-                status: RequestStatus.PENDING,
-                task: { is: { AND: [readableTasks] } },
-              },
-            })
-          : Promise.resolve(0),
-      ]);
+    const [
+      tasks,
+      projects,
+      recurrence,
+      reviewTasks,
+      deadlineRequests,
+      assigneeRequests,
+    ] = await Promise.all([
+      this.prisma.task.count({ where: readableTasks }),
+      this.prisma.project.count({ where: projectWhere }),
+      this.prisma.recurrenceRule.count({ where: recurrenceWhere }),
+      isLeader
+        ? this.prisma.task.count({
+            where: {
+              AND: [
+                readableTasks,
+                { type: TaskType.OFFICIAL, status: TaskStatus.IN_REVIEW },
+              ],
+            },
+          })
+        : Promise.resolve(0),
+      isLeader
+        ? this.prisma.taskDeadlineRequest.count({
+            where: {
+              status: RequestStatus.PENDING,
+              task: { is: { AND: [readableTasks] } },
+            },
+          })
+        : Promise.resolve(0),
+      isLeader
+        ? this.prisma.taskAssigneeRequest.count({
+            where: {
+              status: RequestStatus.PENDING,
+              task: { is: { AND: [readableTasks] } },
+            },
+          })
+        : Promise.resolve(0),
+    ]);
 
     return {
       tasks,

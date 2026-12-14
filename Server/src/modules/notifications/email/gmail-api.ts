@@ -53,7 +53,9 @@ export class GmailApi {
   }
 
   get enabled() {
-    return this.config.get<string>('EMAIL_ENABLED') === 'true' && this.configured;
+    return (
+      this.config.get<string>('EMAIL_ENABLED') === 'true' && this.configured
+    );
   }
 
   get fromEmail() {
@@ -98,7 +100,9 @@ export class GmailApi {
           : `GMAIL_HTTP_${response.status}`,
       );
     }
-    const result = (await response.json().catch(() => null)) as GmailResponse | null;
+    const result = (await response
+      .json()
+      .catch(() => null)) as GmailResponse | null;
     if (!result || typeof result.id !== 'string' || !result.id) {
       throw new GmailApiError('GMAIL_INVALID_RESPONSE');
     }
@@ -136,8 +140,11 @@ export class GmailApi {
     } catch {
       throw new GmailApiError('GMAIL_OAUTH_NETWORK');
     }
-    if (!response.ok) throw new GmailApiError(`GMAIL_OAUTH_HTTP_${response.status}`);
-    const result = (await response.json().catch(() => null)) as OAuthResponse | null;
+    if (!response.ok)
+      throw new GmailApiError(`GMAIL_OAUTH_HTTP_${response.status}`);
+    const result = (await response
+      .json()
+      .catch(() => null)) as OAuthResponse | null;
     if (
       !result ||
       typeof result.access_token !== 'string' ||
@@ -153,7 +160,9 @@ export class GmailApi {
 
   private rawMessage(message: EmailMessage) {
     const boundary = `office_${randomBytes(12).toString('hex')}`;
-    const subject = encodeWord(message.subject.replace(/[\r\n]+/g, ' ').slice(0, 180));
+    const subject = encodeWord(
+      message.subject.replace(/[\r\n]+/g, ' ').slice(0, 180),
+    );
     const from = `${encodeWord(this.fromName)} <${this.fromEmail}>`;
     const lines = [
       `From: ${from}`,
@@ -178,4 +187,3 @@ export class GmailApi {
     return Buffer.from(lines.join('\r\n'), 'utf8').toString('base64url');
   }
 }
-

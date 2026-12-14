@@ -148,15 +148,21 @@ async function main(): Promise<void> {
       official.filter((task) => /^CV-2026-000[1-9]$/.test(task.code)),
     );
     const extended = metrics(official);
-    for (const [key, value] of Object.entries(fixture.expected.initial_t01_t09)) {
+    for (const [key, value] of Object.entries(
+      fixture.expected.initial_t01_t09,
+    )) {
       if (initial[key] !== value)
-        throw new Error(`initial ${key}: expected ${value}, got ${initial[key]}`);
+        throw new Error(
+          `initial ${key}: expected ${value}, got ${initial[key]}`,
+        );
     }
     for (const [key, value] of Object.entries(
       fixture.expected.extended_t01_t17,
     )) {
       if (extended[key] !== value)
-        throw new Error(`extended ${key}: expected ${value}, got ${extended[key]}`);
+        throw new Error(
+          `extended ${key}: expected ${value}, got ${extended[key]}`,
+        );
     }
     const pendingInvite = await prisma.taskParticipant.count({
       where: { task: { code: 'NH-2026-0001' }, invitationStatus: 'PENDING' },
@@ -179,7 +185,11 @@ async function main(): Promise<void> {
       throw new Error('2026-W44 recurrence instance must contain four tasks');
     console.log(
       JSON.stringify(
-        { counts, p0KpiAtFixtureClock: initial, extendedKpiAtFixtureClock: extended },
+        {
+          counts,
+          p0KpiAtFixtureClock: initial,
+          extendedKpiAtFixtureClock: extended,
+        },
         null,
         2,
       ),

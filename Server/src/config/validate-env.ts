@@ -114,10 +114,7 @@ export function validateEnv(
     ]) {
       if (!env[key]) errors.push(`${key} is required when email is enabled`);
     }
-    if (
-      env.EMAIL_FROM &&
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(env.EMAIL_FROM)
-    ) {
+    if (env.EMAIL_FROM && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(env.EMAIL_FROM)) {
       errors.push('EMAIL_FROM must be a valid email address');
     }
     try {

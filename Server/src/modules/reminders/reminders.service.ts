@@ -139,15 +139,25 @@ export class RemindersService
         ...(taskIds?.length ? { id: { in: taskIds } } : {}),
       },
       select: {
-        id: true, code: true, title: true, type: true, status: true,
-        dueAt: true, primaryAssigneeId: true, createdById: true,
+        id: true,
+        code: true,
+        title: true,
+        type: true,
+        status: true,
+        dueAt: true,
+        primaryAssigneeId: true,
+        createdById: true,
       },
       orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
       take: 1000,
     });
     const tasks = [...nonPersonalTasks, ...personalTasks];
     const assigneeIds = tasks
-      .map((task) => task.type === TaskType.PERSONAL ? task.createdById : task.primaryAssigneeId)
+      .map((task) =>
+        task.type === TaskType.PERSONAL
+          ? task.createdById
+          : task.primaryAssigneeId,
+      )
       .filter((id): id is string => Boolean(id));
     const activeAssignees = new Set(
       (
@@ -186,7 +196,10 @@ export class RemindersService
       const dueAt = task.dueAt;
       const dueDay = businessClock(dueAt).dateKey;
       const dueKey = dueAt.toISOString();
-      const recipientId = task.type === TaskType.PERSONAL ? task.createdById : task.primaryAssigneeId;
+      const recipientId =
+        task.type === TaskType.PERSONAL
+          ? task.createdById
+          : task.primaryAssigneeId;
       const isActiveAssignee = recipientId && activeAssignees.has(recipientId);
       if (
         isActiveAssignee &&
@@ -226,9 +239,8 @@ export class RemindersService
         if (task.type === TaskType.OFFICIAL) overdueOfficial.push(task);
         if (
           isActiveAssignee &&
-          (task.type === TaskType.PERSONAL || !activeLeaders.some(
-            (leader) => leader.id === recipientId,
-          )) &&
+          (task.type === TaskType.PERSONAL ||
+            !activeLeaders.some((leader) => leader.id === recipientId)) &&
           (await this.createReminder(
             task,
             recipientId!,

@@ -65,7 +65,9 @@ export class ApiExceptionFilter implements ExceptionFilter {
           : (detail.message ?? 'Request failed');
     if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
       const prismaCode =
-        typeof exception === 'object' && exception !== null && 'code' in exception &&
+        typeof exception === 'object' &&
+        exception !== null &&
+        'code' in exception &&
         typeof exception.code === 'string'
           ? exception.code
           : undefined;
@@ -97,8 +99,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
         status,
         method: request.method,
         path: request.path,
-        errorType:
-          exception instanceof Error ? exception.name : 'UnknownError',
+        errorType: exception instanceof Error ? exception.name : 'UnknownError',
         errorCode,
       });
     }

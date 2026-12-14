@@ -19,7 +19,6 @@ import {
 import { ZaloBotService } from '../src/modules/notifications/zalo/zalo-bot.service';
 import { ZaloDeliveryService } from '../src/modules/notifications/zalo/zalo-delivery.service';
 import {
-  DAY,
   limitedMessage,
   localClock,
   localTime,
@@ -100,9 +99,7 @@ function unit() {
   );
   assert.equal(secretMatches(secret, secret), true);
   assert.equal(secretMatches(secret + 'x', secret), false);
-  console.log(
-    'PASS: loại tin đã chọn, múi giờ, định dạng tin và webhook.',
-  );
+  console.log('PASS: loại tin đã chọn, múi giờ, định dạng tin và webhook.');
 }
 
 async function integration(db: PrismaService) {
@@ -303,7 +300,9 @@ async function integration(db: PrismaService) {
   await delivery.run();
   assert.equal(api.messages.length, 5);
   assert.ok(
-    api.messages.some((message) => message.text.includes('Nhiệm vụ đến hạn hôm nay')),
+    api.messages.some((message) =>
+      message.text.includes('Nhiệm vụ đến hạn hôm nay'),
+    ),
   );
   const hidden = await db.task.create({
     data: {

@@ -48,8 +48,10 @@ export function objectOf(value: unknown): Record<string, unknown> {
 }
 
 export function receivesZaloKind(savedPreferences: unknown, kind: string) {
-  return Object.hasOwn(ZALO_TITLES, kind) &&
-    objectOf(objectOf(savedPreferences).types)[kind] !== false;
+  return (
+    Object.hasOwn(ZALO_TITLES, kind) &&
+    objectOf(objectOf(savedPreferences).types)[kind] !== false
+  );
 }
 
 export function localClock(now: Date) {

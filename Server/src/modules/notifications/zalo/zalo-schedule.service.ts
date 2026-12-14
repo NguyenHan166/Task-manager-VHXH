@@ -71,7 +71,8 @@ export class ZaloScheduleService {
           },
           select: { id: true },
         });
-        if (task) jobs.push({ userId: user.id, kind, key, priority: 2, expiresAt });
+        if (task)
+          jobs.push({ userId: user.id, kind, key, priority: 2, expiresAt });
       }
       if (jobs.length)
         await this.db.zaloJob.createMany({ data: jobs, skipDuplicates: true });
