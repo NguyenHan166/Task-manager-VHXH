@@ -5,6 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   InvitationStatus,
   ParticipantRole,
@@ -92,6 +93,7 @@ export class UsersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: UserAccessPolicy,
+    private readonly config: ConfigService,
   ) {}
 
   async list(
@@ -164,10 +166,19 @@ export class UsersService {
           'The system administrator account can only be provisioned by the bootstrap command',
       });
     }
-    const generatedPassword = input.initialPassword
-      ? undefined
-      : this.newTemporaryPassword();
-    const password = input.initialPassword ?? generatedPassword!;
+    const defaultHash = this.config
+      .get<string>('DEFAULT_USER_PASSWORD_HASH_B64')
+      ?.trim();
+    let generatedPassword: string | undefined;
+    let passwordHash: string;
+    if (input.initialPassword) {
+      passwordHash = await hash(input.initialPassword, 12);
+    } else if (defaultHash) {
+      passwordHash = Buffer.from(defaultHash, 'base64').toString('utf8');
+    } else {
+      generatedPassword = this.newTemporaryPassword();
+      passwordHash = await hash(generatedPassword, 12);
+    }
     try {
       const user = await this.prisma.$transaction(async (tx) => {
         const created = await tx.user.create({
@@ -176,7 +187,7 @@ export class UsersService {
             displayName: input.displayName,
             role: input.role,
             status: UserStatus.ACTIVE,
-            passwordHash: await hash(password, 12),
+            passwordHash,
             jobTitle: input.jobTitle,
             department: input.department ?? null,
             phoneNumber: input.phoneNumber ?? null,

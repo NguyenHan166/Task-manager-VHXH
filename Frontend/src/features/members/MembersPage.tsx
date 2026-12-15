@@ -282,7 +282,7 @@ export function MembersPage() {
     setCreateJobTitle("");
     setCreatePhone("");
     setCreateRole("STAFF");
-    setCreateInitialPassword(`Ows@${Math.floor(100000 + Math.random() * 900000)}`);
+    setCreateInitialPassword("");
     setCreateError("");
     setCreateFieldErrors({});
     setIsCreateOpen(true);
@@ -323,12 +323,12 @@ export function MembersPage() {
     }
 
     const cleanPassword = createInitialPassword.trim();
-    if (cleanPassword.length < 8) {
+    if (cleanPassword && cleanPassword.length < 8) {
       setCreateFieldErrors({ initialPassword: "Mật khẩu phải có ít nhất 8 ký tự." });
       setCreateError("Không thể tạo tài khoản. Vui lòng sửa thông tin được đánh dấu.");
       return;
     }
-    if (!/[0-9]/.test(cleanPassword)) {
+    if (cleanPassword && !/[0-9]/.test(cleanPassword)) {
       setCreateFieldErrors({ initialPassword: "Mật khẩu phải có ít nhất một chữ số." });
       setCreateError("Không thể tạo tài khoản. Vui lòng sửa thông tin được đánh dấu.");
       return;
@@ -350,7 +350,7 @@ export function MembersPage() {
           jobTitle: createJobTitle.trim() || "Chuyên viên nghiệp vụ",
           phoneNumber: createPhone.trim() || undefined,
           role: createRole,
-          initialPassword: cleanPassword,
+          initialPassword: cleanPassword || undefined,
         },
         currentUser.id
       );
@@ -1219,13 +1219,15 @@ export function MembersPage() {
 
                 {/* Initial Password */}
                 <div>
-                  <label className="block font-semibold text-text-secondary mb-1">
-                    Mật khẩu khởi tạo ban đầu
+                  <label htmlFor="create-initial-password" className="block font-semibold text-text-secondary mb-1">
+                    Mật khẩu ban đầu (tùy chọn)
                   </label>
                   <div className="flex items-center gap-2">
                     <input
+                      id="create-initial-password"
                       type="text"
-                      required
+                      autoComplete="off"
+                      placeholder="Dùng mặc định"
                       minLength={8}
                       maxLength={128}
                       pattern=".*[0-9].*"
@@ -1249,7 +1251,7 @@ export function MembersPage() {
                     </Button>
                   </div>
                   <p id={createFieldErrors.initialPassword ? "create-password-error" : "create-password-hint"} className={`text-[10px] mt-0.5 ${createFieldErrors.initialPassword ? "text-danger" : "text-text-muted"}`} role={createFieldErrors.initialPassword ? "alert" : undefined}>
-                    {createFieldErrors.initialPassword || "Tối thiểu 8 ký tự và có ít nhất một chữ số. Mật khẩu tạm thời dùng để đăng nhập lần đầu."}
+                    {createFieldErrors.initialPassword || "Để trống để dùng mặc định của hệ thống. Nếu tự đặt, hãy dùng ít nhất 8 ký tự và có một chữ số."}
                   </p>
                 </div>
 
@@ -1299,7 +1301,7 @@ export function MembersPage() {
                 <div className="flex items-center justify-between">
                   <span className="text-text-muted">Mật khẩu ban đầu:</span>
                   <span className="font-mono font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                    {createdSuccessInfo.password}
+                    {createdSuccessInfo.password || "Mặc định của phòng"}
                   </span>
                 </div>
               </div>
@@ -1310,7 +1312,9 @@ export function MembersPage() {
                   size="sm"
                   onClick={() =>
                     handleCopyPassword(
-                      `Tài khoản (Email): ${createdSuccessInfo.email} | Mật khẩu: ${createdSuccessInfo.password}`
+                      createdSuccessInfo.password
+                        ? `Tài khoản (Email): ${createdSuccessInfo.email} | Mật khẩu: ${createdSuccessInfo.password}`
+                        : `Tài khoản (Email): ${createdSuccessInfo.email}. Dùng mật khẩu mặc định của phòng và đổi mật khẩu sau khi đăng nhập.`
                     )
                   }
                   className="gap-1.5 text-xs"

@@ -51,6 +51,18 @@ export function validateEnv(
   ) {
     errors.push('ACCESS_TOKEN_SIGNING_KEY must be at least 32 characters');
   }
+  const initialHash = env.DEFAULT_USER_PASSWORD_HASH_B64;
+  if (initialHash) {
+    const decoded = Buffer.from(initialHash, 'base64');
+    if (
+      decoded.toString('base64') !== initialHash ||
+      !/^\$2[aby]\$12\$[./A-Za-z0-9]{53}$/.test(decoded.toString('utf8'))
+    ) {
+      errors.push(
+        'DEFAULT_USER_PASSWORD_HASH_B64 must encode a bcrypt cost 12 hash',
+      );
+    }
+  }
   const origins =
     env.FRONTEND_ORIGINS?.split(',').map((origin) => origin.trim()) ?? [];
   if (
