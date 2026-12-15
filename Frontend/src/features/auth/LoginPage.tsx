@@ -8,6 +8,8 @@ import {
   ArrowRight,
   Sparkles,
   Layers,
+  Eye,
+  EyeOff,
   CheckCircle2,
   Lock,
   UserCheck,
@@ -19,6 +21,8 @@ export function LoginPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const passwordAction = showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu";
   const [loginError, setLoginError] = useState("");
   const navigate = useNavigate();
   const location = useLocation();
@@ -86,15 +90,37 @@ export function LoginPage() {
               Tài khoản hoặc email
               <input autoComplete="username" type="text" required placeholder="admin hoặc email công vụ" value={email} onChange={(event) => setEmail(event.target.value)} className="mt-1 h-10 w-full rounded-btn border border-border bg-surface px-3 outline-none focus:ring-2 focus:ring-brand-700" />
             </label>
-            <label className="block text-sm font-medium text-text-primary">
-              Mật khẩu
-              <input autoComplete="current-password" type="password" required value={password} onChange={(event) => setPassword(event.target.value)} className="mt-1 h-10 w-full rounded-btn border border-border bg-surface px-3 outline-none focus:ring-2 focus:ring-brand-700" />
-            </label>
+            <div className="text-sm font-medium text-text-primary">
+              <label htmlFor="login-password" className="block">Mật khẩu</label>
+              <div className="relative mt-1">
+                <input
+                  id="login-password"
+                  autoComplete="current-password"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  type={showPassword ? "text" : "password"}
+                  required
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  className="h-10 w-full rounded-btn border border-border bg-surface pl-3 pr-12 outline-none focus:ring-2 focus:ring-brand-700 [&::-ms-reveal]:hidden"
+                />
+                <button
+                  type="button"
+                  aria-label={passwordAction}
+                  title={passwordAction}
+                  aria-controls="login-password"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => setShowPassword((visible) => !visible)}
+                  className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-btn text-text-secondary hover:text-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-700"
+                >
+                  {showPassword ? <EyeOff className="h-5 w-5" aria-hidden="true" /> : <Eye className="h-5 w-5" aria-hidden="true" />}
+                </button>
+              </div>
+            </div>
             <Button type="submit" variant="primary" isLoading={isSubmitting || isLoading} className="w-full">
               Đăng nhập
             </Button>
           </form>
-          <p className="mt-5 text-center text-xs text-text-muted">Phiên đăng nhập được bảo vệ bằng access token trong bộ nhớ và refresh cookie HttpOnly.</p>
         </main>
       </div>
     );
