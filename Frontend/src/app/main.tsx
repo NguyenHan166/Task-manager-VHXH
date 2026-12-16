@@ -25,6 +25,7 @@ import { MembersPage } from "../features/members/MembersPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { UiKitPage } from "./UiKitPage";
 import { useSession } from "../features/auth/SessionContext";
+import { AppShell } from "../components/layout/AppShell";
 import "../styles/tokens.css";
 
 const UtilitiesPage = lazy(() => import("../features/utilities/UtilitiesPage").then((module) => ({ default: module.UtilitiesPage })));
@@ -56,6 +57,7 @@ ReactDOM.createRoot(rootElement).render(
             <Route path="/login" element={<LoginPage />} />
 
             <Route element={<RequireSession />}>
+            <Route element={<AppShellLayout />}>
 
             {/* Dashboard / Home */}
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
@@ -63,7 +65,14 @@ ReactDOM.createRoot(rootElement).render(
 
             {/* Tasks Routes */}
             <Route path="/tasks" element={<TasksPage />} />
-            <Route path="/tasks/create" element={<CreateTaskRoute />} />
+            <Route
+              path="/tasks/create"
+              element={
+                <RoleRouteGuard leaderOnly featureName="Giao việc">
+                  <CreateTaskRoute />
+                </RoleRouteGuard>
+              }
+            />
             <Route
               path="/tasks/archived"
               element={
@@ -143,6 +152,7 @@ ReactDOM.createRoot(rootElement).render(
             {/* Fallback */}
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Route>
+            </Route>
           </Routes>
         </ToastProvider>
       </SessionProvider>
@@ -165,6 +175,14 @@ function RequireSession() {
     if (!canOpenRoute) return <Navigate to="/settings" replace />;
   }
   return <Outlet />;
+}
+
+function AppShellLayout() {
+  return (
+    <AppShell>
+      <Outlet />
+    </AppShell>
+  );
 }
 
 function CreateTaskRoute() {

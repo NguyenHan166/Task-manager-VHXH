@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Download, FileText, X } from "lucide-react";
 import type { FileObject } from "../../shared/data-contract";
 import { httpRepository, isMockMode } from "../../shared/repository";
 import { getSessionFileUrl } from "./file-session-store";
+import { saveBlobAsFile } from "./file-download";
 import { Button } from "../../components/ui";
 
 type Sheet = { name: string; rows: string[][] };
@@ -36,6 +37,7 @@ export function DocumentPreview({ file, onClose, onDownload, isDownloading }: Pr
   const [content, setContent] = useState<Content | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [activeSheet, setActiveSheet] = useState(0);
+  const cachedBlobRef = useRef<{ fileId: string; blob: Blob } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -43,6 +45,9 @@ export function DocumentPreview({ file, onClose, onDownload, isDownloading }: Pr
     setContent(null);
     setError(null);
     setActiveSheet(0);
+    if (cachedBlobRef.current?.fileId !== file.id) {
+      cachedBlobRef.current = null;
+    }
 
     const load = async () => {
       const kind = fileKind(file);
@@ -53,8 +58,8 @@ export function DocumentPreview({ file, onClose, onDownload, isDownloading }: Pr
       const url = isMockMode
         ? getSessionFileUrl(file.id)
         : kind === "image" || kind === "pdf"
-          ? await httpRepository.getPreviewUrl(file.id)
-          : await httpRepository.getDownloadUrl(file.id);
+          ? await httpRepository.getPreviewUrl(file.id, controller.signal)
+          : await httpRepository.getDownloadUrl(file.id, controller.signal);
       if (!url) throw new Error("Tệp chưa có dữ liệu để xem trước.");
       if (kind === "image" || kind === "pdf") {
         if (live) setContent({ kind, url });
@@ -63,7 +68,9 @@ export function DocumentPreview({ file, onClose, onDownload, isDownloading }: Pr
 
       const response = await fetch(url, { signal: controller.signal });
       if (!response.ok) throw new Error(`Không tải được tệp (HTTP ${response.status}).`);
-      const bytes = await response.arrayBuffer();
+      const blob = await response.blob();
+      cachedBlobRef.current = { fileId: file.id, blob };
+      const bytes = await blob.arrayBuffer();
       if (kind === "docx") {
         const [{ default: mammoth }, { default: DOMPurify }] = await Promise.all([
           import("mammoth"),
@@ -100,7 +107,15 @@ export function DocumentPreview({ file, onClose, onDownload, isDownloading }: Pr
       live = false;
       controller.abort();
     };
-  }, [file]);
+  }, [file.id, file.originalName, file.mimeType]);
+
+  const handleDownloadClick = () => {
+    if (cachedBlobRef.current?.fileId === file.id) {
+      saveBlobAsFile(cachedBlobRef.current.blob, file.originalName);
+      return;
+    }
+    onDownload();
+  };
 
   const sheet = content?.kind === "excel" ? content.sheets[activeSheet] : null;
 
@@ -113,7 +128,7 @@ export function DocumentPreview({ file, onClose, onDownload, isDownloading }: Pr
             <h2 className="truncate text-sm font-semibold text-text-primary">{file.originalName}</h2>
             <p className="text-xs text-text-muted">Xem tài liệu trong ứng dụng</p>
           </div>
-          <Button type="button" variant="outline" size="sm" disabled={isDownloading} onClick={onDownload} className="gap-1.5"><Download className="h-3.5 w-3.5" /> Tải về</Button>
+          <Button type="button" variant="outline" size="sm" disabled={isDownloading} onClick={handleDownloadClick} className="gap-1.5"><Download className="h-3.5 w-3.5" /> Tải về</Button>
           <button type="button" aria-label="Đóng bản xem trước" onClick={onClose} className="rounded p-2 text-text-muted hover:bg-slate-100"><X className="h-4 w-4" /></button>
         </header>
         <div className="min-h-0 flex-1 overflow-auto bg-slate-100 p-3 sm:p-5">

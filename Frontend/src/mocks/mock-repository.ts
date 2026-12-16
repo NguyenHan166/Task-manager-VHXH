@@ -38,6 +38,7 @@ import { canSeeTask } from "../shared/data-contract";
 import { createMockSeed } from "./mock-seed";
 import { DomainError } from "../shared/errors";
 import { toIsoUtc } from "../shared/datetime";
+import type { RepositoryChange } from "../shared/http-repository";
 
 const STORAGE_KEY = "office_workspace_mock_db_v1";
 const SIMULATE_FAILURE_KEY = "office_workspace_mock_simulate_failure";
@@ -45,7 +46,7 @@ const SIMULATE_FAILURE_KEY = "office_workspace_mock_simulate_failure";
 export class MockRepository {
     private db: MockDb | null = null;
     private simulateFailure = false;
-    private listeners: Set<() => void> = new Set();
+    private listeners: Set<(change?: RepositoryChange) => void> = new Set();
 
     constructor() {
         try {
@@ -128,7 +129,7 @@ export class MockRepository {
         }
     }
 
-    public subscribe(listener: () => void): () => void {
+    public subscribe(listener: (change?: RepositoryChange) => void): () => void {
         this.listeners.add(listener);
         return () => {
             this.listeners.delete(listener);

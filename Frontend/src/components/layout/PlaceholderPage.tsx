@@ -1,6 +1,5 @@
 import React from "react";
 import { Link } from "react-router-dom";
-import { AppShell } from "./AppShell";
 import { PageHeader, Breadcrumb, Button, Card, CardContent } from "../ui";
 import { Sparkles, Construction, ArrowLeft, Home } from "lucide-react";
 
@@ -20,7 +19,6 @@ export function PlaceholderPage({
   icon,
 }: PlaceholderPageProps) {
   return (
-    <AppShell>
       <div className="space-y-6">
         <Breadcrumb items={[{ label: breadcrumbLabel }]} />
 
@@ -67,6 +65,5 @@ export function PlaceholderPage({
           </CardContent>
         </Card>
       </div>
-    </AppShell>
   );
 }

@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useSession } from "../auth/SessionContext";
 import { workspaceRepository, httpRepository, isMockMode } from "../../shared/repository";
+import { isAbortError } from "../../shared/api-client";
 import { setSidebarCounts, type SidebarCounts } from "../../shared/sidebar-counts";
 import type { Task, TaskParticipant } from "../../shared/data-contract";
 import { TaskCreatorName } from "../tasks/TaskCreatorName";
@@ -40,6 +41,23 @@ import {
   ChevronRight,
 } from "lucide-react";
 
+function getCurrentWeekWindowIso(): { from: string; to: string } {
+  const base = new Date();
+  const day = base.getDay();
+  const diff = (day + 6) % 7;
+  const monday = new Date(base);
+  monday.setDate(base.getDate() - diff);
+  const nextMonday = new Date(monday);
+  nextMonday.setDate(monday.getDate() + 7);
+  const toVnMidnightIso = (date: Date) => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const dayNum = String(date.getDate()).padStart(2, "0");
+    return new Date(`${year}-${month}-${dayNum}T00:00:00.000+07:00`).toISOString();
+  };
+  return { from: toVnMidnightIso(monday), to: toVnMidnightIso(nextMonday) };
+}
+
 export function StaffDashboard() {
   const { currentUser } = useSession();
   const navigate = useNavigate();
@@ -49,38 +67,74 @@ export function StaffDashboard() {
   const [apiStaffStats, setApiStaffStats] = useState<Awaited<ReturnType<typeof httpRepository.getDashboardStats>> | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  const loadData = async () => {
-    try {
-      if (isMockMode) {
-        const [allTasks, allParts] = await Promise.all([
-          workspaceRepository.getTasks(),
-          workspaceRepository.getParticipants(),
-        ]);
-        setTasks(allTasks);
-        setParticipants(allParts);
-      } else {
-        const [stats, allTasks] = await Promise.all([
-          httpRepository.getDashboardStats("STAFF"),
-          httpRepository.queryAllTasks({ page: 1, pageSize: 100, sortBy: "DUE_AT", sortDirection: "ASC" }),
-        ]);
-        const allParts = await httpRepository.getParticipantsForTasks(allTasks.map((task) => task.id));
-        if (currentUser && stats.sidebarCounts && typeof stats.sidebarCounts === "object") {
-          setSidebarCounts(currentUser.id, stats.sidebarCounts as SidebarCounts);
-        }
-        setApiStaffStats(stats);
-        setTasks(allTasks);
-        setParticipants(allParts);
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   useEffect(() => {
-    loadData();
-    const unsub = workspaceRepository.subscribe(loadData);
-    return unsub;
-  }, []);
+    let active = true;
+    let requestId = 0;
+    let controller: AbortController | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const loadData = async () => {
+      controller?.abort();
+      controller = new AbortController();
+      const seq = ++requestId;
+      try {
+        if (isMockMode) {
+          const [allTasks, allParts] = await Promise.all([
+            workspaceRepository.getTasks(),
+            workspaceRepository.getParticipants(),
+          ]);
+          if (!active || seq !== requestId) return;
+          setTasks(allTasks);
+          setParticipants(allParts);
+        } else {
+          const weekWindow = getCurrentWeekWindowIso();
+          const [stats, upcomingPage, weekTasks, personalPage] = await Promise.all([
+            httpRepository.getDashboardStats("STAFF", controller.signal),
+            httpRepository.queryTasks({ activeOnly: true, page: 1, pageSize: 50, sortBy: "DUE_AT", sortDirection: "ASC" }, controller.signal),
+            httpRepository.getCalendarTasks(weekWindow.from, weekWindow.to, controller.signal),
+            httpRepository.queryTasks({ type: "PERSONAL", page: 1, pageSize: 10, sortBy: "UPDATED_AT", sortDirection: "DESC" }, controller.signal),
+          ]);
+          if (!active || seq !== requestId) return;
+          const merged = new Map<string, Task>();
+          for (const item of [...upcomingPage.items, ...weekTasks, ...personalPage.items]) {
+            merged.set(item.id, item);
+          }
+          if (currentUser && stats.sidebarCounts && typeof stats.sidebarCounts === "object") {
+            setSidebarCounts(currentUser.id, stats.sidebarCounts as SidebarCounts);
+          }
+          setApiStaffStats(stats);
+          setTasks(Array.from(merged.values()));
+          setParticipants([]);
+        }
+      } catch (error) {
+        if (isAbortError(error)) return;
+      } finally {
+        if (active && seq === requestId) setIsLoading(false);
+      }
+    };
+
+    void loadData();
+    const unsub = workspaceRepository.subscribe((change) => {
+      if (
+        !isMockMode &&
+        change &&
+        change.type !== "task-mutated" &&
+        change.type !== "task-updated" &&
+        change.type !== "task-progress" &&
+        change.type !== "reconnect"
+      ) {
+        return;
+      }
+      clearTimeout(timer);
+      timer = setTimeout(() => { void loadData(); }, 250);
+    });
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller?.abort();
+      unsub();
+    };
+  }, [currentUser?.id]);
 
   const now = useMemo(() => new Date(), []);
 
@@ -94,13 +148,13 @@ export function StaffDashboard() {
   // Compute todo list sorted by urgency
   const todoList = useMemo(() => {
     if (!currentUser) return [];
-    return getStaffTodoList(tasks, currentUser, participants, now);
+    return getStaffTodoList(tasks, currentUser, participants, now, !isMockMode);
   }, [tasks, currentUser, participants, now]);
 
   // Compute week calendar
   const weekCalendar = useMemo(() => {
     if (!currentUser) return [];
-    return getStaffWeekCalendar(tasks, currentUser, participants, now);
+    return getStaffWeekCalendar(tasks, currentUser, participants, now, !isMockMode);
   }, [tasks, currentUser, participants, now]);
 
   // Personal tasks

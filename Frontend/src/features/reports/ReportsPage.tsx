@@ -2,13 +2,13 @@ import { useState, useMemo, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useSession } from "../auth/SessionContext";
 import { workspaceRepository, httpRepository, isMockMode } from "../../shared/repository";
+import { isAbortError } from "../../shared/api-client";
 import type {
     Task,
     Project,
     TaskParticipant,
 } from "../../shared/data-contract";
 import { isTaskOverdue } from "../tasks/task-selectors";
-import { AppShell } from "../../components/layout/AppShell";
 import {
     Breadcrumb,
     PageHeader,
@@ -76,34 +76,28 @@ export function ReportsPage() {
         "WORKLOAD" | "OVERDUE" | "IN_REVIEW" | "ALL_TASKS"
     >("WORKLOAD");
 
-    const loadData = async (reportFilters: Record<string, string | number | boolean | null | undefined>) => {
-        try {
-            if (isMockMode) {
-                const [allTasks, allProjects, allParticipants] = await Promise.all([
-                    workspaceRepository.getTasks(),
-                    workspaceRepository.getProjects(),
-                    workspaceRepository.getParticipants(),
-                ]);
-                setTasks(allTasks);
-                setProjects(allProjects);
-                setParticipants(allParticipants);
-                setApiReportKpi(null);
-            } else {
-                const [reportTasks, allProjects, reportKpi] = await Promise.all([
-                    httpRepository.queryReportTasks({ ...reportFilters, type: "OFFICIAL" }),
-                    workspaceRepository.getProjects(),
-                    httpRepository.getReportKpi({ ...reportFilters, type: "OFFICIAL" }),
-                ]);
-                setTasks(reportTasks);
-                setProjects(allProjects);
-                setParticipants([]);
-                setApiReportKpi(reportKpi);
-            }
-        } catch (error) {
-            showToast(error instanceof Error ? error.message : "Không thể tải báo cáo từ máy chủ.", "error");
-        } finally {
-            setIsLoading(false);
+    const loadData = async (
+        reportFilters: Record<string, string | number | boolean | null | undefined>,
+        signal?: AbortSignal,
+    ) => {
+        if (isMockMode) {
+            const [allTasks, allProjects, allParticipants] = await Promise.all([
+                workspaceRepository.getTasks(),
+                workspaceRepository.getProjects(),
+                workspaceRepository.getParticipants(),
+            ]);
+            return { allTasks, allProjects, allParticipants, reportKpi: null as Record<string, unknown> | null };
         }
+        const [reportTasks, reportKpi] = await Promise.all([
+            httpRepository.queryReportTasks({ ...reportFilters, type: "OFFICIAL" }, signal),
+            httpRepository.getReportKpi({ ...reportFilters, type: "OFFICIAL" }, signal),
+        ]);
+        return {
+            allTasks: reportTasks,
+            allProjects: [] as Project[],
+            allParticipants: [] as TaskParticipant[],
+            reportKpi,
+        };
     };
 
     const now = useMemo(() => new Date(), []);
@@ -194,11 +188,72 @@ export function ReportsPage() {
     }, [timeRange, customFrom, customTo, filterAssigneeId, filterProjectId, filterPriority, filterStatus, timeBounds]);
 
     useEffect(() => {
-        setIsLoading(true);
-        void loadData(reportFilters);
-        const unsub = workspaceRepository.subscribe(() => void loadData(reportFilters));
-        return unsub;
-    }, [reportFilters]);
+        if (timeRange === "CUSTOM" && customFrom && customTo && customFrom > customTo) {
+            showToast("Ngày bắt đầu phải nhỏ hơn hoặc bằng ngày kết thúc.", "warning");
+            setIsLoading(false);
+            return;
+        }
+        let active = true;
+        let requestId = 0;
+        let controller: AbortController | null = null;
+        let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+        let subTimer: ReturnType<typeof setTimeout> | undefined;
+
+        const runLoad = async () => {
+            controller?.abort();
+            controller = new AbortController();
+            const seq = ++requestId;
+            setIsLoading(true);
+            try {
+                const payload = await loadData(reportFilters, controller.signal);
+                if (!active || seq !== requestId) return;
+                setTasks(payload.allTasks);
+                setProjects(payload.allProjects);
+                setParticipants(payload.allParticipants);
+                setApiReportKpi(payload.reportKpi);
+            } catch (error) {
+                if (isAbortError(error)) return;
+                if (active && seq === requestId) {
+                    showToast(error instanceof Error ? error.message : "Không thể tải báo cáo từ máy chủ.", "error");
+                }
+            } finally {
+                if (active && seq === requestId) setIsLoading(false);
+            }
+        };
+
+        if (timeRange === "CUSTOM") {
+            debounceTimer = setTimeout(() => { void runLoad(); }, 200);
+        } else {
+            void runLoad();
+        }
+
+        const unsub = workspaceRepository.subscribe((change) => {
+            if (!isMockMode && change) {
+                if (
+                    change.type === "notifications" ||
+                    change.type === "settings" ||
+                    change.type === "users" ||
+                    change.type === "projects" ||
+                    change.type === "recurrence" ||
+                    change.type === "files"
+                ) {
+                    return;
+                }
+                if (change.type === "task-progress" && change.task.type !== "OFFICIAL") return;
+                if (change.type === "task-mutated" && change.taskType && change.taskType !== "OFFICIAL") return;
+            }
+            clearTimeout(subTimer);
+            subTimer = setTimeout(() => { void runLoad(); }, 250);
+        });
+
+        return () => {
+            active = false;
+            clearTimeout(debounceTimer);
+            clearTimeout(subTimer);
+            controller?.abort();
+            unsub();
+        };
+    }, [reportFilters, timeRange, customFrom, customTo, showToast]);
 
     // Filter tasks
     const filteredTasks = useMemo(() => {
@@ -626,7 +681,6 @@ export function ReportsPage() {
     };
 
     return (
-        <AppShell>
             <div className="space-y-6">
                 <Breadcrumb items={[{ label: "Báo cáo" }]} />
 
@@ -1772,6 +1826,5 @@ export function ReportsPage() {
                     )}
                 </div>
             </div>
-        </AppShell>
     );
 }

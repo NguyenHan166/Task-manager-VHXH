@@ -6,7 +6,7 @@ import { FloatingNetworkBackground } from "../ui/FloatingNetworkBackground";
 import { workspaceRepository, httpRepository } from "../../shared/repository";
 import { mockRepository } from "../../mocks/mock-repository";
 import { setSidebarCounts, useSidebarCounts, type SidebarCountKey } from "../../shared/sidebar-counts";
-import { getNotificationAction, useNotificationInbox } from "../../features/notifications/notification-inbox";
+import { getNotificationAction, useNotificationInbox, useUnreadNotificationCount } from "../../features/notifications/notification-inbox";
 import { NotificationPopover } from "../../features/notifications/NotificationPopover";
 import { useTabNotificationBadge } from "../../features/notifications/useTabNotificationBadge";
 import { PwaInstallModal } from "../../features/pwa/PwaInstallModal";
@@ -79,6 +79,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setSidebarTooltip(null);
+    setMobileMenuOpen(false);
+    setShowSearchDropdown(false);
+    setShowNotifDropdown(false);
+    setShowUserDropdown(false);
+    setMobileSearchOpen(false);
   }, [sidebarCollapsed, location.pathname]);
 
   useEffect(() => {
@@ -136,10 +141,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const notifContainerRef = useRef<HTMLDivElement>(null);
   const notifButtonRef = useRef<HTMLButtonElement>(null);
   const { showToast } = useToast();
-  const notificationInbox = useNotificationInbox(currentUser?.id, 10, notifUnreadOnly);
-  const unreadCount = notificationInbox.page?.unreadCount ?? 0;
-  useTabNotificationBadge(unreadCount);
-  usePwaNotificationBadge(notificationInbox.page?.unreadCount);
+  const unreadCount = useUnreadNotificationCount(currentUser?.id, !isSystemAdmin);
+  const notificationInbox = useNotificationInbox(
+    currentUser?.id,
+    10,
+    notifUnreadOnly,
+    undefined,
+    showNotifDropdown && !isSystemAdmin,
+  );
+  useTabNotificationBadge(isSystemAdmin ? 0 : unreadCount);
+  usePwaNotificationBadge(isSystemAdmin ? 0 : unreadCount);
   const recentNotifs = notificationInbox.page?.items ?? [];
 
   // User menu dropdown
@@ -208,7 +219,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // Quick search handler
   useEffect(() => {
-    if (!searchQuery.trim() || !currentUser) {
+    if (isSystemAdmin || !searchQuery.trim() || !currentUser) {
       setShowSearchDropdown(false);
       setSearchResults([]);
       setIsSearching(false);
@@ -253,7 +264,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       active = false;
       clearTimeout(timer);
     };
-  }, [searchQuery, currentUser]);
+  }, [searchQuery, currentUser, isSystemAdmin]);
 
   const handleSelectTask = (taskId: string) => {
     setShowSearchDropdown(false);
@@ -537,7 +548,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
 
             {/* Quick search on desktop and mobile */}
-            <div ref={searchContainerRef}
+            {!isSystemAdmin && <div ref={searchContainerRef}
               className={mobileSearchOpen ? "absolute inset-x-3 top-2.5 z-10 bg-white sm:relative sm:inset-auto sm:w-72" : "relative hidden sm:block sm:min-w-0 sm:w-72 lg:w-80"}
               onKeyDown={(event) => {
                 if (event.key === "Escape") {
@@ -616,16 +627,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   )}
                 </div>
               )}
-            </div>
+            </div>}
 
             {/* Mobile Search Icon Toggle */}
-            <button
+            {!isSystemAdmin && <button
               onClick={() => setMobileSearchOpen(!mobileSearchOpen)}
               aria-label="Mở tìm kiếm nhanh"
               className="sm:hidden grid h-11 w-11 shrink-0 place-items-center text-text-secondary hover:bg-slate-100 rounded-btn"
             >
               <Search className="w-4 h-4" />
-            </button>
+            </button>}
           </div>
 
           {/* Right actions */}
@@ -644,7 +655,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
 
             {/* Notification Bell with Dropdown */}
-            <div
+            {!isSystemAdmin && <div
               ref={notifContainerRef}
               className="sm:relative"
               onKeyDown={(event) => {
@@ -697,7 +708,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   }}
                 />
               )}
-            </div>
+            </div>}
 
             {/* User Account Menu with Avatar */}
             <div ref={userMenuRef} className="relative">

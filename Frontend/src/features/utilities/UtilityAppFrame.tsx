@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Wrench } from "lucide-react";
-import { AppShell } from "../../components/layout/AppShell";
 import { Breadcrumb, Button, PageHeader } from "../../components/ui";
 
 interface UtilityAppFrameProps {
@@ -12,7 +11,6 @@ interface UtilityAppFrameProps {
 
 export function UtilityAppFrame({ title, description, children }: UtilityAppFrameProps) {
   return (
-    <AppShell>
       <div className="space-y-6">
         <Breadcrumb items={[{ label: "Tiện ích", href: "/utilities" }, { label: title }]} />
         <PageHeader
@@ -33,6 +31,5 @@ export function UtilityAppFrame({ title, description, children }: UtilityAppFram
         />
         {children}
       </div>
-    </AppShell>
   );
 }

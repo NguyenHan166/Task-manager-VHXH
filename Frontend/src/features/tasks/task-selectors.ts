@@ -410,9 +410,10 @@ export function getStaffTodoList(
   tasks: Task[],
   viewer: User,
   participants: TaskParticipant[],
-  now: Date = new Date()
+  now: Date = new Date(),
+  assumeVisible = false,
 ): Task[] {
-  const visible = tasks.filter((t) => canSeeTask(t, viewer, participants));
+  const visible = assumeVisible ? tasks : tasks.filter((t) => canSeeTask(t, viewer, participants));
 
   const todoTasks = visible.filter((t) => {
     if (t.status === "CANCELLED" || t.status === "DRAFT") return false;
@@ -446,10 +447,11 @@ export function getStaffWeekCalendar(
   tasks: Task[],
   viewer: User,
   participants: TaskParticipant[],
-  baseDate: Date = new Date()
+  baseDate: Date = new Date(),
+  assumeVisible = false,
 ): CalendarDayBucket[] {
   // Visible tasks only
-  const visible = tasks.filter((t) => canSeeTask(t, viewer, participants));
+  const visible = assumeVisible ? tasks : tasks.filter((t) => canSeeTask(t, viewer, participants));
 
   // Determine Monday of current week
   const curr = new Date(baseDate);

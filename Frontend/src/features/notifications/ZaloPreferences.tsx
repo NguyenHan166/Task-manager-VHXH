@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Bell, Copy, ExternalLink } from "lucide-react";
 import { Button, Card, CardContent, CardHeader, CardTitle, useToast } from "../../components/ui";
-import { apiClient } from "../../shared/api-client";
+import { apiClient, isAbortError } from "../../shared/api-client";
 import { formatDateTimeVN } from "../../shared/datetime";
+import { useSession } from "../auth/SessionContext";
 
 interface ZaloStatus {
   available: boolean;
@@ -14,10 +15,22 @@ interface ZaloStatus {
 }
 
 const BASE = "/notifications/zalo";
+const ZALO_CACHE_TTL_MS = 30_000;
+const zaloStatusCache = new Map<string, { value: ZaloStatus; expiresAt: number }>();
+
+function writeZaloCache(userId: string | undefined, value: ZaloStatus) {
+  if (userId) zaloStatusCache.set(userId, { value, expiresAt: Date.now() + ZALO_CACHE_TTL_MS });
+}
 
 export function ZaloPreferences() {
+  const { currentUser } = useSession();
+  const userId = currentUser?.id;
   const { showToast } = useToast();
-  const [status, setStatus] = useState<ZaloStatus | null>(null);
+  const [status, setStatus] = useState<ZaloStatus | null>(() => {
+    if (!userId) return null;
+    const hit = zaloStatusCache.get(userId);
+    return hit && hit.expiresAt > Date.now() ? hit.value : null;
+  });
   const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null);
   const [seconds, setSeconds] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -25,36 +38,68 @@ export function ZaloPreferences() {
   const [loadVersion, reload] = useState(0);
 
   useEffect(() => {
+    if (!userId) return;
+    if (loadVersion === 0) {
+      const hit = zaloStatusCache.get(userId);
+      if (hit && hit.expiresAt > Date.now()) {
+        setStatus(hit.value);
+        setLoadError(false);
+        return;
+      }
+    }
+    const controller = new AbortController();
     let active = true;
-    void apiClient.request<ZaloStatus>(BASE + "/me").then((value) => {
+    void apiClient.request<ZaloStatus>(BASE + "/me", { signal: controller.signal }).then((value) => {
       if (!active) return;
+      writeZaloCache(userId, value);
       setStatus(value);
       setLoadError(false);
-    }).catch(() => { if (active) setLoadError(true); });
-    return () => { active = false; };
-  }, [loadVersion]);
+    }).catch((error) => {
+      if (isAbortError(error)) return;
+      if (active) setLoadError(true);
+    });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [loadVersion, userId]);
 
   useEffect(() => {
     if (!code) return;
     let active = true;
+    let inFlight = false;
+    let pollController: AbortController | null = null;
+    const expiryCutoff = Date.parse(code.expiresAt) + 30_000;
     const updateClock = () => setSeconds(Math.max(0, Math.ceil((Date.parse(code.expiresAt) - Date.now()) / 1000)));
     updateClock();
     const timer = window.setInterval(updateClock, 1000);
     const poll = window.setInterval(() => {
-      if (Date.now() > Date.parse(code.expiresAt) + 30_000) return;
-      void apiClient.request<ZaloStatus>(BASE + "/me").then((value) => {
+      if (Date.now() > expiryCutoff) {
+        window.clearInterval(poll);
+        window.clearInterval(timer);
+        return;
+      }
+      if (document.hidden || inFlight) return;
+      inFlight = true;
+      pollController?.abort();
+      pollController = new AbortController();
+      void apiClient.request<ZaloStatus>(BASE + "/me", { signal: pollController.signal }).then((value) => {
         if (!active || !value.linked) return;
+        writeZaloCache(userId, value);
         setStatus(value);
         setCode(null);
         showToast("Đã liên kết Zalo.", "success");
-      }).catch(() => undefined);
+      }).catch(() => undefined).finally(() => {
+        inFlight = false;
+      });
     }, 3000);
     return () => {
       active = false;
+      pollController?.abort();
       window.clearInterval(timer);
       window.clearInterval(poll);
     };
-  }, [code, showToast]);
+  }, [code, showToast, userId]);
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -99,6 +144,7 @@ export function ZaloPreferences() {
                       method: "PATCH",
                       body: JSON.stringify({ enabled: true }),
                     });
+                    writeZaloCache(userId, value);
                     setStatus(value);
                     showToast("Đã bật lại thông báo Zalo.", "success");
                   })}>Bật lại thông báo</Button>}
@@ -110,7 +156,9 @@ export function ZaloPreferences() {
                     if (!window.confirm("Hủy liên kết Zalo và dừng các tin chưa gửi?")) return;
                     void run(async () => {
                       await apiClient.request(BASE + "/link", { method: "DELETE" });
-                      setStatus({ ...status, linked: false, linkedAt: null });
+                      const next = { ...status, linked: false, linkedAt: null };
+                      writeZaloCache(userId, next);
+                      setStatus(next);
                       setCode(null);
                       showToast("Đã hủy liên kết Zalo.", "success");
                     });

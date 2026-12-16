@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
-import { AppShell } from "../../components/layout/AppShell";
 import { Breadcrumb, Button, Card, CardContent, PageHeader } from "../../components/ui";
-import { apiClient } from "../../shared/api-client";
+import { apiClient, isAbortError, isMockMode } from "../../shared/api-client";
 import { formatDateTimeVN } from "../../shared/datetime";
 import { RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -60,40 +59,59 @@ export function SystemOperationsPage() {
   const [overview, setOverview] = useState<OperationsOverview>();
   const [overviewError, setOverviewError] = useState("");
   const [showEmailErrors, setShowEmailErrors] = useState(false);
-  const [emailErrors, setEmailErrors] = useState<FailedEmailPage>();
+  const [emailErrors, setEmailErrors] = useState<{ version: number; page: FailedEmailPage } | null>(null);
   const [emailError, setEmailError] = useState("");
 
   useEffect(() => {
+    if (isMockMode) return;
+    const controller = new AbortController();
     let active = true;
     setLoading(true);
     setError("");
-    void apiClient.request<OperationsSnapshot>("/operations/metrics")
-      .then((response) => { if (active) setSnapshot(response); })
-      .catch((cause) => {
-        if (active) setError(cause instanceof Error ? cause.message : "Không thể tải trạng thái vận hành.");
-      })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [version]);
-
-  useEffect(() => {
-    let active = true;
     setOverviewError("");
-    void apiClient.request<OperationsOverview>("/operations/overview")
-      .then((response) => { if (active) setOverview(response); })
-      .catch(() => { if (active) setOverviewError("Không thể tải tổng quan hàng đợi và dung lượng. Vui lòng thử làm mới."); });
-    return () => { active = false; };
+    void Promise.allSettled([
+      apiClient.request<OperationsSnapshot>("/operations/metrics", { signal: controller.signal }),
+      apiClient.request<OperationsOverview>("/operations/overview", { signal: controller.signal }),
+    ]).then(([metricsRes, overviewRes]) => {
+      if (!active) return;
+      if (metricsRes.status === "fulfilled") {
+        setSnapshot(metricsRes.value);
+      } else if (!isAbortError(metricsRes.reason)) {
+        setError(metricsRes.reason instanceof Error ? metricsRes.reason.message : "Không thể tải trạng thái vận hành.");
+      }
+      if (overviewRes.status === "fulfilled") {
+        setOverview(overviewRes.value);
+      } else if (!isAbortError(overviewRes.reason)) {
+        setOverviewError("Không thể tải tổng quan hàng đợi và dung lượng. Vui lòng thử làm mới.");
+      }
+    }).finally(() => { if (active) setLoading(false); });
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [version]);
 
   useEffect(() => {
-    if (!showEmailErrors) return;
+    if (isMockMode || !showEmailErrors) return;
+    if (overview && overview.email.failed === 0) {
+      setEmailErrors({ version, page: { total: 0, items: [] } });
+      return;
+    }
+    if (emailErrors?.version === version) return;
+    const controller = new AbortController();
     let active = true;
     setEmailError("");
-    void apiClient.request<FailedEmailPage>("/admin/email/jobs?page=1&status=FAILED")
-      .then((response) => { if (active) setEmailErrors(response); })
-      .catch(() => { if (active) setEmailError("Không thể tải danh sách email lỗi."); });
-    return () => { active = false; };
-  }, [showEmailErrors, version]);
+    void apiClient.request<FailedEmailPage>("/admin/email/jobs?page=1&status=FAILED", { signal: controller.signal })
+      .then((response) => { if (active) setEmailErrors({ version, page: response }); })
+      .catch((cause) => {
+        if (isAbortError(cause)) return;
+        if (active) setEmailError("Không thể tải danh sách email lỗi.");
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [showEmailErrors, version, overview, emailErrors?.version]);
 
   const metrics = snapshot ? [
     ["Thời gian chạy", duration(snapshot.uptimeSeconds)],
@@ -105,7 +123,6 @@ export function SystemOperationsPage() {
   ] : [];
 
   return (
-    <AppShell>
       <div className="space-y-5">
         <Breadcrumb items={[{ label: "Quản trị hệ thống", href: "/settings" }, { label: "Vận hành" }]} />
         <PageHeader
@@ -137,8 +154,8 @@ export function SystemOperationsPage() {
                 <h3 className="font-semibold">{name}</h3>
                 <dl className="mt-3 grid grid-cols-3 gap-2 text-sm"><div><dt className="text-text-secondary">Đang chờ</dt><dd className="text-lg font-semibold">{queue.pending}</dd></div><div><dt className="text-text-secondary">Đang xử lý</dt><dd className="text-lg font-semibold">{queue.processing}</dd></div><div><dt className="text-text-secondary">Gửi lỗi</dt><dd className="text-lg font-semibold">{queue.failed}</dd></div></dl>
                 <p className="mt-2 text-sm text-text-secondary">Việc chờ lâu nhất được tạo lúc {date(queue.oldestAt)}</p>
-                {name === "Zalo" ? <Link className="mt-2 inline-block text-sm font-semibold text-brand-700 underline" to="/settings/zalo">Xem tích hợp và nhật ký Zalo</Link> : <button type="button" className="mt-2 text-sm font-semibold text-brand-700 underline" aria-expanded={showEmailErrors} onClick={() => setShowEmailErrors(!showEmailErrors)}>{showEmailErrors ? "Ẩn email gửi lỗi" : "Xem email gửi lỗi"}</button>}
-                {name === "Email" && showEmailErrors && <div className="mt-3 space-y-2 text-sm">{emailError && <p role="alert" className="text-danger">{emailError}</p>}{!emailErrors && !emailError && <p>Đang tải…</p>}{emailErrors && <><p className="text-text-secondary">Hiển thị tối đa 50 email lỗi gần nhất trong tổng số {emailErrors.total}.</p>{emailErrors.items.length === 0 ? <p>Không có email gửi lỗi.</p> : <ul className="divide-y divide-border">{emailErrors.items.map((item) => <li key={item.id} className="py-2"><span className="font-medium">{item.user.displayName}</span><span className="text-text-secondary"> · {date(item.failedAt ?? item.createdAt)} · {item.errorCode ?? "Không có mã lỗi"}</span></li>)}</ul>}</>}</div>}
+                {name === "Zalo" ? <Link className="mt-2 inline-block text-sm font-semibold text-brand-700 underline" to="/settings/zalo">Xem tích hợp và nhật ký Zalo</Link> : <button type="button" className="mt-2 text-sm font-semibold text-brand-700 underline disabled:cursor-not-allowed disabled:opacity-50" aria-expanded={showEmailErrors} disabled={queue.failed === 0 && !showEmailErrors} onClick={() => setShowEmailErrors(!showEmailErrors)}>{showEmailErrors ? "Ẩn email gửi lỗi" : "Xem email gửi lỗi"}</button>}
+                {name === "Email" && showEmailErrors && <div className="mt-3 space-y-2 text-sm">{emailError && <p role="alert" className="text-danger">{emailError}</p>}{!emailErrors && !emailError && <p>Đang tải…</p>}{emailErrors && <><p className="text-text-secondary">Hiển thị tối đa 50 email lỗi gần nhất trong tổng số {emailErrors.page.total}.</p>{emailErrors.page.items.length === 0 ? <p>Không có email gửi lỗi.</p> : <ul className="divide-y divide-border">{emailErrors.page.items.map((item) => <li key={item.id} className="py-2"><span className="font-medium">{item.user.displayName}</span><span className="text-text-secondary"> · {date(item.failedAt ?? item.createdAt)} · {item.errorCode ?? "Không có mã lỗi"}</span></li>)}</ul>}</>}</div>}
               </Card>)}
             </div>
           </section>
@@ -182,6 +199,5 @@ export function SystemOperationsPage() {
           </Card>
         </>}
       </div>
-    </AppShell>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { canSeeTask, isTaskOverdue } from "../../shared/data-contract";
 import type {
   Page,
@@ -114,6 +114,7 @@ export function useProjectData<T>(
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<{ key: string; value: T }>();
   const [failure, setFailure] = useState<string>();
+  const lastRefreshAtRef = useRef(0);
   const retry = useCallback(() => setRevision((n) => n + 1), []);
   useEffect(() => {
     let active = true;
@@ -121,6 +122,7 @@ export function useProjectData<T>(
     let timer: ReturnType<typeof setTimeout>;
     const refresh = async () => {
       const current = ++generation;
+      lastRefreshAtRef.current = Date.now();
       try {
         const value = await load();
         if (active && current === generation) {
@@ -132,6 +134,7 @@ export function useProjectData<T>(
       }
     };
     const schedule = () => {
+      if (Date.now() - lastRefreshAtRef.current < 500) return;
       clearTimeout(timer);
       timer = setTimeout(refresh, 180);
     };

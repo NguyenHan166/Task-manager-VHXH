@@ -2,10 +2,9 @@ import { useState, useMemo, useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { useSession } from "../auth/SessionContext";
 import { workspaceRepository, httpRepository, isMockMode } from "../../shared/repository";
-import { ApiError } from "../../shared/api-client";
+import { ApiError, isAbortError } from "../../shared/api-client";
 import type { User, UserRole, UserStatus, Task, TaskParticipant } from "../../shared/data-contract";
 import { getUserWorkloadStats } from "../tasks/task-selectors";
-import { AppShell } from "../../components/layout/AppShell";
 import {
   Breadcrumb,
   PageHeader,
@@ -56,12 +55,13 @@ const CREATE_FIELD_LABELS: Record<string, string> = {
 };
 
 export function MembersPage() {
-  const { users, currentUser, refreshSession } = useSession();
+  const { users, currentUser, upsertUser } = useSession();
   const { showToast } = useToast();
 
   // Tasks & Participants state for workload analytics in Detail modal
   const [tasks, setTasks] = useState<Task[]>([]);
   const [detailTasks, setDetailTasks] = useState<Task[]>([]);
+  const [detailTaskTotal, setDetailTaskTotal] = useState(0);
   const [isLoadingDetailTasks, setIsLoadingDetailTasks] = useState(false);
   const [detailTasksError, setDetailTasksError] = useState<string | null>(null);
   const detailTaskRequestId = useRef(0);
@@ -119,42 +119,93 @@ export function MembersPage() {
   const [isTogglingLock, setIsTogglingLock] = useState(false);
 
   // Load tasks & participants for detail modal analytics
-  const loadWorkloadData = async () => {
-    try {
-      if (isMockMode) {
-        const [tList, pList] = await Promise.all([
-          workspaceRepository.getTasks(),
-          workspaceRepository.getParticipants(),
-        ]);
-        setTasks(tList);
-        setParticipants(pList);
-      } else {
-        const workloadRecords = await Promise.all(users.map((user) => httpRepository.getWorkload(user.id)));
-        setApiWorkloads(workloadRecords as unknown as Array<Awaited<ReturnType<typeof getUserWorkloadStats>>[number]>);
+  useEffect(() => {
+    let active = true;
+    let requestId = 0;
+    let controller: AbortController | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const loadWorkloadData = async () => {
+      controller?.abort();
+      controller = new AbortController();
+      const seq = ++requestId;
+      try {
+        if (isMockMode) {
+          const [tList, pList] = await Promise.all([
+            workspaceRepository.getTasks(),
+            workspaceRepository.getParticipants(),
+          ]);
+          if (!active || seq !== requestId) return;
+          setTasks(tList);
+          setParticipants(pList);
+        } else {
+          const workloadRecords = await httpRepository.getWorkloads(controller.signal);
+          if (!active || seq !== requestId) return;
+          setApiWorkloads(workloadRecords as unknown as Array<Awaited<ReturnType<typeof getUserWorkloadStats>>[number]>);
+        }
+      } catch (error) {
+        if (isAbortError(error)) return;
+        // Ignored silently
       }
-    } catch {
-      // Ignored silently
-    }
-  };
+    };
+
+    void loadWorkloadData();
+    const unsub = workspaceRepository.subscribe((change) => {
+      if (
+        !isMockMode &&
+        change &&
+        change.type !== "task-mutated" &&
+        change.type !== "task-updated" &&
+        change.type !== "users" &&
+        change.type !== "reconnect"
+      ) {
+        return;
+      }
+      clearTimeout(timer);
+      timer = setTimeout(() => { void loadWorkloadData(); }, 250);
+    });
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller?.abort();
+      unsub();
+    };
+  }, [users.length]);
 
   const handleOpenDetail = async (user: User) => {
     setDetailUser(user);
     setDetailTasks([]);
+    setDetailTaskTotal(0);
     setDetailTasksError(null);
     const requestId = ++detailTaskRequestId.current;
+
+    if (!isMockMode && (currentUser?.role === "SYSTEM_ADMIN" || user.role === "SYSTEM_ADMIN")) {
+      setIsLoadingDetailTasks(false);
+      return;
+    }
+
     setIsLoadingDetailTasks(true);
 
     try {
-      const assignedTasks = isMockMode
-        ? await workspaceRepository.getTasks()
-        : await httpRepository.queryAllTasks({
-            primaryAssigneeId: user.id,
-            status: "ALL",
-            sortBy: "UPDATED_AT",
-            sortDirection: "DESC",
-          });
-      if (requestId !== detailTaskRequestId.current) return;
-      setDetailTasks(assignedTasks.filter((task) => task.primaryAssigneeId === user.id && task.status !== "CANCELLED"));
+      if (isMockMode) {
+        const assignedTasks = await workspaceRepository.getTasks();
+        if (requestId !== detailTaskRequestId.current) return;
+        const filtered = assignedTasks.filter((task) => task.primaryAssigneeId === user.id && task.status !== "CANCELLED");
+        setDetailTasks(filtered);
+        setDetailTaskTotal(filtered.length);
+      } else {
+        const page = await httpRepository.queryTasks({
+          primaryAssigneeId: user.id,
+          page: 1,
+          pageSize: 5,
+          sortBy: "UPDATED_AT",
+          sortDirection: "DESC",
+        });
+        if (requestId !== detailTaskRequestId.current) return;
+        const filtered = page.items.filter((task) => task.primaryAssigneeId === user.id && task.status !== "CANCELLED");
+        setDetailTasks(filtered);
+        setDetailTaskTotal(page.total);
+      }
     } catch (error) {
       if (requestId !== detailTaskRequestId.current) return;
       setDetailTasksError(error instanceof Error ? error.message : "Không thể tải danh sách nhiệm vụ.");
@@ -162,12 +213,6 @@ export function MembersPage() {
       if (requestId === detailTaskRequestId.current) setIsLoadingDetailTasks(false);
     }
   };
-
-  useEffect(() => {
-    loadWorkloadData();
-    const unsub = workspaceRepository.subscribe(loadWorkloadData);
-    return unsub;
-  }, [users]);
 
   // Compute workload stats map for Detail Modal
   const workloadStatsMap = useMemo(() => {
@@ -362,7 +407,7 @@ export function MembersPage() {
         password: created.temporaryPassword || createInitialPassword.trim(),
       });
       showToast(`Đã thêm thành viên mới: ${createDisplayName.trim()}`, "success");
-      await refreshSession();
+      upsertUser(created);
     } catch (err: any) {
       if (err instanceof ApiError && err.fieldErrors) {
         const fieldErrors = err.fieldErrors;
@@ -448,7 +493,7 @@ export function MembersPage() {
     setIsEditing(true);
     setEditError("");
     try {
-      await workspaceRepository.updateUser(
+      const updated = await workspaceRepository.updateUser(
         editingUser.id,
         {
           displayName: editDisplayName.trim(),
@@ -462,7 +507,7 @@ export function MembersPage() {
       );
       showToast(`Đã cập nhật hồ sơ & vai trò cho ${editDisplayName.trim()}`, "success");
       setEditingUser(null);
-      await refreshSession();
+      upsertUser(updated);
     } catch (err: any) {
       setEditError(err.message || "Lỗi khi cập nhật hồ sơ");
     } finally {
@@ -512,7 +557,6 @@ export function MembersPage() {
       );
       setResetPasswordSuccess(res.temporaryPassword);
       showToast(`Đã đặt lại mật khẩu cho tài khoản ${resetPasswordUser.displayName}`, "success");
-      await refreshSession();
     } catch (err: any) {
       setResetPasswordError(
         err instanceof ApiError && err.fieldErrors
@@ -546,7 +590,7 @@ export function MembersPage() {
 
     setIsTogglingLock(true);
     try {
-      await workspaceRepository.updateUser(
+      const updated = await workspaceRepository.updateUser(
         userToToggleLock.id,
         { status: nextStatus },
         currentUser.id
@@ -558,7 +602,7 @@ export function MembersPage() {
         "success"
       );
       setUserToToggleLock(null);
-      await refreshSession();
+      upsertUser(updated);
     } catch (err: any) {
       showToast(err.message || "Lỗi khi thay đổi trạng thái tài khoản", "error");
     } finally {
@@ -597,13 +641,12 @@ export function MembersPage() {
   };
 
   return (
-    <AppShell>
       <div className="space-y-6">
         <Breadcrumb items={[{ label: "Quản trị hệ thống", href: "/settings" }, { label: "Thành viên" }]} />
 
         <PageHeader
           title="Quản lý thành viên & tài khoản hệ thống"
-          subtitle="Quản lý thông tin hồ sơ nhân sự, tên đăng nhập bằng email công vụ, phân vai trò điều hành & quản trị, đặt lại mật khẩu và kiểm soát trạng thái hoạt động."
+          subtitle="Quản lý hồ sơ thành viên, phân quyền, đặt lại mật khẩu và kiểm soát trạng thái tài khoản."
           actions={
             <Button
               variant="primary"
@@ -735,7 +778,7 @@ export function MembersPage() {
                   Danh sách tài khoản nhân sự ({filteredUsers.length} tài khoản)
                 </CardTitle>
                 <CardDescription className="text-xs">
-                  Tên đăng nhập hệ thống đồng bộ trực tiếp với Email công vụ của mỗi thành viên.
+                  Thành viên có thể đăng nhập bằng email công vụ hoặc số điện thoại Việt Nam trong hồ sơ. Máy lẻ chỉ dùng để liên hệ.
                 </CardDescription>
               </div>
               <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs text-text-muted">
@@ -753,7 +796,7 @@ export function MembersPage() {
                 <thead>
                   <tr className="bg-[#fafafa] border-y border-[#f0f0f0] text-text-secondary font-medium">
                     <th className="py-2.5 px-3">Thành viên & Chức danh</th>
-                    <th className="py-2.5 px-3">Tên đăng nhập (Email)</th>
+                    <th className="py-2.5 px-3">Email và số điện thoại</th>
                     <th className="py-2.5 px-3">Tổ / Bộ phận</th>
                     <th className="py-2.5 px-3 text-center">Vai trò</th>
                     <th className="py-2.5 px-3 text-center">Trạng thái</th>
@@ -1133,7 +1176,8 @@ export function MembersPage() {
                       Số điện thoại / Máy lẻ nội bộ
                     </label>
                     <input
-                      type="text"
+                      type="tel"
+                      maxLength={40}
                       placeholder="Ví dụ: 0912.345.678"
                       value={createPhone}
                       onChange={(e) => setCreatePhone(e.target.value)}
@@ -1406,7 +1450,9 @@ export function MembersPage() {
                       Số điện thoại / Máy lẻ nội bộ
                     </label>
                     <input
-                      type="text"
+                      type="tel"
+                      maxLength={40}
+                      placeholder="Ví dụ: 0912.345.678"
                       value={editPhone}
                       onChange={(e) => setEditPhone(e.target.value)}
                       className="w-full h-9 px-3 rounded-btn bg-surface border border-border text-xs focus:ring-2 focus:ring-brand-700 outline-none"
@@ -1687,6 +1733,7 @@ export function MembersPage() {
                 const userTasks = detailTasks
                   .filter((t) => t.primaryAssigneeId === detailUser.id && t.status !== "CANCELLED");
                 const recentTasks = userTasks.slice(0, 5);
+                const totalTaskCount = isMockMode ? userTasks.length : detailTaskTotal;
 
                 return (
                   <div className="space-y-3">
@@ -1728,7 +1775,7 @@ export function MembersPage() {
                     {/* Recent Tasks */}
                     <div>
                       <div className="text-xs font-semibold text-text-primary mb-2 flex items-center justify-between">
-                        <span>Nhiệm vụ đang phụ trách ({userTasks.length})</span>
+                        <span>Nhiệm vụ đang phụ trách ({totalTaskCount})</span>
                         <Link
                           to={`/tasks?primaryAssigneeId=${detailUser.id}`}
                           className="text-[11px] text-brand-700 hover:underline flex items-center gap-1"
@@ -1774,7 +1821,7 @@ export function MembersPage() {
                               </div>
                             </Link>
                           ))}
-                          {userTasks.length > recentTasks.length && (
+                          {totalTaskCount > recentTasks.length && (
                             <p className="pt-1 text-center text-[10px] text-text-muted">Đang hiển thị 5 nhiệm vụ gần nhất.</p>
                           )}
                         </div>
@@ -1847,6 +1894,5 @@ export function MembersPage() {
           onCancel={() => setUserToToggleLock(null)}
         />
       </div>
-    </AppShell>
   );
 }

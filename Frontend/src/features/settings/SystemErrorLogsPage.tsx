@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
-import { AppShell } from "../../components/layout/AppShell";
 import { Breadcrumb, Button, Card, CardContent, PageHeader } from "../../components/ui";
-import { apiClient } from "../../shared/api-client";
+import { apiClient, isAbortError, isMockMode } from "../../shared/api-client";
 import { formatDateTimeVN } from "../../shared/datetime";
 import { RefreshCw, Search } from "lucide-react";
 
@@ -28,37 +27,43 @@ export function SystemErrorLogsPage() {
   const [result, setResult] = useState<ErrorLogPage>();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [status, setStatus] = useState("");
   const [version, refresh] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 180);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    if (isMockMode) return;
+    const controller = new AbortController();
     let active = true;
     setLoading(true);
     setError("");
-    const timer = window.setTimeout(() => {
-      const query = new URLSearchParams({ page: String(page), pageSize: "20" });
-      if (search.trim()) query.set("search", search.trim());
-      if (status) query.set("status", status);
-      void apiClient.request<ErrorLogPage>("/operations/errors?" + query.toString())
-        .then((response) => { if (active) setResult(response); })
-        .catch((cause) => {
-          if (active) setError(cause instanceof Error ? cause.message : "Không thể tải nhật ký lỗi.");
-        })
-        .finally(() => { if (active) setLoading(false); });
-    }, 180);
+    const query = new URLSearchParams({ page: String(page), pageSize: "20" });
+    if (debouncedSearch) query.set("search", debouncedSearch);
+    if (status) query.set("status", status);
+    void apiClient.request<ErrorLogPage>("/operations/errors?" + query.toString(), { signal: controller.signal })
+      .then((response) => { if (active) setResult(response); })
+      .catch((cause) => {
+        if (isAbortError(cause)) return;
+        if (active) setError(cause instanceof Error ? cause.message : "Không thể tải nhật ký lỗi.");
+      })
+      .finally(() => { if (active) setLoading(false); });
     return () => {
       active = false;
-      window.clearTimeout(timer);
+      controller.abort();
     };
-  }, [page, search, status, version]);
+  }, [page, debouncedSearch, status, version]);
 
   const total = result?.total ?? 0;
   const pageSize = result?.pageSize ?? 20;
 
   return (
-    <AppShell>
       <div className="space-y-5">
         <Breadcrumb items={[{ label: "Quản trị hệ thống", href: "/settings" }, { label: "Nhật ký lỗi" }]} />
         <PageHeader
@@ -139,6 +144,5 @@ export function SystemErrorLogsPage() {
           </CardContent>
         </Card>
       </div>
-    </AppShell>
   );
 }

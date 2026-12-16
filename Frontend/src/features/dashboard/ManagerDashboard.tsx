@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useSession } from "../auth/SessionContext";
 import { workspaceRepository, httpRepository, isMockMode } from "../../shared/repository";
+import { isAbortError } from "../../shared/api-client";
 import { setSidebarCounts, type SidebarCounts } from "../../shared/sidebar-counts";
 import type {
     Task,
@@ -15,6 +16,7 @@ import {
     getPriorityBreakdown,
     getManagerUrgentTasks,
     type ManagerDashboardStats,
+    type PriorityBreakdown,
     type UserWorkloadStats,
 } from "../tasks/task-selectors";
 import {
@@ -62,6 +64,7 @@ export function ManagerDashboard() {
     >([]);
     const [apiSummary, setApiSummary] = useState<ManagerDashboardStats | null>(null);
     const [apiWorkloads, setApiWorkloads] = useState<UserWorkloadStats[]>([]);
+    const [apiPriorityBreakdown, setApiPriorityBreakdown] = useState<PriorityBreakdown | null>(null);
     const [isLoading, setIsLoading] = useState(true);
 
     // Deadline decision dialog state
@@ -73,45 +76,82 @@ export function ManagerDashboard() {
     );
     const [isDecidingReq, setIsDecidingReq] = useState(false);
 
-    const loadData = async () => {
-        try {
-            if (isMockMode) {
-              const [allTasks, allProjects, allParticipants, allRequests] = await Promise.all([
-                    workspaceRepository.getTasks(),
-                    workspaceRepository.getProjects(),
-                    workspaceRepository.getParticipants(),
-                    workspaceRepository.getDeadlineRequests(),
-                ]);
-              setTasks(allTasks);
-              setProjects(allProjects);
-              setParticipants(allParticipants);
-              setDeadlineRequests(allRequests);
-              return;
-            }
-            const [report, taskPage] = await Promise.all([
-              httpRepository.getKpiReport(),
-              httpRepository.queryTasks({ type: "OFFICIAL", page: 1, pageSize: 100, sortBy: "DUE_AT", sortDirection: "ASC" }),
-            ]);
-            const taskParticipants = await httpRepository.getParticipantsForTasks(taskPage.items.map((task) => task.id));
-            setApiSummary(report.summary as unknown as ManagerDashboardStats);
-            setApiWorkloads(Array.isArray(report.workloads) ? report.workloads as unknown as UserWorkloadStats[] : []);
-            if (currentUser && report.sidebarCounts && typeof report.sidebarCounts === "object") {
-              setSidebarCounts(currentUser.id, report.sidebarCounts as SidebarCounts);
-            }
-            setTasks(taskPage.items);
-            setProjects([]);
-            setParticipants(taskParticipants);
-            setDeadlineRequests([]);
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
     useEffect(() => {
-        loadData();
-        const unsub = workspaceRepository.subscribe(loadData);
-        return unsub;
-    }, []);
+        let active = true;
+        let requestId = 0;
+        let controller: AbortController | null = null;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+
+        const loadData = async () => {
+            controller?.abort();
+            controller = new AbortController();
+            const seq = ++requestId;
+            try {
+                if (isMockMode) {
+                    const [allTasks, allProjects, allParticipants, allRequests] = await Promise.all([
+                        workspaceRepository.getTasks(),
+                        workspaceRepository.getProjects(),
+                        workspaceRepository.getParticipants(),
+                        workspaceRepository.getDeadlineRequests(),
+                    ]);
+                    if (!active || seq !== requestId) return;
+                    setTasks(allTasks);
+                    setProjects(allProjects);
+                    setParticipants(allParticipants);
+                    setDeadlineRequests(allRequests);
+                    return;
+                }
+                const [report, taskPage] = await Promise.all([
+                    httpRepository.getKpiReport({}, controller.signal),
+                    httpRepository.queryTasks(
+                        { type: "OFFICIAL", activeOnly: true, page: 1, pageSize: 100, sortBy: "DUE_AT", sortDirection: "ASC" },
+                        controller.signal,
+                    ),
+                ]);
+                if (!active || seq !== requestId) return;
+                setApiSummary(report.summary as unknown as ManagerDashboardStats);
+                setApiWorkloads(Array.isArray(report.workloads) ? report.workloads as unknown as UserWorkloadStats[] : []);
+                setApiPriorityBreakdown(
+                    report.priorityBreakdown && typeof report.priorityBreakdown === "object"
+                        ? (report.priorityBreakdown as unknown as PriorityBreakdown)
+                        : null,
+                );
+                if (currentUser && report.sidebarCounts && typeof report.sidebarCounts === "object") {
+                    setSidebarCounts(currentUser.id, report.sidebarCounts as SidebarCounts);
+                }
+                setTasks(taskPage.items);
+                setProjects([]);
+                setParticipants([]);
+                setDeadlineRequests([]);
+            } catch (error) {
+                if (isAbortError(error)) return;
+            } finally {
+                if (active && seq === requestId) setIsLoading(false);
+            }
+        };
+
+        void loadData();
+        const unsub = workspaceRepository.subscribe((change) => {
+            if (
+                !isMockMode &&
+                change &&
+                change.type !== "task-mutated" &&
+                change.type !== "task-updated" &&
+                change.type !== "task-progress" &&
+                change.type !== "reconnect"
+            ) {
+                return;
+            }
+            clearTimeout(timer);
+            timer = setTimeout(() => { void loadData(); }, 250);
+        });
+        return () => {
+            active = false;
+            clearTimeout(timer);
+            controller?.abort();
+            unsub();
+        };
+    }, [currentUser?.id]);
 
     // Dashboard analytics always cover all official tasks.
     const officialTasks = useMemo(
@@ -130,8 +170,8 @@ export function ManagerDashboard() {
         [tasks, users, participants, now, apiWorkloads],
     );
     const priorityBreakdown = useMemo(
-        () => getPriorityBreakdown(officialTasks),
-        [officialTasks],
+        () => (!isMockMode && apiPriorityBreakdown ? apiPriorityBreakdown : getPriorityBreakdown(officialTasks)),
+        [officialTasks, apiPriorityBreakdown],
     );
     const urgentTasks = useMemo(
         () => getManagerUrgentTasks(officialTasks, now),
@@ -162,6 +202,7 @@ export function ManagerDashboard() {
                             : "Không đủ lý do gia hạn.",
                 },
                 currentUser.id,
+                activeReq.taskId,
             );
             showToast(
                 reqDecision === "APPROVED"

@@ -1,8 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { Link } from "react-router-dom";
-import { AppShell } from "../../components/layout/AppShell";
 import { useSession } from "../auth/SessionContext";
-import { workspaceRepository, isMockMode } from "../../shared/repository";
+import { workspaceRepository, httpRepository, isMockMode } from "../../shared/repository";
 import { setSidebarCount } from "../../shared/sidebar-counts";
 import type {
     RecurrenceRule,
@@ -46,6 +45,8 @@ export function RecurrencePage() {
     const [isLoading, setIsLoading] = useState(true);
     const [isGenerating, setIsGenerating] = useState<string | null>(null);
     const loadSequence = useRef(0);
+    const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    const submissionCacheRef = useRef<Map<string, TaskSubmission[]>>(new Map());
 
     // Filter tab for rules
     const [filterTab, setFilterTab] = useState<"ALL" | "ACTIVE" | "PAUSED">("ALL");
@@ -98,6 +99,10 @@ export function RecurrencePage() {
     }, [users]);
 
     const loadData = async () => {
+        if (reloadTimerRef.current) {
+            clearTimeout(reloadTimerRef.current);
+            reloadTimerRef.current = undefined;
+        }
         const sequence = ++loadSequence.current;
         try {
             const [rList, iList] = await Promise.all([
@@ -106,6 +111,7 @@ export function RecurrencePage() {
             ]);
             const tList = isMockMode ? await workspaceRepository.getTasks() : iList.flatMap((instance) => instance.tasks ?? []);
             if (sequence !== loadSequence.current) return;
+            submissionCacheRef.current.clear();
             setRules(rList);
             setInstances(iList);
             setTasks(tList);
@@ -118,12 +124,24 @@ export function RecurrencePage() {
 
     useEffect(() => {
         void loadData();
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const unsub = workspaceRepository.subscribe(() => {
-            if (timer) clearTimeout(timer);
-            timer = setTimeout(() => { void loadData(); }, 300);
+        const unsub = workspaceRepository.subscribe((change) => {
+            if (
+                !isMockMode &&
+                change &&
+                change.type !== "recurrence" &&
+                change.type !== "task-mutated" &&
+                change.type !== "reconnect"
+            ) {
+                return;
+            }
+            if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
+            reloadTimerRef.current = setTimeout(() => { void loadData(); }, 300);
         });
-        return () => { if (timer) clearTimeout(timer); loadSequence.current++; unsub(); };
+        return () => {
+            if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
+            loadSequence.current++;
+            unsub();
+        };
     }, []);
 
     // Visible rules based on permissions
@@ -192,7 +210,6 @@ export function RecurrencePage() {
                 `Đã phát hành kỳ [${res.instance.periodKey}] thành công cho ${count} thành viên!`,
                 "success",
             );
-            await loadData();
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : "Thao tác thất bại";
             showToast(msg, "error");
@@ -250,7 +267,6 @@ export function RecurrencePage() {
 
             showToast("Đã tạo lịch giao việc định kỳ", "success");
             setIsCreateModalOpen(false);
-            await loadData();
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : "Không thể tạo quy tắc";
             showToast(msg, "error");
@@ -307,7 +323,6 @@ export function RecurrencePage() {
 
             showToast(`Đã cập nhật lịch "${editTitle.trim()}"`, "success");
             setEditingRule(null);
-            await loadData();
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : "Không thể cập nhật";
             showToast(msg, "error");
@@ -324,7 +339,6 @@ export function RecurrencePage() {
             await workspaceRepository.deleteRecurrenceRule(ruleToDelete.id);
             showToast(`Đã xóa lịch "${ruleToDelete.title}"`, "success");
             setRuleToDelete(null);
-            await loadData();
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : "Không thể xóa";
             showToast(msg, "error");
@@ -379,7 +393,6 @@ export function RecurrencePage() {
             );
             setReportingTask(null);
             setReportingRule(null);
-            await loadData();
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : "Lỗi khi nộp báo cáo";
             setReportError(msg);
@@ -391,21 +404,26 @@ export function RecurrencePage() {
     // View submitted details
     const handleViewSubmission = async (task: Task) => {
         try {
-        const taskSubmissions = await workspaceRepository.getSubmissions(task.id);
-        setSubmissions(taskSubmissions);
-        const sub = taskSubmissions
-            .filter((s) => s.taskId === task.id)
-            .sort(
-                (a, b) =>
-                    new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime(),
-            )[0];
-        setViewingTask(task);
-        setViewingSubmission(sub || null);
+            let taskSubmissions = submissionCacheRef.current.get(task.id);
+            if (!taskSubmissions) {
+                taskSubmissions = isMockMode
+                    ? await workspaceRepository.getSubmissions(task.id)
+                    : await httpRepository.getSubmissions(task.id, "OFFICIAL");
+                submissionCacheRef.current.set(task.id, taskSubmissions);
+            }
+            setSubmissions(taskSubmissions);
+            const sub = taskSubmissions
+                .filter((s) => s.taskId === task.id)
+                .sort(
+                    (a, b) =>
+                        new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime(),
+                )[0];
+            setViewingTask(task);
+            setViewingSubmission(sub || null);
         } catch { showToast("Không thể tải báo cáo đã nộp", "error"); }
     };
 
     return (
-        <AppShell>
             <div className="space-y-6">
                 <Breadcrumb
                     items={[
@@ -1015,6 +1033,5 @@ export function RecurrencePage() {
                     </div>
                 )}
             </div>
-        </AppShell>
     );
 }

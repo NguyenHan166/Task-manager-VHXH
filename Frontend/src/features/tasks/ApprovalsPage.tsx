@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { AppShell } from "../../components/layout/AppShell";
 import { useSession } from "../auth/SessionContext";
 import { workspaceRepository } from "../../shared/repository";
 import type { RepositoryChange } from "../../shared/http-repository";
@@ -119,7 +118,17 @@ export function ApprovalsPage() {
 
     void load();
     const unsubscribe = workspaceRepository.subscribe((change?: RepositoryChange) => {
-      if (change?.type === "task-progress") return;
+      if (
+        change?.type === "task-progress" ||
+        change?.type === "notifications" ||
+        change?.type === "settings" ||
+        change?.type === "users" ||
+        change?.type === "projects" ||
+        change?.type === "recurrence" ||
+        change?.type === "files"
+      ) {
+        return;
+      }
       window.clearTimeout(refreshTimer);
       refreshTimer = window.setTimeout(() => void load(), 150);
     });
@@ -128,7 +137,7 @@ export function ApprovalsPage() {
       unsubscribe();
       window.clearTimeout(refreshTimer);
     };
-  }, [currentUser, page, query, revision, viewKey]);
+  }, [currentUser?.id, page, query, revision, viewKey]);
 
   useEffect(() => {
     setOpeningId(null);
@@ -355,7 +364,6 @@ export function ApprovalsPage() {
   ];
 
   return (
-    <AppShell>
       <div className="space-y-6">
         <Breadcrumb items={[{ label: "Chờ duyệt kết quả" }]} />
 
@@ -1037,6 +1045,5 @@ export function ApprovalsPage() {
           </ConfirmDialog>
         )}
       </div>
-    </AppShell>
   );
 }

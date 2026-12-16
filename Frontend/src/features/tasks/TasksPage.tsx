@@ -1,8 +1,8 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { AppShell } from "../../components/layout/AppShell";
 import { useSession } from "../auth/SessionContext";
 import { workspaceRepository, httpRepository, isMockMode } from "../../shared/repository";
+import { isAbortError } from "../../shared/api-client";
 import { setSidebarCount } from "../../shared/sidebar-counts";
 import {
   Breadcrumb,
@@ -81,25 +81,78 @@ export function TasksPage() {
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dragOverStatus, setDragOverStatus] = useState<TaskStatus | null>(null);
 
+  // Fetch projects once per user / project changes (not on every filter or page change)
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    let live = true;
+    const loadProjects = async () => {
+      try {
+        const pList = await workspaceRepository.getProjects();
+        if (live) setProjects(pList);
+      } catch {
+        // Keep existing projects on transient error
+      }
+    };
+    void loadProjects();
+    const unsub = workspaceRepository.subscribe((change) => {
+      if (!isMockMode && change && change.type !== "projects" && change.type !== "reconnect") return;
+      void loadProjects();
+    });
+    return () => {
+      live = false;
+      unsub();
+    };
+  }, [currentUser?.id]);
+
+  // Fetch pending invitations separately from filter/pagination changes
+  useEffect(() => {
+    if (isMockMode || !currentUser?.id) {
+      setPendingInvitations([]);
+      return;
+    }
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const loadInvitations = async () => {
+      try {
+        const invitations = await httpRepository.getPendingInvitations();
+        if (live) setPendingInvitations(invitations);
+      } catch {
+        // Keep existing invitations
+      }
+    };
+    void loadInvitations();
+    const unsub = workspaceRepository.subscribe((change) => {
+      if (change && change.type !== "task-mutated" && change.type !== "task-updated" && change.type !== "reconnect") return;
+      clearTimeout(timer);
+      timer = setTimeout(() => { void loadInvitations(); }, 200);
+    });
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      unsub();
+    };
+  }, [currentUser?.id]);
+
   const queryKey = searchParams.toString();
   useEffect(() => {
     let live = true;
     let requestId = 0;
+    let controller: AbortController | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     setIsLoading(true);
     const loadData = async () => {
+      controller?.abort();
+      controller = new AbortController();
       const request = ++requestId;
       try {
         if (isMockMode) {
-          const [tList, pList, partList] = await Promise.all([
+          const [tList, partList] = await Promise.all([
             workspaceRepository.getTasks(),
-            workspaceRepository.getProjects(),
             workspaceRepository.getParticipants(),
           ]);
           if (!live || request !== requestId) return;
           setAllTasks(tList);
-          setProjects(pList);
           setParticipants(partList);
-          setPendingInvitations([]);
           setServerTotal(tList.length);
           return;
         }
@@ -120,29 +173,47 @@ export function TasksPage() {
           sortBy: (params.get("sortBy") as TaskQuery["sortBy"]) || "UPDATED_AT",
           sortDirection: (params.get("sortDirection") as TaskQuery["sortDirection"]) || "DESC",
         };
-        const [pageData, pList, invitations] = await Promise.all([
-          viewMode === "kanban"
-            ? httpRepository.queryAllTasks(query).then((items) => ({ items, total: items.length }))
-            : httpRepository.queryTasks(query),
-          workspaceRepository.getProjects(),
-          httpRepository.getPendingInvitations(),
-        ]);
-        const visibleParts = await httpRepository.getParticipantsForTasks(pageData.items.map((task) => task.id));
+        const pageData = viewMode === "kanban"
+          ? await httpRepository.queryAllTasks(query, controller.signal).then((items) => ({ items, total: items.length }))
+          : await httpRepository.queryTasks(query, controller.signal);
         if (!live || request !== requestId) return;
         setAllTasks(pageData.items);
-        setProjects(pList);
-        setParticipants(visibleParts);
-        setPendingInvitations(invitations);
+        setParticipants([]);
         setServerTotal(pageData.total);
       } catch (error) {
+        if (isAbortError(error)) return;
         if (live && request === requestId) showToast(error instanceof Error ? error.message : "Không thể tải công việc.", "error");
       } finally {
         if (live && request === requestId) setIsLoading(false);
       }
     };
     void loadData();
-    const unsubscribe = workspaceRepository.subscribe(() => { void loadData(); });
-    return () => { live = false; unsubscribe(); };
+    const unsubscribe = workspaceRepository.subscribe((change) => {
+      if (!isMockMode && change) {
+        if (
+          change.type === "notifications" ||
+          change.type === "settings" ||
+          change.type === "users" ||
+          change.type === "projects" ||
+          change.type === "recurrence" ||
+          change.type === "files"
+        ) {
+          return;
+        }
+        if (change.type === "task-progress") {
+          setAllTasks((prev) => prev.map((t) => (t.id === change.task.id ? { ...t, ...change.task } : t)));
+          return;
+        }
+      }
+      clearTimeout(timer);
+      timer = setTimeout(() => { void loadData(); }, 200);
+    });
+    return () => {
+      live = false;
+      clearTimeout(timer);
+      controller?.abort();
+      unsubscribe();
+    };
   }, [queryKey, currentUser?.id, isLeader, viewMode, typeFilter, showToast]);
 
   useEffect(() => {
@@ -360,12 +431,18 @@ export function TasksPage() {
     }
 
     try {
-      await workspaceRepository.changeTaskStatus(
-        task.id,
-        nextStatus,
-        currentUser.id,
-        `Chuyển trạng thái từ ${task.status} sang ${nextStatus}`
-      );
+      if (!isMockMode && nextStatus === "DONE" && task.type !== "OFFICIAL") {
+        await httpRepository.completeTask(task.id, currentUser.id);
+      } else if (!isMockMode && nextStatus === "CANCELLED") {
+        await httpRepository.cancelTask(task.id, currentUser.id);
+      } else {
+        await workspaceRepository.changeTaskStatus(
+          task.id,
+          nextStatus,
+          currentUser.id,
+          `Chuyển trạng thái từ ${task.status} sang ${nextStatus}`
+        );
+      }
       showToast(`Đã chuyển trạng thái [${task.code}] sang ${nextStatus}`, "success");
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Lỗi chuyển trạng thái", "error");
@@ -430,7 +507,6 @@ export function TasksPage() {
   ).length;
 
   return (
-    <AppShell>
       <div className="space-y-6">
         <Breadcrumb items={[{ label: isLeader ? "Tất cả công việc" : "Công việc của tôi" }]} />
 
@@ -737,6 +813,5 @@ export function TasksPage() {
           </section>
         )}
       </div>
-    </AppShell>
   );
 }

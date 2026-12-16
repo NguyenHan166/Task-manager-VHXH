@@ -8,7 +8,6 @@ import {
   Table2,
   Wrench,
 } from "lucide-react";
-import { AppShell } from "../../components/layout/AppShell";
 import { Breadcrumb, PageHeader } from "../../components/ui";
 
 const utilityApps = [
@@ -48,7 +47,6 @@ const utilityApps = [
 
 export function UtilitiesPage() {
   return (
-    <AppShell>
       <div className="space-y-6">
         <Breadcrumb items={[{ label: "Tiện ích" }]} />
         <PageHeader
@@ -92,6 +90,5 @@ export function UtilitiesPage() {
           </p>
         </div>
       </div>
-    </AppShell>
   );
 }

@@ -8,7 +8,8 @@ import {
   CardTitle,
   useToast,
 } from "../../components/ui";
-import { apiClient } from "../../shared/api-client";
+import { apiClient, isAbortError } from "../../shared/api-client";
+import { useSession } from "../auth/SessionContext";
 
 type EmailStatus = {
   available: boolean;
@@ -18,31 +19,52 @@ type EmailStatus = {
 };
 
 const BASE = "/notifications/email";
+const EMAIL_CACHE_TTL_MS = 30_000;
+const emailStatusCache = new Map<string, { value: EmailStatus; expiresAt: number }>();
 
 export function EmailPreferences() {
+  const { currentUser } = useSession();
+  const userId = currentUser?.id;
   const { showToast } = useToast();
-  const [status, setStatus] = useState<EmailStatus | null>(null);
+  const [status, setStatus] = useState<EmailStatus | null>(() => {
+    if (!userId) return null;
+    const hit = emailStatusCache.get(userId);
+    return hit && hit.expiresAt > Date.now() ? hit.value : null;
+  });
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [loadVersion, reload] = useState(0);
 
   useEffect(() => {
+    if (!userId) return;
+    if (loadVersion === 0) {
+      const hit = emailStatusCache.get(userId);
+      if (hit && hit.expiresAt > Date.now()) {
+        setStatus(hit.value);
+        setLoadError(false);
+        return;
+      }
+    }
+    const controller = new AbortController();
     let active = true;
     void apiClient
-      .request<EmailStatus>(`${BASE}/me`)
+      .request<EmailStatus>(`${BASE}/me`, { signal: controller.signal })
       .then((value) => {
         if (!active) return;
+        emailStatusCache.set(userId, { value, expiresAt: Date.now() + EMAIL_CACHE_TTL_MS });
         setStatus(value);
         setLoadError(false);
       })
-      .catch(() => {
+      .catch((error) => {
+        if (isAbortError(error)) return;
         if (active) setLoadError(true);
       });
     return () => {
       active = false;
+      controller.abort();
     };
-  }, [loadVersion]);
+  }, [loadVersion, userId]);
 
   async function toggle() {
     if (!status) return;
@@ -56,6 +78,7 @@ export function EmailPreferences() {
           body: JSON.stringify({ enabled }),
         },
       );
+      if (userId) emailStatusCache.set(userId, { value, expiresAt: Date.now() + EMAIL_CACHE_TTL_MS });
       setStatus(value);
       showToast(
         enabled ? "Đã bật thông báo email." : "Đã tắt thông báo email.",

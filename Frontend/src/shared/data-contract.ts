@@ -23,7 +23,7 @@ export interface User {
   role?: UserRole;
   status?: UserStatus;
   jobTitle: string;
-  phoneNumber?: string;
+  phoneNumber?: string; // Số Việt Nam dùng để đăng nhập, máy lẻ chỉ dùng để liên hệ.
   department?: string;
   avatarUrl: string | null;
   createdAt: IsoDateTime;
@@ -88,6 +88,8 @@ export interface TaskTreeDetail {
   parentTask: Task | null;
   canCreateSubtask: boolean;
   subtaskAssigneeIds: Id[];
+  files?: FileObject[];
+  fileLinks?: FileLink[];
 }
 
 export interface TaskParticipant {
@@ -283,6 +285,13 @@ export interface FileLink {
   entityId: Id;
 }
 
+export interface FileWithContext extends FileObject {
+  linkId?: Id;
+  entityType?: FileLink["entityType"];
+  entityId?: Id;
+  task?: { id: Id; code: string; title: string } | null;
+}
+
 export interface AppSettings {
   workspaceName: string;
   timezone: "Asia/Ho_Chi_Minh";
@@ -330,6 +339,7 @@ export interface TaskQuery {
   dueFrom?: IsoDateTime;
   dueTo?: IsoDateTime;
   isOverdue?: boolean;
+  activeOnly?: boolean;
   archived?: boolean;
   page: number;
   pageSize: number;

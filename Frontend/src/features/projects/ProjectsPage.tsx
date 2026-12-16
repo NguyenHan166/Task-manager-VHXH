@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, FolderOpen, PlusCircle } from "lucide-react";
-import { AppShell } from "../../components/layout/AppShell";
 import {
   Breadcrumb,
   PageHeader,
@@ -43,7 +42,6 @@ export function ProjectsPage() {
         .includes(search.trim().toLocaleLowerCase("vi")),
   );
   return (
-    <AppShell>
       <div className="space-y-5">
         <Breadcrumb items={[{ label: "Dự án" }]} />
         <PageHeader
@@ -137,6 +135,5 @@ export function ProjectsPage() {
           />
         )}
       </div>
-    </AppShell>
   );
 }

@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { AppShell } from "../../components/layout/AppShell";
 import { useSession } from "../auth/SessionContext";
 import {
   httpRepository,
@@ -123,6 +122,10 @@ export function TaskCreatePage() {
   );
 
   useEffect(() => {
+    if (!isLeader) {
+      setLoadedProjects(true);
+      return;
+    }
     let live = true;
     void workspaceRepository
       .getProjects()
@@ -143,7 +146,7 @@ export function TaskCreatePage() {
     return () => {
       live = false;
     };
-  }, [showToast]);
+  }, [isLeader, showToast]);
 
   const calculateDueAt = (): string => {
     if (dueType === "custom") {
@@ -201,7 +204,7 @@ export function TaskCreatePage() {
   };
 
   const uploadAttachments = async (task: Task) => {
-    for (const file of attachments) {
+    const uploadOne = async (file: File) => {
       const normalized = fileForUpload(file);
       if (isMockMode) {
         const uploaded = await workspaceRepository.uploadMockFile(
@@ -215,8 +218,11 @@ export function TaskCreatePage() {
         setSessionFile(uploaded.id, normalized);
         await workspaceRepository.createFileLink(uploaded.id, "TASK", task.id);
       } else {
-        await httpRepository.uploadFile(normalized, "TASK", task.id);
+        await httpRepository.uploadFile(normalized, "TASK", task.id, { silent: true });
       }
+    };
+    for (let index = 0; index < attachments.length; index += 3) {
+      await Promise.all(attachments.slice(index, index + 3).map(uploadOne));
     }
   };
 
@@ -363,7 +369,6 @@ export function TaskCreatePage() {
 
   if (!isLeader) {
     return (
-      <AppShell>
         <div className="mx-auto max-w-2xl rounded-xl border border-border bg-white p-8 text-center">
           <h1 className="text-lg font-semibold text-text-primary">
             Chỉ Trưởng phòng hoặc Phó phòng mới có thể giao việc
@@ -378,7 +383,6 @@ export function TaskCreatePage() {
             Quay lại danh sách công việc
           </Link>
         </div>
-      </AppShell>
     );
   }
 
@@ -416,7 +420,6 @@ export function TaskCreatePage() {
   };
 
   return (
-    <AppShell>
       <div className="mx-auto max-w-4xl space-y-6">
         <Breadcrumb
           items={[
@@ -833,6 +836,5 @@ export function TaskCreatePage() {
           </CardContent>
         </Card>
       </div>
-    </AppShell>
   );
 }

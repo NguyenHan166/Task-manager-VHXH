@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { AppShell } from "../../components/layout/AppShell";
 import {
   Breadcrumb,
   Button,
@@ -39,6 +38,8 @@ export function ArchivedTasksPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const trimmedSearch = search.trim();
+
   useEffect(() => {
     let live = true;
     const timer = window.setTimeout(async () => {
@@ -52,7 +53,7 @@ export function ArchivedTasksPage() {
         const next = await taskService.queryTasks(
           {
             archived: true,
-            search: search.trim() || undefined,
+            search: trimmedSearch || undefined,
             page,
             pageSize,
             sortBy: "UPDATED_AT",
@@ -66,18 +67,17 @@ export function ArchivedTasksPage() {
       } finally {
         if (live) setIsLoading(false);
       }
-    }, search ? 220 : 0);
+    }, trimmedSearch ? 220 : 0);
 
     return () => {
       live = false;
       window.clearTimeout(timer);
     };
-  }, [currentUser, page, pageSize, retryCount, search]);
+  }, [currentUser?.id, page, pageSize, retryCount, trimmedSearch]);
 
   const totalPages = Math.max(1, Math.ceil(result.total / pageSize));
 
   return (
-    <AppShell>
       <div className="mx-auto max-w-6xl space-y-5 pb-8">
         <Breadcrumb
           items={[
@@ -268,6 +268,5 @@ export function ArchivedTasksPage() {
           )}
         </section>
       </div>
-    </AppShell>
   );
 }

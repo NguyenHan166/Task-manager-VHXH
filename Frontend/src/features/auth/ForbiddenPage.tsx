@@ -1,5 +1,4 @@
 import { Link, useNavigate } from "react-router-dom";
-import { AppShell } from "../../components/layout/AppShell";
 import { Button, Card, CardContent } from "../../components/ui";
 import { ShieldAlert, ArrowLeft, Home, UserCheck } from "lucide-react";
 import { useSession } from "./SessionContext";
@@ -16,7 +15,7 @@ export function ForbiddenPage({
   backUrl = "/dashboard",
 }: ForbiddenPageProps) {
   const navigate = useNavigate();
-  const { currentUser, isManager, switchUser } = useSession();
+  const { currentUser, isManager, switchUser, isMockMode } = useSession();
 
   const roleText =
     currentUser?.role === "SYSTEM_ADMIN"
@@ -37,7 +36,6 @@ export function ForbiddenPage({
       : "text-blue-700";
 
   return (
-    <AppShell>
       <div className="py-12 sm:py-20 flex items-center justify-center">
         <Card className="max-w-lg w-full text-center border-red-200/80 shadow-lg">
           <CardContent className="p-8 sm:p-10 space-y-5">
@@ -99,7 +97,7 @@ export function ForbiddenPage({
               </Link>
             </div>
 
-            {!isManager && (
+            {isMockMode && !isManager && (
               <div className="pt-2">
                 <button
                   onClick={() => switchUser("u01")}
@@ -112,6 +110,5 @@ export function ForbiddenPage({
           </CardContent>
         </Card>
       </div>
-    </AppShell>
   );
 }

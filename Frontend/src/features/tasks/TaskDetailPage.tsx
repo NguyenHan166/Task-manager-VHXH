@@ -1,6 +1,5 @@
 import React, { useEffect, useState, useMemo, useRef } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
-import { AppShell } from "../../components/layout/AppShell";
 import { useSession } from "../auth/SessionContext";
 import { workspaceRepository, httpRepository, isMockMode } from "../../shared/repository";
 import { ApiError } from "../../shared/api-client";
@@ -120,7 +119,7 @@ export function TaskDetailPage() {
 
 function TaskDetail({ id }: { id?: string }) {
   const navigate = useNavigate();
-  const { currentUser, isLeader, isManager } = useSession();
+  const { currentUser, isLeader, isManager, users: sessionUsers } = useSession();
   const { showToast } = useToast();
   const [downloadingFileId, setDownloadingFileId] = useState<string | null>(null);
   const [previewFile, setPreviewFile] = useState<FileObject | null>(null);
@@ -247,11 +246,15 @@ function TaskDetail({ id }: { id?: string }) {
     let pending: RepositoryChange | "full" | null = null;
     let visibleTask: Task | null = null;
     let eventIds = new Set<string>();
+    let subtaskIds = new Set<string>();
 
     const showTask = (next: Task | null) => {
       visibleTask = next;
       setTask(next);
-      if (!next) eventIds.clear();
+      if (!next) {
+        eventIds.clear();
+        subtaskIds.clear();
+      }
     };
 
     const showEvents = (next: TaskEvent[]) => {
@@ -285,34 +288,62 @@ function TaskDetail({ id }: { id?: string }) {
       const result = detail === undefined ? await readTask() : detail;
       if (!result || !active) return;
       const { foundTask, parts } = result;
+      subtaskIds = new Set(result.subtasks.map((sub) => sub.id));
+      const isOfficial = foundTask.type === "OFFICIAL";
+      const reuseUsers = !isMockMode && (isLeader || isManager) && sessionUsers.length > 0;
+
       const [
         allUsers, allEvents, taskComments, taskSubs, taskApps,
-        taskDeadlines, taskAssignees, allFiles, taskProject,
+        taskDeadlines, taskAssignees, taskProject,
       ] = await Promise.all([
-        workspaceRepository.getUsers(),
+        reuseUsers ? Promise.resolve(sessionUsers) : workspaceRepository.getUsers(),
         workspaceRepository.getEvents(taskId),
         workspaceRepository.getComments(taskId),
-        workspaceRepository.getSubmissions(taskId),
-        workspaceRepository.getApprovals(taskId),
-        workspaceRepository.getDeadlineRequests(taskId),
-        workspaceRepository.getAssigneeRequests(taskId),
-        workspaceRepository.getFiles(),
+        isOfficial ? workspaceRepository.getSubmissions(taskId, foundTask.type) : Promise.resolve([]),
+        isOfficial ? workspaceRepository.getApprovals(taskId, foundTask.type) : Promise.resolve([]),
+        isOfficial ? workspaceRepository.getDeadlineRequests(taskId) : Promise.resolve([]),
+        isOfficial ? workspaceRepository.getAssigneeRequests(taskId) : Promise.resolve([]),
         foundTask.projectId ? workspaceRepository.getProjectById(foundTask.projectId) : null,
       ]);
       if (!active) return;
 
-      const [taskLinks, submissionLinkGroups, commentLinkGroups] = await Promise.all([
-        workspaceRepository.getFileLinks("TASK", taskId),
-        Promise.all(taskSubs.map((submission) => workspaceRepository.getFileLinks("SUBMISSION", submission.id))),
-        Promise.all(taskComments.map((comment) => workspaceRepository.getFileLinks("COMMENT", comment.id))),
-      ]);
-      if (!active) return;
-
-      const linkedFileIds = new Set([...taskLinks, ...submissionLinkGroups.flat()].map((link) => link.fileId));
+      let taskScopedFiles: FileObject[] = [];
       const commentFilesById: Record<string, FileObject[]> = {};
-      for (const [index, comment] of taskComments.entries()) {
-        const fileIds = new Set(commentLinkGroups[index].map((link) => link.fileId));
-        commentFilesById[comment.id] = allFiles.filter((file) => fileIds.has(file.id));
+
+      if (!isMockMode && Array.isArray(result.files) && Array.isArray(result.fileLinks)) {
+        const fileById = new Map(result.files.map((file) => [file.id, file]));
+        const taskAndSubFileIds = new Set<string>();
+        for (const link of result.fileLinks) {
+          if (link.entityType === "TASK" || link.entityType === "SUBMISSION") {
+            taskAndSubFileIds.add(link.fileId);
+          } else if (link.entityType === "COMMENT") {
+            const file = fileById.get(link.fileId);
+            if (file) {
+              (commentFilesById[link.entityId] ??= []).push(file);
+            }
+          }
+        }
+        for (const sub of taskSubs) {
+          for (const fileId of sub.fileIds ?? []) {
+            taskAndSubFileIds.add(fileId);
+          }
+        }
+        taskScopedFiles = Array.from(fileById.values()).filter((file) => taskAndSubFileIds.has(file.id));
+      } else {
+        const [allFiles, taskLinks, submissionLinkGroups, commentLinkGroups] = await Promise.all([
+          workspaceRepository.getFiles(),
+          workspaceRepository.getFileLinks("TASK", taskId),
+          Promise.all(taskSubs.map((submission) => workspaceRepository.getFileLinks("SUBMISSION", submission.id))),
+          Promise.all(taskComments.map((comment) => workspaceRepository.getFileLinks("COMMENT", comment.id))),
+        ]);
+        if (!active) return;
+
+        const linkedFileIds = new Set([...taskLinks, ...submissionLinkGroups.flat()].map((link) => link.fileId));
+        for (const [index, comment] of taskComments.entries()) {
+          const fileIds = new Set(commentLinkGroups[index].map((link) => link.fileId));
+          commentFilesById[comment.id] = allFiles.filter((file) => fileIds.has(file.id));
+        }
+        taskScopedFiles = allFiles.filter((file) => linkedFileIds.has(file.id));
       }
 
       showTask(foundTask);
@@ -329,7 +360,7 @@ function TaskDetail({ id }: { id?: string }) {
       setCanCreateSubtask(result.canCreateSubtask);
       setSubtaskAssigneeIds(result.subtaskAssigneeIds);
       setProject(taskProject);
-      setFiles(allFiles.filter((file) => linkedFileIds.has(file.id)));
+      setFiles(taskScopedFiles);
       setCommentAttachments(commentFilesById);
     };
 
@@ -349,7 +380,9 @@ function TaskDetail({ id }: { id?: string }) {
         return;
       }
 
+      if (change.type !== "task-updated") return loadAll();
       const { update } = change;
+      if (update.entityId !== taskId) return loadAll();
       if (!update.progressOnly) return loadAll();
       if (eventIds.has(update.eventId) && update.version === currentVersion) return;
       if (
@@ -392,16 +425,33 @@ function TaskDetail({ id }: { id?: string }) {
 
     const requestRefresh = (change?: RepositoryChange) => {
       if (!active) return;
-      if (change?.type === "task-progress" && change.task.id !== taskId) return;
-      if (change?.type === "task-updated") {
-        const { update } = change;
-        if (update.entityId !== taskId) return;
-        if (update.progressOnly && update.version === visibleTask?.version && eventIds.has(update.eventId)) return;
+      if (change) {
         if (
-          update.progressOnly && pending && pending !== "full" &&
-          pending.type === "task-updated" && pending.update.progressOnly &&
-          pending.update.version === update.version
-        ) return;
+          change.type === "notifications" ||
+          change.type === "settings" ||
+          change.type === "users" ||
+          change.type === "projects" ||
+          change.type === "recurrence"
+        ) {
+          return;
+        }
+        if (change.type === "task-mutated" && change.taskId && change.taskId !== taskId && !subtaskIds.has(change.taskId)) {
+          return;
+        }
+        if (change.type === "files" && change.taskId && change.taskId !== taskId) {
+          return;
+        }
+        if (change.type === "task-progress" && change.task.id !== taskId) return;
+        if (change.type === "task-updated") {
+          const { update } = change;
+          if (update.entityId !== taskId && !subtaskIds.has(update.entityId)) return;
+          if (update.progressOnly && update.version === visibleTask?.version && eventIds.has(update.eventId)) return;
+          if (
+            update.progressOnly && pending && pending !== "full" &&
+            pending.type === "task-updated" && pending.update.progressOnly &&
+            pending.update.version === update.version
+          ) return;
+        }
       }
       pending = pending === null && change ? change : "full";
       if (!running) void drain();
@@ -448,13 +498,15 @@ function TaskDetail({ id }: { id?: string }) {
       const createdComment = await workspaceRepository.addComment(task.id, commentBody.trim(), currentUser.id);
       setCommentBody("");
       const failedFiles: string[] = [];
-      for (const file of commentFiles) {
+      let uploadedCount = 0;
+      const uploadOneCommentFile = async (file: File) => {
         try {
           const validation = validateSelectedFile(file);
           if (!validation.valid) throw new Error(validation.error || "Tệp không hợp lệ.");
           const uploaded = isMockMode
             ? await workspaceRepository.uploadMockFile({ originalName: file.name, mimeType: file.type || "application/octet-stream", sizeBytes: file.size }, currentUser.id)
-            : await httpRepository.uploadFile(file, "COMMENT", createdComment.id);
+            : await httpRepository.uploadFile(file, "COMMENT", createdComment.id, { silent: true });
+          uploadedCount += 1;
           if (isMockMode) {
             setSessionFile(uploaded.id, file);
             await workspaceRepository.createFileLink(uploaded.id, "COMMENT", createdComment.id);
@@ -462,6 +514,12 @@ function TaskDetail({ id }: { id?: string }) {
         } catch (error) {
           failedFiles.push(`${file.name}: ${error instanceof Error ? error.message : "Không tải được tệp"}`);
         }
+      };
+      for (let index = 0; index < commentFiles.length; index += 3) {
+        await Promise.all(commentFiles.slice(index, index + 3).map(uploadOneCommentFile));
+      }
+      if (!isMockMode && uploadedCount > 0) {
+        httpRepository.notifyDataChanged({ type: "files", taskId: task.id });
       }
       setCommentFiles([]);
       if (failedFiles.length > 0) {
@@ -572,21 +630,22 @@ function TaskDetail({ id }: { id?: string }) {
         jpeg: "image/jpeg",
       };
 
-      for (const f of submissionFiles) {
+      const uploadSubmissionFile = async (f: File): Promise<string> => {
         const uploadedId = uploadedSubmissionFiles.current.get(f);
-        if (uploadedId) {
-          uploadedFileIds.push(uploadedId);
-          continue;
-        }
+        if (uploadedId) return uploadedId;
         const ext = f.name.split(".").pop()?.toLowerCase() || "";
         const mimeType = f.type || mimeMap[ext] || "application/octet-stream";
         const actualFile = f.type ? f : new File([f], f.name, { type: mimeType });
         const uploaded = isMockMode
           ? await workspaceRepository.uploadMockFile({ originalName: f.name, mimeType, sizeBytes: f.size }, currentUser.id)
-          : await httpRepository.uploadFile(actualFile, "TASK", task.id);
+          : await httpRepository.uploadFile(actualFile, "TASK", task.id, { silent: true });
         if (isMockMode) setSessionFile(uploaded.id, f);
         uploadedSubmissionFiles.current.set(f, uploaded.id);
-        uploadedFileIds.push(uploaded.id);
+        return uploaded.id;
+      };
+      for (let index = 0; index < submissionFiles.length; index += 3) {
+        const batchIds = await Promise.all(submissionFiles.slice(index, index + 3).map(uploadSubmissionFile));
+        uploadedFileIds.push(...batchIds);
       }
 
       await workspaceRepository.addSubmission(
@@ -632,7 +691,8 @@ function TaskDetail({ id }: { id?: string }) {
         review.submission.id,
         review.decision,
         reviewReason.trim() || null,
-        currentUser.id
+        currentUser.id,
+        task.id,
       );
       setReview(null);
       showToast(
@@ -657,7 +717,12 @@ function TaskDetail({ id }: { id?: string }) {
     if (!task || !currentUser) return;
     setIsSubmittingAction(true);
     try {
-      await workspaceRepository.withdrawSubmission(task.id, currentUser.id, withdrawReason);
+      const pendingSubId = submissions.find((item) => item.status === "PENDING")?.id;
+      if (isMockMode) {
+        await workspaceRepository.withdrawSubmission(task.id, currentUser.id, withdrawReason);
+      } else {
+        await httpRepository.withdrawSubmission(task.id, currentUser.id, withdrawReason, pendingSubId);
+      }
       setShowWithdrawModal(false);
       setWithdrawReason("");
       showToast("Đã thu hồi báo cáo kết quả. Công việc chuyển về Đang làm.", "success");
@@ -829,7 +894,8 @@ function TaskDetail({ id }: { id?: string }) {
           decision: activeDecideDeadline.decision,
           reason: decideDeadlineReason.trim() || null,
         },
-        currentUser.id
+        currentUser.id,
+        activeDecideDeadline.req.taskId,
       );
       showToast(
         activeDecideDeadline.decision === "APPROVED"
@@ -857,7 +923,8 @@ function TaskDetail({ id }: { id?: string }) {
           decision: activeDecideAssignee.decision,
           reason: decideAssigneeReason.trim() || null,
         },
-        currentUser.id
+        currentUser.id,
+        activeDecideAssignee.req.taskId,
       );
       showToast(
         activeDecideAssignee.decision === "APPROVED"
@@ -982,12 +1049,16 @@ function TaskDetail({ id }: { id?: string }) {
     if (!currentUser || !task) return;
     try {
       setIsSubmittingAction(true);
-      await workspaceRepository.changeTaskStatus(
-        task.id,
-        "DONE",
-        currentUser.id,
-        "Người được giao xác nhận hoàn tất công việc"
-      );
+      if (isMockMode) {
+        await workspaceRepository.changeTaskStatus(
+          task.id,
+          "DONE",
+          currentUser.id,
+          "Người được giao xác nhận hoàn tất công việc"
+        );
+      } else {
+        await httpRepository.completeTask(task.id, currentUser.id);
+      }
       showToast(`Đã hoàn tất công việc [${task.code}]`, "success");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Thao tác thất bại";
@@ -1079,7 +1150,6 @@ function TaskDetail({ id }: { id?: string }) {
   // Loading skeleton
   if (isLoading) {
     return (
-      <AppShell>
         <div className="space-y-6">
           <div className="h-6 w-48 bg-slate-200 rounded animate-pulse" />
           <div className="h-16 w-full bg-slate-200 rounded animate-pulse" />
@@ -1088,26 +1158,22 @@ function TaskDetail({ id }: { id?: string }) {
             <div className="lg:col-span-4 h-96 bg-slate-200 rounded animate-pulse" />
           </div>
         </div>
-      </AppShell>
     );
   }
 
   if (loadError && !task) {
     return (
-      <AppShell>
         <div role="alert" className="space-y-3 py-12 text-center">
           <h2 className="font-semibold">Không thể tải công việc</h2>
           <p className="text-sm text-text-secondary">{loadError}</p>
           <Button variant="outline" onClick={() => retryLoad.current()}>Thử lại</Button>
         </div>
-      </AppShell>
     );
   }
 
   // 404 Not Found state
   if (!task) {
     return (
-      <AppShell>
         <div className="text-center py-20 space-y-4 max-w-md mx-auto">
           <div className="w-14 h-14 rounded-full bg-slate-100 flex items-center justify-center mx-auto text-text-muted">
             <FileText className="w-7 h-7" />
@@ -1124,7 +1190,6 @@ function TaskDetail({ id }: { id?: string }) {
             </Link>
           </div>
         </div>
-      </AppShell>
     );
   }
 
@@ -1173,7 +1238,6 @@ function TaskDetail({ id }: { id?: string }) {
   const pendingAssignee = assigneeRequests.find((r) => r.status === "PENDING");
 
   return (
-    <AppShell>
       <div className="space-y-6">
         {/* Breadcrumb */}
         <Breadcrumb
@@ -3080,6 +3144,5 @@ function TaskDetail({ id }: { id?: string }) {
           />
         )}
       </div>
-    </AppShell>
   );
 }

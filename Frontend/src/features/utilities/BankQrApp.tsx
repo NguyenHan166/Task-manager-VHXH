@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FocusEvent, FormEvent, KeyboardEvent } from "react";
 import { Building2, CheckCircle2, Download, ExternalLink, Landmark, QrCode, RefreshCcw, Search } from "lucide-react";
 import { Button, Card, CardContent } from "../../components/ui";
@@ -7,6 +7,38 @@ import { downloadBlob, safeFileBaseName } from "./utility-helpers";
 
 const BANKS_API = "https://api.vietqr.io/v2/banks";
 const VIETQR_IMAGE_BASE = "https://img.vietqr.io/image";
+const BANKS_STORAGE_KEY = "hantask_vietqr_banks_v1";
+const BANKS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+let memoryBanksCache: { items: VietQrBank[]; expiresAt: number } | null = null;
+
+function readCachedBanks(): VietQrBank[] | null {
+  if (memoryBanksCache && memoryBanksCache.expiresAt > Date.now()) {
+    return memoryBanksCache.items;
+  }
+  try {
+    const raw = localStorage.getItem(BANKS_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { items?: VietQrBank[]; expiresAt?: number };
+    if (Array.isArray(parsed.items) && parsed.items.length > 0 && typeof parsed.expiresAt === "number" && parsed.expiresAt > Date.now()) {
+      memoryBanksCache = { items: parsed.items, expiresAt: parsed.expiresAt };
+      return parsed.items;
+    }
+  } catch {
+    // Ignore storage parse/access errors
+  }
+  return null;
+}
+
+function writeCachedBanks(items: VietQrBank[]) {
+  const entry = { items, expiresAt: Date.now() + BANKS_CACHE_TTL_MS };
+  memoryBanksCache = entry;
+  try {
+    localStorage.setItem(BANKS_STORAGE_KEY, JSON.stringify(entry));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 type VietQrBank = {
   id: number;
@@ -58,6 +90,7 @@ export function BankQrApp() {
   const [imageError, setImageError] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const banksAbortRef = useRef<AbortController | null>(null);
 
   const selectedBank = useMemo(() => banks.find((bank) => bank.code === bankCode), [banks, bankCode]);
   const filteredBanks = useMemo(() => {
@@ -102,11 +135,23 @@ export function BankQrApp() {
     setNotice("");
   };
 
-  const loadBanks = async (signal?: AbortSignal) => {
+  const loadBanks = async (force = false) => {
+    if (!force) {
+      const cached = readCachedBanks();
+      if (cached) {
+        setBanks(cached);
+        setBankCode((current) => current || cached[0]?.code || "");
+        setIsLoadingBanks(false);
+        return;
+      }
+    }
+    banksAbortRef.current?.abort();
+    const controller = new AbortController();
+    banksAbortRef.current = controller;
     setIsLoadingBanks(true);
     setBankLoadError("");
     try {
-      const response = await fetch(BANKS_API, { signal });
+      const response = await fetch(BANKS_API, { signal: controller.signal });
       if (!response.ok) throw new Error(`Danh sách ngân hàng phản hồi HTTP ${response.status}.`);
       const payload = await response.json() as VietQrBanksResponse;
       if (payload.code && payload.code !== "00") throw new Error(payload.desc || "Không tải được danh sách ngân hàng.");
@@ -114,20 +159,22 @@ export function BankQrApp() {
       const supported = payload.data
         .filter((bank) => bank.transferSupported !== 0)
         .sort((a, b) => a.shortName.localeCompare(b.shortName, "vi"));
+      writeCachedBanks(supported);
       setBanks(supported);
       setBankCode((current) => current || supported[0]?.code || "");
     } catch (loadError) {
       if (loadError instanceof DOMException && loadError.name === "AbortError") return;
       setBankLoadError(loadError instanceof Error ? loadError.message : "Không thể tải ngân hàng.");
     } finally {
-      if (!signal?.aborted) setIsLoadingBanks(false);
+      if (!controller.signal.aborted) setIsLoadingBanks(false);
     }
   };
 
   useEffect(() => {
-    const controller = new AbortController();
-    void loadBanks(controller.signal);
-    return () => controller.abort();
+    void loadBanks(false);
+    return () => {
+      banksAbortRef.current?.abort();
+    };
   }, []);
 
   const handleGenerate = (event: FormEvent<HTMLFormElement>) => {
@@ -189,7 +236,7 @@ export function BankQrApp() {
                   <h2 className="font-semibold text-text-primary">Thông tin nhận tiền</h2>
                   <p className="mt-1 text-sm text-text-secondary">Các trường có dấu * là bắt buộc.</p>
                 </div>
-                <Button type="button" variant="outline" size="sm" onClick={() => void loadBanks()} isLoading={isLoadingBanks} className="gap-1.5">
+                <Button type="button" variant="outline" size="sm" onClick={() => void loadBanks(true)} isLoading={isLoadingBanks} className="gap-1.5">
                   <RefreshCcw className="h-3.5 w-3.5" /> Tải ngân hàng
                 </Button>
               </div>

@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useSession } from "./SessionContext";
+import { ApiError } from "../../shared/api-client";
 import { Button, UserAvatar } from "../../components/ui";
 import {
   Shield,
@@ -19,7 +20,7 @@ export function LoginPage() {
   const { users, currentUser, switchUser, isLoading, isMockMode, login, error: sessionError } = useSession();
   const [selectedUserId, setSelectedUserId] = useState<string>(currentUser?.id || "u01");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const passwordAction = showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu";
@@ -60,10 +61,12 @@ export function LoginPage() {
     setIsSubmitting(true);
     setLoginError("");
     try {
-      await login(email, password);
+      await login(identifier.trim(), password);
       navigate(destination, { replace: true });
     } catch (error) {
-      setLoginError(error instanceof Error ? error.message : "Không thể đăng nhập.");
+      setLoginError(error instanceof ApiError && error.fieldErrors?.email
+        ? "Vui lòng nhập email hoặc số điện thoại hợp lệ."
+        : error instanceof Error ? error.message : "Không thể đăng nhập.");
     } finally {
       setIsSubmitting(false);
     }
@@ -87,8 +90,8 @@ export function LoginPage() {
           )}
           <form onSubmit={handleApiLogin} className="space-y-4">
             <label className="block text-sm font-medium text-text-primary">
-              Tài khoản hoặc email
-              <input autoComplete="username" type="text" required placeholder="admin hoặc email công vụ" value={email} onChange={(event) => setEmail(event.target.value)} className="mt-1 h-10 w-full rounded-btn border border-border bg-surface px-3 outline-none focus:ring-2 focus:ring-brand-700" />
+              Email hoặc số điện thoại
+              <input autoComplete="username" autoCapitalize="none" spellCheck={false} type="text" required placeholder="Email công vụ hoặc số điện thoại" value={identifier} onChange={(event) => setIdentifier(event.target.value)} className="mt-1 h-10 w-full rounded-btn border border-border bg-surface px-3 outline-none focus:ring-2 focus:ring-brand-700" />
             </label>
             <div className="text-sm font-medium text-text-primary">
               <label htmlFor="login-password" className="block">Mật khẩu</label>
@@ -121,6 +124,7 @@ export function LoginPage() {
               Đăng nhập
             </Button>
           </form>
+          <p className="mt-5 text-center text-xs text-text-muted">Dùng số điện thoại trong hồ sơ, bắt đầu bằng 0 hoặc +84.</p>
         </main>
       </div>
     );

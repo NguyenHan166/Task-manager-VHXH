@@ -1,8 +1,8 @@
 import { useState, useEffect, useMemo } from "react";
 import { Link } from "react-router-dom";
-import { AppShell } from "../../components/layout/AppShell";
 import { useSession } from "../auth/SessionContext";
-import { workspaceRepository } from "../../shared/repository";
+import { workspaceRepository, httpRepository, isMockMode } from "../../shared/repository";
+import { isAbortError } from "../../shared/api-client";
 import { canSeeTask, isTaskOverdue } from "../../shared/data-contract";
 import type { Task, TaskParticipant } from "../../shared/data-contract";
 import {
@@ -29,6 +29,44 @@ import {
 type CalendarViewMode = "MONTH" | "WEEK" | "DAY" | "AGENDA";
 type CalendarScope = "OWNED" | "COLLABORATING" | "ALL";
 
+function vnDayStartIso(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return new Date(`${year}-${month}-${day}T00:00:00.000+07:00`).toISOString();
+}
+
+function getCalendarWindow(viewMode: CalendarViewMode, currentDate: Date): { from: string; to: string } {
+  if (viewMode === "MONTH") {
+    const firstDay = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
+    const startOffset = (firstDay.getDay() + 6) % 7;
+    const gridStart = new Date(firstDay);
+    gridStart.setDate(firstDay.getDate() - startOffset);
+    const gridEnd = new Date(gridStart);
+    gridEnd.setDate(gridStart.getDate() + 42);
+    return { from: vnDayStartIso(gridStart), to: vnDayStartIso(gridEnd) };
+  }
+  if (viewMode === "WEEK") {
+    const day = currentDate.getDay();
+    const diff = currentDate.getDate() - day + (day === 0 ? -6 : 1);
+    const monday = new Date(currentDate);
+    monday.setDate(diff);
+    const nextMonday = new Date(monday);
+    nextMonday.setDate(monday.getDate() + 7);
+    return { from: vnDayStartIso(monday), to: vnDayStartIso(nextMonday) };
+  }
+  if (viewMode === "DAY") {
+    const nextDay = new Date(currentDate);
+    nextDay.setDate(currentDate.getDate() + 1);
+    return { from: vnDayStartIso(currentDate), to: vnDayStartIso(nextDay) };
+  }
+  const fromDate = new Date(currentDate);
+  fromDate.setDate(currentDate.getDate() - 14);
+  const toDate = new Date(currentDate);
+  toDate.setDate(currentDate.getDate() + 75);
+  return { from: vnDayStartIso(fromDate), to: vnDayStartIso(toDate) };
+}
+
 export function CalendarPage() {
   const { currentUser, isLeader, users } = useSession();
 
@@ -41,33 +79,87 @@ export function CalendarPage() {
   const [currentDate, setCurrentDate] = useState(() => new Date());
   const [selectedMobileDate, setSelectedMobileDate] = useState<Date>(() => new Date());
 
-  const loadData = async () => {
-    try {
-      const [tList, pList] = await Promise.all([
-        workspaceRepository.getTasks(),
-        workspaceRepository.getParticipants(),
-      ]);
-      setTasks(tList);
-      setParticipants(pList);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const calendarWindow = useMemo(
+    () => getCalendarWindow(viewMode, currentDate),
+    [viewMode, currentDate],
+  );
 
   useEffect(() => {
-    loadData();
-    const unsub = workspaceRepository.subscribe(loadData);
-    return unsub;
-  }, []);
+    let active = true;
+    let requestId = 0;
+    let controller: AbortController | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const loadData = async () => {
+      controller?.abort();
+      controller = new AbortController();
+      const seq = ++requestId;
+      try {
+        if (isMockMode) {
+          const [tList, pList] = await Promise.all([
+            workspaceRepository.getTasks(),
+            workspaceRepository.getParticipants(),
+          ]);
+          if (!active || seq !== requestId) return;
+          setTasks(tList);
+          setParticipants(pList);
+        } else {
+          const tList = await httpRepository.getCalendarTasks(
+            calendarWindow.from,
+            calendarWindow.to,
+            controller.signal,
+          );
+          if (!active || seq !== requestId) return;
+          const pList =
+            scope === "COLLABORATING" && tList.length > 0
+              ? await httpRepository.getParticipantsForTasks(
+                  tList.map((task) => task.id),
+                  controller.signal,
+                )
+              : [];
+          if (!active || seq !== requestId) return;
+          setTasks(tList);
+          setParticipants(pList);
+        }
+      } catch (error) {
+        if (isAbortError(error)) return;
+      } finally {
+        if (active && seq === requestId) setIsLoading(false);
+      }
+    };
+
+    setIsLoading(true);
+    void loadData();
+    const unsub = workspaceRepository.subscribe((change) => {
+      if (
+        !isMockMode &&
+        change &&
+        change.type !== "task-mutated" &&
+        change.type !== "task-updated" &&
+        change.type !== "reconnect"
+      ) {
+        return;
+      }
+      clearTimeout(timer);
+      timer = setTimeout(() => { void loadData(); }, 200);
+    });
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller?.abort();
+      unsub();
+    };
+  }, [calendarWindow.from, calendarWindow.to, scope]);
 
   // Filter tasks with valid dueAt and permission
   const calendarTasks = useMemo(() => {
     if (!currentUser) return [];
 
-    // Filter by permission first and MUST have dueAt
-    let filtered = tasks
-      .filter((t) => !!t.dueAt)
-      .filter((t) => canSeeTask(t, currentUser, participants));
+    // Filter by permission first and MUST have dueAt (API /calendar already enforces ACL)
+    let filtered = tasks.filter((t) => !!t.dueAt);
+    if (isMockMode) {
+      filtered = filtered.filter((t) => canSeeTask(t, currentUser, participants));
+    }
 
     // Filter by scope
     if (scope === "OWNED") {
@@ -249,7 +341,6 @@ export function CalendarPage() {
   };
 
   return (
-    <AppShell>
       <div className="space-y-6">
         <Breadcrumb items={[{ label: "Lịch công việc" }]} />
 
@@ -1024,6 +1115,5 @@ export function CalendarPage() {
           </div>
         )}
       </div>
-    </AppShell>
   );
 }

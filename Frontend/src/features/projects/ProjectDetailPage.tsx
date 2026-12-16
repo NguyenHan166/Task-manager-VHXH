@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
 import { useParams, Link } from "react-router-dom";
-import { AppShell } from "../../components/layout/AppShell";
 import { useSession } from "../auth/SessionContext";
 import { isTaskOverdue } from "../../shared/data-contract";
 import { isTaskDueSoon } from "../tasks/task-selectors";
@@ -64,7 +63,7 @@ export function ProjectDetailPage() {
   const load = useCallback(
     () =>
       currentUser && id ? loadProjects(currentUser, id) : Promise.resolve([]),
-    [currentUser, id],
+    [currentUser?.id, id],
   );
   const summary = useProjectData(key, load, "summary", id);
   const project = summary.data?.[0];
@@ -78,7 +77,7 @@ export function ProjectDetailPage() {
       pageSize: PAGE_SIZE,
       search,
     });
-  }, [currentUser, id, statusFilter, assignee, search, page]);
+  }, [currentUser?.id, id, statusFilter, assignee, search, page]);
   const work = useProjectData(
     JSON.stringify([key, statusFilter, assignee, search, page]),
     getTasks,
@@ -104,24 +103,20 @@ export function ProjectDetailPage() {
   };
 
   if (!project || !currentUser)
-    return (
-      <AppShell>
-        {summary.failed ? (
-          <LoadError retry={summary.retry} />
-        ) : !summary.data ? (
-          <p role="status">Đang tải dự án…</p>
-        ) : (
-          <div className="space-y-4">
-            <p>Dự án không tồn tại hoặc bạn không còn quyền truy cập.</p>
-            <Link
-              to="/projects"
-              className="font-semibold text-brand-700 underline"
-            >
-              Về danh sách dự án
-            </Link>
-          </div>
-        )}
-      </AppShell>
+    return summary.failed ? (
+      <LoadError retry={summary.retry} />
+    ) : !summary.data ? (
+      <p role="status">Đang tải dự án…</p>
+    ) : (
+      <div className="space-y-4">
+        <p>Dự án không tồn tại hoặc bạn không còn quyền truy cập.</p>
+        <Link
+          to="/projects"
+          className="font-semibold text-brand-700 underline"
+        >
+          Về danh sách dự án
+        </Link>
+      </div>
     );
   const canEdit = isManager || (isLeader && currentUser.id === project.ownerId);
   const owner = users.find((u) => u.id === project.ownerId);
@@ -210,7 +205,6 @@ export function ProjectDetailPage() {
   ];
 
   return (
-    <AppShell>
       <div className="space-y-6">
         <Breadcrumb
           items={[
@@ -497,6 +491,5 @@ export function ProjectDetailPage() {
           />
         )}
       </div>
-    </AppShell>
   );
 }

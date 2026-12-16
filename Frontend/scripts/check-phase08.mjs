@@ -195,6 +195,7 @@ async function run() {
   // Set up twelve distinct staff accounts and assigned tasks through the real FE adapter.
   await login("u01");
   const loadPassword = "Phase08-Load-Check-2030!";
+  const phone = "09" + Date.now().toString().slice(-8);
   const loadUsers = [];
   const loadSessions = [];
   const loadDueAt = "2030-01-15T02:00:00.000Z";
@@ -203,6 +204,7 @@ async function run() {
     const created = await httpRepository.createUser({
       email,
       displayName: `Phase 08 Load ${index}`,
+      ...(index === 1 ? { phoneNumber: "+84" + phone.slice(1) } : {}),
       jobTitle: "Acceptance workload",
       role: "STAFF",
       initialPassword: loadPassword,
@@ -227,7 +229,8 @@ async function run() {
     check(task.status === "TODO", "Load task is published");
   }
   for (const user of loadUsers) {
-    const session = await apiClient.login(user.email, loadPassword);
+    const session = await apiClient.login(user === loadUsers[0] ? phone : user.email, loadPassword);
+    check(session.user.id === user.id, "Email or phone resolves to the created account");
     loadSessions.push({ user, token: session.accessToken });
   }
   const concurrentP95 = await runConcurrentScenario(loadSessions, loadDueAt);
@@ -294,9 +297,14 @@ async function run() {
     details: "Bản nộp cuối",
     fileIds: [],
   }, staffA.user.id);
-  await login("u01");
-  const approved = await httpRepository.decideApproval(finalSubmission.id, "APPROVED", null, "");
-  check(approved.decision === "APPROVED", "Manager approval is committed");
+  const otherLeader = await login("u01");
+  await expectApiError(
+    () => httpRepository.decideApproval(finalSubmission.id, "APPROVED", null, otherLeader.user.id, task.id),
+    "FORBIDDEN", 403, "Manager cannot approve another leader's assignment",
+  );
+  await login("u06");
+  const approved = await httpRepository.decideApproval(finalSubmission.id, "APPROVED", null, deputy.user.id, task.id);
+  check(approved.decision === "APPROVED" && approved.decidedById === deputy.user.id, "Assigning deputy approves the resubmitted report");
 
   const detail = await httpRepository.getTaskDetail(task.id);
   check(detail.task?.status === "DONE", "Task detail shows the approved state");
@@ -310,6 +318,7 @@ async function run() {
   const approvals = await httpRepository.getApprovals(task.id);
   check(approvals.some((approval) => approval.decision === "RETURNED") && approvals.some((approval) => approval.decision === "APPROVED"), "Approval history retains return and approval");
 
+  await login("u01");
   const managerTasks = await httpRepository.getReportTasks({ type: "OFFICIAL", status: "DONE", page: 1, pageSize: 100 });
   check(managerTasks.items.some((item) => item.id === task.id), "Manager report reflects approved task");
   const kpi = await httpRepository.getKpiReport({ type: "OFFICIAL" });
@@ -320,13 +329,13 @@ async function run() {
   await login("u02");
   const staffDashboard = await httpRepository.getDashboardStats("STAFF");
   check(typeof staffDashboard.totalAssigned === "number", "Staff dashboard returns personal KPI counts");
-  const notifications = await httpRepository.getNotifications(staffA.user.id);
-  check(notifications.some((item) => item.entityId === task.id), "Staff notification links to the completed task");
-  const unreadBefore = await httpRepository.getUnreadNotificationCount();
-  check(unreadBefore >= 0, "Unread notification count is readable");
-  const unreadNotice = notifications.find((item) => item.entityId === task.id && !item.readAt);
-  if (unreadNotice) await httpRepository.markNotificationAsRead(unreadNotice.id);
-  check(await httpRepository.getUnreadNotificationCount() <= unreadBefore, "Read-one updates unread count");
+  const { items, unreadCount } = await httpRepository.queryNotifications({ limit: 100 });
+  const notice = items.find((item) => item.entityId === task.id && item.type === "SUBMISSION_APPROVED");
+  check(notice && !notice.readAt, "Staff receives an unread approval for the completed task");
+  check(unreadCount > 0, "Unread count includes the approval");
+  await httpRepository.markNotificationAsRead(notice.id);
+  const afterRead = await httpRepository.queryNotifications({ limit: 100 });
+  check(afterRead.unreadCount === unreadCount - 1 && afterRead.items.some((item) => item.id === notice.id && item.readAt), "Reading the approval updates its timestamp and unread count");
 
   const manager = await login("u01");
   await expectApiError(

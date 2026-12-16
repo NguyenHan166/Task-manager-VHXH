@@ -369,12 +369,13 @@ export class TaskService {
     submissionId: Id,
     decision: ApprovalDecision,
     reason: string | null,
-    viewer: User
+    viewer: User,
+    knownTaskId?: Id,
   ): Promise<TaskApproval> {
     if (viewer.role !== "MANAGER" && viewer.role !== "DEPUTY_MANAGER") {
       throw new DomainError("FORBIDDEN", "Chỉ người giao việc được duyệt hoặc trả lại báo cáo.");
     }
-    return this.repo.decideApproval(submissionId, decision, reason, viewer.id);
+    return this.repo.decideApproval(submissionId, decision, reason, viewer.id, knownTaskId);
   }
 
   /**
@@ -398,12 +399,13 @@ export class TaskService {
   public async decideDeadlineRequest(
     requestId: Id,
     input: DecisionInput,
-    viewer: User
+    viewer: User,
+    knownTaskId?: Id,
   ): Promise<TaskDeadlineRequest> {
     if (viewer.role !== "MANAGER") {
       throw new DomainError("FORBIDDEN", "Chỉ Trưởng phòng mới có quyền quyết định đề nghị gia hạn");
     }
-    return this.repo.decideDeadlineRequest(requestId, input, viewer.id);
+    return this.repo.decideDeadlineRequest(requestId, input, viewer.id, knownTaskId);
   }
 
   /**
@@ -427,12 +429,13 @@ export class TaskService {
   public async decideAssigneeRequest(
     requestId: Id,
     input: DecisionInput,
-    viewer: User
+    viewer: User,
+    knownTaskId?: Id,
   ): Promise<TaskAssigneeRequest> {
     if (viewer.role !== "MANAGER") {
       throw new DomainError("FORBIDDEN", "Chỉ Trưởng phòng mới có quyền quyết định đề nghị đổi chủ trì");
     }
-    return this.repo.decideAssigneeRequest(requestId, input, viewer.id);
+    return this.repo.decideAssigneeRequest(requestId, input, viewer.id, knownTaskId);
   }
 
   /**

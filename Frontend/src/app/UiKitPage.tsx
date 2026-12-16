@@ -1,5 +1,4 @@
 import { useState, useEffect } from "react";
-import { AppShell } from "../components/layout/AppShell";
 import {
   PageHeader,
   SectionHeader,
@@ -176,7 +175,6 @@ export function UiKitPage() {
   ];
 
   return (
-    <AppShell>
       <div className="space-y-10 pb-16">
         {/* Page Header */}
         <PageHeader
@@ -631,6 +629,5 @@ export function UiKitPage() {
           onCancel={() => setIsDialogOpen(false)}
         />
       </div>
-    </AppShell>
   );
 }

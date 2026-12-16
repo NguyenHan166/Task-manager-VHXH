@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { AppShell } from "../../components/layout/AppShell";
 import { Breadcrumb, Button, Card, CardContent, PageHeader, useToast } from "../../components/ui";
-import { apiClient } from "../../shared/api-client";
+import { apiClient, isAbortError, isMockMode } from "../../shared/api-client";
 import { formatDateTimeVN } from "../../shared/datetime";
+import { getZaloAdminOverview, invalidateZaloOverviewCache, type ZaloAdminConfig, type ZaloAdminOverview } from "./zalo-admin-cache";
 
 const BASE = "/admin/zalo";
 const FIELD = "w-full rounded-btn border border-border bg-surface px-3 py-2 text-text-primary";
@@ -11,16 +11,8 @@ const STATUSES: Record<string, string> = {
   FAILED: "Thất bại", SKIPPED: "Đã bỏ qua", CANCELLED: "Đã hủy",
 };
   const ROLES = { SYSTEM_ADMIN: "Quản trị hệ thống", MANAGER: "Trưởng phòng", DEPUTY_MANAGER: "Phó phòng", STAFF: "Chuyên viên" };
-interface Config {
-  monthlyLimit: number; userDailyLimit: number;
-}
-interface Overview {
-  available: boolean; botName: string; polling: boolean; total: number;
-  linked: number; enabled: number; sentToday: number; sentMonth: number;
-  usedMonth: number; states: Record<string, number>; settings: Config;
-  titles: Record<string, string>; templates: Record<string, string>;
-  defaultTemplates: Record<string, string>; variables: string[];
-}
+type Config = ZaloAdminConfig;
+type Overview = ZaloAdminOverview;
 interface Recipient {
   id: string; displayName: string; jobTitle: string; role: keyof typeof ROLES;
   linked: boolean; enabled: boolean; linkedAt?: string; lastSentAt?: string; lastError?: string;
@@ -63,6 +55,7 @@ export function ZaloAdminPage() {
   const [users, setUsers] = useState<Page<Recipient>>();
   const [jobs, setJobs] = useState<Page<Job>>();
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [linkFilter, setLinkFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [kindFilter, setKindFilter] = useState("");
@@ -87,34 +80,62 @@ export function ZaloAdminPage() {
   const [preview, setPreview] = useState<{ recipients: number; text: string; requestId: string; proof: string } | null>(null);
 
   useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search), 200);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    if (isMockMode) return;
+    const controller = new AbortController();
     let active = true;
-    void apiClient.request<Overview>(BASE).then((result) => {
+    void getZaloAdminOverview({ force: version > 0, signal: controller.signal }).then((result) => {
       if (!active) return;
       setOverview(result);
       setSettings((old) => old ?? result.settings);
       if (version === 0) setTemplates(result.templates);
       setError("");
-    }).catch(() => { if (active) setError("Không thể tải thông tin tích hợp."); });
-    return () => { active = false; };
+    }).catch((cause) => {
+      if (isAbortError(cause)) return;
+      if (active) setError("Không thể tải thông tin tích hợp.");
+    });
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [version]);
 
   useEffect(() => {
+    if (isMockMode) return;
     if (tab !== "users" && tab !== "jobs") return;
+    const controller = new AbortController();
     let active = true;
     setListLoading(true);
-    const timer = window.setTimeout(() => {
-      const query = tab === "users"
-        ? new URLSearchParams({ page: String(page), search, state: linkFilter })
-        : new URLSearchParams({ page: String(page), status: statusFilter, kind: kindFilter, userId: userFilter, from, to });
-      const path = `${BASE}/${tab}?${query.toString()}`;
-      const request = tab === "users"
-        ? apiClient.request<Page<Recipient>>(path).then((result) => { if (active) setUsers(result); })
-        : apiClient.request<Page<Job>>(path).then((result) => { if (active) setJobs(result); });
-      void request.catch(() => { if (active) setError("Không thể tải danh sách."); })
-        .finally(() => { if (active) setListLoading(false); });
-    }, 200);
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [tab, page, search, linkFilter, statusFilter, kindFilter, userFilter, from, to, version]);
+    const query = new URLSearchParams({ page: String(page) });
+    if (tab === "users") {
+      if (debouncedSearch.trim()) query.set("search", debouncedSearch.trim());
+      if (linkFilter) query.set("state", linkFilter);
+    } else {
+      if (statusFilter) query.set("status", statusFilter);
+      if (kindFilter) query.set("kind", kindFilter);
+      if (userFilter) query.set("userId", userFilter);
+      if (from) query.set("from", from);
+      if (to) query.set("to", to);
+    }
+    const path = `${BASE}/${tab}?${query.toString()}`;
+    const request = tab === "users"
+      ? apiClient.request<Page<Recipient>>(path, { signal: controller.signal }).then((result) => { if (active) setUsers(result); })
+      : apiClient.request<Page<Job>>(path, { signal: controller.signal }).then((result) => { if (active) setJobs(result); });
+    void request
+      .catch((cause) => {
+        if (isAbortError(cause)) return;
+        if (active) setError("Không thể tải danh sách.");
+      })
+      .finally(() => { if (active) setListLoading(false); });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [tab, page, debouncedSearch, linkFilter, statusFilter, kindFilter, userFilter, from, to, version]);
 
   async function action<T>(path: string, method = "POST", payload?: unknown) {
     setBusy(true);
@@ -148,10 +169,9 @@ export function ZaloAdminPage() {
   } as Record<string, string>)[key] ?? "");
 
   return (
-    <AppShell>
       <div className="space-y-5">
         <Breadcrumb items={[{ label: "Cài đặt", href: "/settings" }, { label: "Tích hợp Zalo" }]} />
-        <PageHeader title="Tích hợp Zalo" subtitle={overview?.botName ?? "Quản trị thông báo riêng qua Zalo Bot"} actions={<Button variant="outline" onClick={() => refresh((value) => value + 1)}>Làm mới</Button>} />
+        <PageHeader title="Tích hợp Zalo" subtitle={overview?.botName ?? "Quản trị thông báo riêng qua Zalo Bot"} actions={<Button variant="outline" onClick={() => { invalidateZaloOverviewCache(); refresh((value) => value + 1); }}>Làm mới</Button>} />
         {error && <p role="alert" className="text-danger">{error}</p>}
         {!overview ? <p role="status">Đang tải tổng quan…</p> : <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -210,7 +230,7 @@ export function ZaloAdminPage() {
                         if (await action(`/users/${user.id}/test`)) showToast("Đã đưa tin thử vào hàng đợi.", "success");
                       }}>Gửi thử</button><button className="text-danger underline" disabled={busy} onClick={async () => {
                         if (!window.confirm(`Hủy liên kết Zalo của ${user.displayName}?`)) return;
-                        if (await action(`/users/${user.id}/link`, "DELETE")) refresh((value) => value + 1);
+                        if (await action(`/users/${user.id}/link`, "DELETE")) { invalidateZaloOverviewCache(); refresh((value) => value + 1); }
                       }}>Hủy liên kết</button></>}
                     </div></td>
                   </tr>)}
@@ -244,7 +264,7 @@ export function ZaloAdminPage() {
                   <td>{(job.status === "PENDING" || (job.status === "FAILED" && job.attempts < 5 && ["RATE_LIMIT", "TOKEN_REJECTED", "ZALO_500", "ZALO_502", "ZALO_503", "ZALO_504"].includes(job.errorCode ?? ""))) &&
                     <button className="underline" disabled={busy} onClick={async () => {
                       if (!window.confirm(job.status === "PENDING" ? "Hủy tin đang chờ?" : "Đưa tin này vào hàng đợi lại?")) return;
-                      if (await action(`/jobs/${job.id}/${job.status === "PENDING" ? "cancel" : "retry"}`)) refresh((value) => value + 1);
+                      if (await action(`/jobs/${job.id}/${job.status === "PENDING" ? "cancel" : "retry"}`)) { invalidateZaloOverviewCache(); refresh((value) => value + 1); }
                     }}>{job.status === "PENDING" ? "Hủy" : "Gửi lại"}</button>}</td>
                 </tr>)}</tbody>
               </table></div>
@@ -281,7 +301,7 @@ export function ZaloAdminPage() {
                 <Button type="button" disabled={busy || !preview.recipients} onClick={async () => {
                   if (!window.confirm(`Xác nhận lên lịch gửi thông báo cho ${preview.recipients} người?`)) return;
                   const result = await action<{ queued: number }>("/announcements", "POST", { ...sendPayload, confirmed: true, requestId: preview.requestId, proof: preview.proof });
-                  if (result) { setPreview(null); showToast(`Đã xếp hàng ${result.queued} tin.`, "success"); refresh((value) => value + 1); }
+                  if (result) { setPreview(null); showToast(`Đã xếp hàng ${result.queued} tin.`, "success"); invalidateZaloOverviewCache(); refresh((value) => value + 1); }
                 }}>Xác nhận gửi</Button>
               </div>}
             </form>}
@@ -289,6 +309,7 @@ export function ZaloAdminPage() {
               event.preventDefault();
               if (await action("/config", "PATCH", { settings, templates })) {
                 showToast("Đã lưu thiết lập Zalo.", "success");
+                invalidateZaloOverviewCache();
                 refresh((value) => value + 1);
               }
             }}>
@@ -310,6 +331,5 @@ export function ZaloAdminPage() {
           </CardContent></Card>
         </>}
       </div>
-    </AppShell>
   );
 }

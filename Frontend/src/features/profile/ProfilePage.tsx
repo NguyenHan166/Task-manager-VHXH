@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef } from "react";
-import { AppShell } from "../../components/layout/AppShell";
 import { useSession } from "../auth/SessionContext";
 import { workspaceRepository, isMockMode } from "../../shared/repository";
 import {
@@ -28,7 +27,7 @@ import {
   Eye,
   EyeOff,
 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { ZaloPreferences } from "../notifications/ZaloPreferences";
 import { EmailPreferences } from "../notifications/EmailPreferences";
 
@@ -77,7 +76,8 @@ async function resizeAvatarImage(file: File): Promise<string> {
 }
 
 export function ProfilePage() {
-  const { currentUser, isManager, isSystemAdmin, isDeputy, isLeader, users, switchUser, refreshSession, logout } = useSession();
+  const { currentUser, isManager, isSystemAdmin, isDeputy, isLeader, users, switchUser, updateCurrentUser, clearSession, logout } = useSession();
+  const navigate = useNavigate();
   const { showToast } = useToast();
   const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -153,7 +153,7 @@ export function ProfilePage() {
     setIsSaving(true);
     try {
       if (isMockMode) {
-        await workspaceRepository.updateUser(
+        const updated = await workspaceRepository.updateUser(
           currentUser.id,
           {
             displayName: cleanDisplayName,
@@ -164,18 +164,19 @@ export function ProfilePage() {
           },
           currentUser.id
         );
+        updateCurrentUser(updated);
       } else {
-        await workspaceRepository.updateOwnProfile({
+        const updated = await workspaceRepository.updateOwnProfile({
           displayName: cleanDisplayName,
           jobTitle: cleanJobTitle,
           department: cleanDepartment || null,
           phoneNumber: cleanPhoneNumber || null,
           avatarUrl: cleanAvatarUrl || null,
         });
+        updateCurrentUser(updated);
       }
       showToast("Cập nhật thông tin hồ sơ thành công", "success");
       setIsEditOpen(false);
-      await refreshSession();
     } catch (err: any) {
       setError(err.message || "Lỗi khi cập nhật hồ sơ");
     } finally {
@@ -218,7 +219,8 @@ export function ProfilePage() {
         showToast("Đã kiểm tra đổi mật khẩu ở chế độ dữ liệu mẫu.", "success");
       } else {
         showToast("Đổi mật khẩu thành công. Vui lòng đăng nhập lại.", "success");
-        await refreshSession();
+        clearSession();
+        navigate("/login", { replace: true });
       }
     } catch (err: any) {
       const message = typeof err?.message === "string" ? err.message : "";
@@ -241,7 +243,6 @@ export function ProfilePage() {
     : null;
 
   return (
-    <AppShell>
       <div className="space-y-6 max-w-4xl mx-auto">
         <Breadcrumb items={[{ label: "Hồ sơ cá nhân" }]} />
 
@@ -261,7 +262,7 @@ export function ProfilePage() {
           }
         />
 
-        {!isMockMode && currentUser && (
+        {!isMockMode && currentUser && !isSystemAdmin && (
           <>
             <ZaloPreferences key={`zalo-${currentUser.id}`} />
             <EmailPreferences key={`email-${currentUser.id}`} />
@@ -361,7 +362,7 @@ export function ProfilePage() {
                     <dd className="mt-1 font-semibold text-text-primary">{currentUser?.displayName || "—"}</dd>
                   </div>
                   <div>
-                    <dt className="text-text-muted font-medium">Tên đăng nhập / Email công vụ</dt>
+                    <dt className="text-text-muted font-medium">Email công vụ</dt>
                     <dd className="mt-1 font-mono text-text-primary break-all">{currentUser?.username || "—"}</dd>
                   </div>
                   <div>
@@ -727,6 +728,7 @@ export function ProfilePage() {
                     onChange={(e) => setPhoneNumber(e.target.value)}
                     className="w-full h-9 px-3 rounded-btn bg-surface border border-border text-xs focus:ring-2 focus:ring-brand-700 outline-none"
                   />
+                  <p className="mt-1 text-xs text-text-muted">Bạn có thể đăng nhập bằng số điện thoại Việt Nam bắt đầu bằng 0 hoặc +84. Máy lẻ chỉ dùng để liên hệ.</p>
                 </div>
 
                 <div className="pt-3 flex items-center justify-end gap-2 border-t border-border">
@@ -752,6 +754,5 @@ export function ProfilePage() {
           </div>
         )}
       </div>
-    </AppShell>
   );
 }

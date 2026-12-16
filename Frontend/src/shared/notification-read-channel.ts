@@ -1,7 +1,7 @@
 let readChannel: BroadcastChannel | undefined;
 
 function getNotificationReadChannel(): BroadcastChannel | undefined {
-  if (typeof BroadcastChannel !== "function") return;
+  if (typeof window === "undefined" || typeof BroadcastChannel !== "function") return;
   return (readChannel ??= new BroadcastChannel("hantask:notification-read"));
 }
 

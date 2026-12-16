@@ -1,8 +1,7 @@
 import { useEffect, useState, useMemo, useRef } from "react";
 import { Link } from "react-router-dom";
-import { AppShell } from "../../components/layout/AppShell";
 import { useSession } from "../auth/SessionContext";
-import { workspaceRepository, isMockMode } from "../../shared/repository";
+import { workspaceRepository, httpRepository, isMockMode } from "../../shared/repository";
 import type { RepositoryChange } from "../../shared/http-repository";
 import type { Task, TaskPriority, TaskStatus } from "../../shared/data-contract";
 import {
@@ -101,11 +100,30 @@ export function PersonalTasksPage() {
     setPersonalTasks([]);
     setLoadError(false);
     void loadPersonalTasks();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const unsub = workspaceRepository.subscribe((change?: RepositoryChange) => {
-      if (change?.type === "task-progress" && change.task.type !== "PERSONAL") return;
-      void loadPersonalTasks();
+      if (!isMockMode && change) {
+        if (
+          change.type === "notifications" ||
+          change.type === "settings" ||
+          change.type === "users" ||
+          change.type === "projects" ||
+          change.type === "recurrence" ||
+          change.type === "files"
+        ) {
+          return;
+        }
+        if (change.type === "task-progress" && change.task.type !== "PERSONAL") return;
+        if (change.type === "task-mutated" && change.taskType && change.taskType !== "PERSONAL") return;
+      }
+      clearTimeout(timer);
+      timer = setTimeout(() => { void loadPersonalTasks(); }, 200);
     });
-    return () => { ++loadSequence.current; unsub(); };
+    return () => {
+      ++loadSequence.current;
+      clearTimeout(timer);
+      unsub();
+    };
   }, [currentUser?.id]);
 
   const filteredTasks = useMemo(() => {
@@ -123,6 +141,8 @@ export function PersonalTasksPage() {
     try {
       if (task.status === "DONE" && newStatus === "IN_PROGRESS") {
         await workspaceRepository.reopenTask(task.id, "Mở lại việc cá nhân", currentUser.id);
+      } else if (!isMockMode && newStatus === "DONE") {
+        await httpRepository.completeTask(task.id, currentUser.id);
       } else await workspaceRepository.changeTaskStatus(
         task.id,
         newStatus,
@@ -361,7 +381,6 @@ export function PersonalTasksPage() {
   ];
 
   return (
-    <AppShell>
       <div className="space-y-6">
         <Breadcrumb items={[{ label: "Việc cá nhân" }]} />
 
@@ -761,6 +780,5 @@ export function PersonalTasksPage() {
           cancelText="Giữ lại"
         />
       </div>
-    </AppShell>
   );
 }

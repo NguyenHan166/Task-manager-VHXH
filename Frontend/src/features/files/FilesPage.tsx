@@ -1,9 +1,9 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { Link } from "react-router-dom";
-import { AppShell } from "../../components/layout/AppShell";
 import { useSession } from "../auth/SessionContext";
 import { workspaceRepository, httpRepository, isMockMode } from "../../shared/repository";
-import type { FileObject, FileLink, Task, TaskSubmission, Id } from "../../shared/data-contract";
+import { isAbortError } from "../../shared/api-client";
+import type { FileObject, FileWithContext, FileLink, Task, TaskSubmission, Id } from "../../shared/data-contract";
 import {
   Breadcrumb,
   PageHeader,
@@ -13,6 +13,7 @@ import {
   Select,
   UserAvatar,
   DataTable,
+  PaginationBar,
   EmptyState,
   useToast,
 } from "../../components/ui";
@@ -46,14 +47,18 @@ export function FilesPage() {
   const { currentUser, isLeader, users } = useSession();
   const { showToast } = useToast();
 
-  const [files, setFiles] = useState<FileObject[]>([]);
+  const [files, setFiles] = useState<FileWithContext[]>([]);
   const [links, setLinks] = useState<FileLink[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [submissions, setSubmissions] = useState<TaskSubmission[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [totalFiles, setTotalFiles] = useState(0);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [entityFilter, setEntityFilter] = useState<"ALL" | "TASK" | "SUBMISSION">("ALL");
 
   // Upload Modal
@@ -73,30 +78,92 @@ export function FilesPage() {
   // Delete/Unlink Modal
   const [deletingFile, setDeletingFile] = useState<FileObject | null>(null);
 
-  const loadAllFiles = async () => {
-    try {
-      const [allFiles, allLinks, allTasks, allSubs] = await Promise.all([
-        workspaceRepository.getFiles(),
-        workspaceRepository.getFileLinks(),
-        workspaceRepository.getTasks(),
-        workspaceRepository.getSubmissions(),
-      ]);
-      setFiles(allFiles);
-      setLinks(allLinks);
-      setTasks(allTasks);
-      setSubmissions(allSubs);
-    } catch {
-      showToast("Không thể tải danh sách tệp đính kèm", "error");
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  useEffect(() => {
+    if (isMockMode) return;
+    const timer = setTimeout(() => {
+      const trimmed = searchQuery.trim();
+      setDebouncedSearch((prev) => {
+        if (prev !== trimmed) setPage(1);
+        return trimmed;
+      });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   useEffect(() => {
-    loadAllFiles();
-    const unsub = workspaceRepository.subscribe(loadAllFiles);
-    return unsub;
-  }, []);
+    let active = true;
+    let requestId = 0;
+    let controller: AbortController | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const loadFiles = async () => {
+      controller?.abort();
+      controller = new AbortController();
+      const seq = ++requestId;
+      try {
+        if (isMockMode) {
+          const [allFiles, allLinks, allTasks, allSubs] = await Promise.all([
+            workspaceRepository.getFiles(),
+            workspaceRepository.getFileLinks(),
+            workspaceRepository.getTasks(),
+            workspaceRepository.getSubmissions(),
+          ]);
+          if (!active || seq !== requestId) return;
+          setFiles(allFiles);
+          setLinks(allLinks);
+          setTasks(allTasks);
+          setSubmissions(allSubs);
+          setTotalFiles(allFiles.length);
+          return;
+        }
+        const pageData = await httpRepository.queryFiles(
+          {
+            page,
+            pageSize,
+            search: debouncedSearch || undefined,
+            entityType: entityFilter === "ALL" ? undefined : entityFilter,
+            includeContext: true,
+          },
+          controller.signal,
+        );
+        if (!active || seq !== requestId) return;
+        setFiles(pageData.items);
+        setTotalFiles(pageData.total);
+      } catch (error) {
+        if (isAbortError(error)) return;
+        if (active && seq === requestId) showToast("Không thể tải danh sách tệp đính kèm", "error");
+      } finally {
+        if (active && seq === requestId) setIsLoading(false);
+      }
+    };
+
+    setIsLoading(true);
+    void loadFiles();
+    const unsub = workspaceRepository.subscribe((change) => {
+      if (!isMockMode && change && change.type !== "files" && change.type !== "reconnect") return;
+      clearTimeout(timer);
+      timer = setTimeout(() => { void loadFiles(); }, 180);
+    });
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller?.abort();
+      unsub();
+    };
+  }, [page, pageSize, debouncedSearch, entityFilter, showToast]);
+
+  // Lazy-load task options only when Upload modal is opened in API mode.
+  useEffect(() => {
+    if (isMockMode || !isUploadOpen || tasks.length > 0) return;
+    const controller = new AbortController();
+    void httpRepository
+      .queryTasks({ page: 1, pageSize: 100, sortBy: "UPDATED_AT", sortDirection: "DESC" }, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted) setTasks(res.items);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [isUploadOpen, tasks.length]);
 
   const handleDownloadFile = async (file: FileObject) => {
     try {
@@ -189,8 +256,9 @@ export function FilesPage() {
     }
   };
 
-  // Filtered files
+  // Filtered files (server-side in API mode, client-side in mock mode)
   const filteredFiles = useMemo(() => {
+    if (!isMockMode) return files;
     return files.filter((f) => {
       // Search text
       if (searchQuery.trim()) {
@@ -278,7 +346,35 @@ export function FilesPage() {
       key: "linkedEntity",
       header: "Đối tượng liên kết",
       width: "22%",
-      render: (f: FileObject) => {
+      render: (f: FileWithContext) => {
+        if (!isMockMode) {
+          if (!f.entityType) {
+            return <span className="text-xs text-text-muted italic">Chưa liên kết</span>;
+          }
+          const badge = f.entityType === "SUBMISSION"
+            ? { label: "Nộp kết quả", cls: "text-purple-700", bg: "bg-purple-50" }
+            : f.entityType === "TASK"
+              ? { label: "Nhiệm vụ", cls: "text-brand-700", bg: "bg-brand-50" }
+              : { label: "Trao đổi", cls: "text-slate-700", bg: "bg-slate-100" };
+          return (
+            <div className={`flex min-w-0 items-center gap-1.5 text-xs ${badge.cls}`}>
+              <span className={`shrink-0 rounded ${badge.bg} px-1.5 py-0.5 text-[10px] font-semibold`}>{badge.label}</span>
+              {f.task ? (
+                <Link
+                  to={`/tasks/${f.task.id}`}
+                  className="inline-flex min-w-0 items-center gap-0.5 truncate font-medium hover:underline"
+                  title={`${f.task.code} · ${f.task.title}`}
+                >
+                  {f.task.code}
+                  <ExternalLink className="w-3 h-3" />
+                </Link>
+              ) : (
+                <span className="truncate font-mono" title={f.entityId}>{f.entityId}</span>
+              )}
+            </div>
+          );
+        }
+
         const fLinks = links.filter((l) => l.fileId === f.id);
         if (fLinks.length === 0) {
           return <span className="text-xs text-text-muted italic">Chưa liên kết</span>;
@@ -389,7 +485,6 @@ export function FilesPage() {
   ];
 
   return (
-    <AppShell>
       <div className="space-y-6">
         <Breadcrumb items={[{ label: "Tài liệu & Tệp đính kèm" }]} />
 
@@ -429,7 +524,10 @@ export function FilesPage() {
             <span className="whitespace-nowrap text-xs font-medium text-text-secondary">Lọc theo nguồn</span>
             <Select
               value={entityFilter}
-              onChange={(e) => setEntityFilter(e.target.value as "ALL" | "TASK" | "SUBMISSION")}
+              onChange={(e) => {
+                setEntityFilter(e.target.value as "ALL" | "TASK" | "SUBMISSION");
+                setPage(1);
+              }}
               className="h-9 text-xs w-48"
             >
               <option value="ALL">Tất cả nguồn liên kết</option>
@@ -457,7 +555,7 @@ export function FilesPage() {
               <DataTable
                 columns={columns}
                 data={filteredFiles}
-                keyExtractor={(f) => f.id}
+                keyExtractor={(f) => f.linkId ?? f.id}
                 isLoading={isLoading}
                 className="files-table"
               />
@@ -467,12 +565,12 @@ export function FilesPage() {
             <div className="block md:hidden space-y-3">
               {filteredFiles.map((f) => {
                 const uploader = users.find((u) => u.id === f.uploadedById);
-                const fLinks = links.filter((l) => l.fileId === f.id);
+                const fLinks = isMockMode ? links.filter((l) => l.fileId === f.id) : [];
                 const canDelete = isLeader || f.uploadedById === currentUser?.id;
 
                 return (
                   <div
-                    key={f.id}
+                    key={f.linkId ?? f.id}
                     className="p-3.5 bg-surface rounded-card border border-border shadow-xs space-y-2.5"
                   >
                     {/* Top: Icon, Filename, Size */}
@@ -504,7 +602,27 @@ export function FilesPage() {
                         </div>
                       </div>
 
-                      {fLinks.length > 0 && (
+                      {!isMockMode && f.entityType ? (
+                        <div className="pt-1 border-t border-slate-200/70">
+                          <span className="text-text-muted text-[11px] block mb-1">Liên kết với:</span>
+                          <div className={`flex items-center gap-1.5 text-[11px] ${f.entityType === "SUBMISSION" ? "text-purple-700" : f.entityType === "TASK" ? "text-brand-700" : "text-text-secondary"}`}>
+                            <span className="font-semibold">
+                              {f.entityType === "SUBMISSION" ? "Nộp kết quả:" : f.entityType === "TASK" ? "Nhiệm vụ:" : "Trao đổi:"}
+                            </span>
+                            {f.task ? (
+                              <Link
+                                to={`/tasks/${f.task.id}`}
+                                className="hover:underline flex items-center gap-0.5 font-medium"
+                              >
+                                {f.task.code}
+                                <ExternalLink className="w-3 h-3" />
+                              </Link>
+                            ) : (
+                              <span>{f.entityId}</span>
+                            )}
+                          </div>
+                        </div>
+                      ) : fLinks.length > 0 && (
                         <div className="pt-1 border-t border-slate-200/70">
                           <span className="text-text-muted text-[11px] block mb-1">Liên kết với:</span>
                           <div className="space-y-1">
@@ -594,6 +712,18 @@ export function FilesPage() {
                 );
               })}
             </div>
+            {!isMockMode && totalFiles > pageSize && (
+              <PaginationBar
+                currentPage={page}
+                totalPages={Math.max(1, Math.ceil(totalFiles / pageSize))}
+                pageSize={pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={(nextSize) => {
+                  setPageSize(nextSize);
+                  setPage(1);
+                }}
+              />
+            )}
           </>
         )}
 
@@ -805,6 +935,5 @@ export function FilesPage() {
           />
         )}
       </div>
-    </AppShell>
   );
 }

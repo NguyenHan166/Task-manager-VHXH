@@ -2,12 +2,12 @@ import { useState, useMemo, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useSession } from "../auth/SessionContext";
 import { workspaceRepository, httpRepository, isMockMode } from "../../shared/repository";
+import { isAbortError } from "../../shared/api-client";
 import type {
   TaskEvent,
   Task,
 } from "../../shared/data-contract";
-import { AppShell } from "../../components/layout/AppShell";
-import { apiClient } from "../../shared/api-client";
+import { getZaloAdminOverview, invalidateZaloOverviewCache, type ZaloAdminOverview } from "../notifications/zalo-admin-cache";
 import {
   Breadcrumb,
   PageHeader,
@@ -39,19 +39,15 @@ import {
   Palette,
 } from "lucide-react";
 
-interface ZaloOverviewSummary {
-  available: boolean;
-  botName: string;
-  polling: boolean;
-  total: number;
-  linked: number;
-  enabled: number;
-  sentToday: number;
-  sentMonth: number;
-  usedMonth: number;
-  states: Record<string, number>;
-  settings: { monthlyLimit: number };
-}
+type ZaloOverviewSummary = Pick<
+  ZaloAdminOverview,
+  "available" | "botName" | "polling" | "total" | "linked" | "enabled" | "sentToday" | "sentMonth" | "usedMonth" | "states" | "settings"
+>;
+
+type AuditEventRow = TaskEvent & {
+  taskCode?: string | null;
+  taskTitle?: string | null;
+};
 
 export function SettingsPage() {
   const { currentUser, users, refreshSession } = useSession();
@@ -72,8 +68,9 @@ export function SettingsPage() {
   const [settingsError, setSettingsError] = useState("");
 
   // Audit Logs State
-  const [events, setEvents] = useState<TaskEvent[]>([]);
+  const [events, setEvents] = useState<AuditEventRow[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [auditCountLabel, setAuditCountLabel] = useState<number | null>(null);
   const [searchAudit, setSearchAudit] = useState("");
   const [filterEventKind, setFilterEventKind] = useState<string>("ALL");
 
@@ -81,55 +78,105 @@ export function SettingsPage() {
   const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
 
-  const loadSettingsAndEvents = async () => {
-    try {
-      const [currSettings, rawEvents, allTasks] = await Promise.all([
-        workspaceRepository.getSettings(),
-        isMockMode ? workspaceRepository.getEvents() : httpRepository.getAuditLogs({ page: 1, pageSize: 100 }),
-        workspaceRepository.getTasks(),
-      ]);
-      setWorkspaceName(currSettings.workspaceName);
-      setDefaultDueHour(currSettings.defaultDueHour);
-      setReminderBeforeHours(currSettings.reminderBeforeHours);
-      setMaxFileSizeMb(currSettings.maxFileSizeMb);
-
-      // Sort events newest first
-      const allEvents = isMockMode ? rawEvents as TaskEvent[] : (rawEvents as Array<Record<string, unknown>>).map((entry) => ({
-        id: String(entry.id),
-        taskId: entry.entityType === "Task" ? String(entry.entityId ?? "") : "",
-        actorId: String(entry.actorId ?? ""),
-        kind: String(entry.kind ?? "AUDIT") as TaskEvent["kind"],
-        note: `${String(entry.kind ?? "EVENT")} · ${String(entry.entityType ?? "")}`,
-        before: (entry.before as Record<string, unknown> | null) ?? null,
-        after: (entry.after as Record<string, unknown> | null) ?? null,
-        createdAt: String(entry.createdAt ?? ""),
-      }));
-      const sortedEvents = [...allEvents].sort(
-        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-      );
-      setEvents(sortedEvents);
-      setTasks(allTasks);
-    } catch {
-      // Handled silently
-    }
-  };
-
+  // Load workspace settings once on mount (never overwrite unsaved edits on background realtime events).
   useEffect(() => {
-    loadSettingsAndEvents();
-    const unsub = workspaceRepository.subscribe(loadSettingsAndEvents);
-    return unsub;
+    const controller = new AbortController();
+    let active = true;
+    const loadSettings = async () => {
+      try {
+        const currSettings = isMockMode
+          ? await workspaceRepository.getSettings()
+          : await httpRepository.getSettings(controller.signal);
+        if (!active) return;
+        setWorkspaceName(currSettings.workspaceName);
+        setDefaultDueHour(currSettings.defaultDueHour);
+        setReminderBeforeHours(currSettings.reminderBeforeHours);
+        setMaxFileSizeMb(currSettings.maxFileSizeMb);
+      } catch (error) {
+        if (isAbortError(error)) return;
+      }
+    };
+    void loadSettings();
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, []);
+
+  // Lazy-load audit logs only when AUDIT_LOGS tab is active.
+  useEffect(() => {
+    if (activeTab !== "AUDIT_LOGS") return;
+    let active = true;
+    let controller: AbortController | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const loadAudit = async () => {
+      controller?.abort();
+      controller = new AbortController();
+      try {
+        const [rawEvents, allTasks] = await Promise.all([
+          isMockMode
+            ? workspaceRepository.getEvents()
+            : httpRepository.getAuditLogs({ page: 1, pageSize: 100 }, controller.signal),
+          isMockMode ? workspaceRepository.getTasks() : Promise.resolve([] as Task[]),
+        ]);
+        if (!active) return;
+        const allEvents: AuditEventRow[] = isMockMode
+          ? (rawEvents as TaskEvent[])
+          : (rawEvents as Array<Record<string, unknown>>).map((entry) => ({
+              id: String(entry.id),
+              taskId: entry.entityType === "Task" || entry.entityType === "TASK" ? String(entry.entityId ?? "") : "",
+              actorId: String(entry.actorId ?? ""),
+              kind: String(entry.kind ?? "AUDIT") as TaskEvent["kind"],
+              note: `${String(entry.kind ?? "EVENT")} · ${String(entry.entityType ?? "")}`,
+              before: (entry.before as Record<string, unknown> | null) ?? null,
+              after: (entry.after as Record<string, unknown> | null) ?? null,
+              createdAt: String(entry.createdAt ?? ""),
+              taskCode: typeof entry.taskCode === "string" ? entry.taskCode : null,
+              taskTitle: typeof entry.taskTitle === "string" ? entry.taskTitle : null,
+            }));
+        const sortedEvents = [...allEvents].sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        );
+        setEvents(sortedEvents);
+        setAuditCountLabel(sortedEvents.length);
+        setTasks(allTasks);
+      } catch (error) {
+        if (isAbortError(error)) return;
+      }
+    };
+
+    void loadAudit();
+    const unsub = workspaceRepository.subscribe((change) => {
+      if (!isMockMode && change && (change.type === "notifications" || change.type === "task-progress")) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => { void loadAudit(); }, 250);
+    });
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller?.abort();
+      unsub();
+    };
+  }, [activeTab]);
 
   useEffect(() => {
     if (isMockMode) return;
     let active = true;
+    const controller = new AbortController();
     setZaloOverviewLoading(true);
     setZaloOverviewError("");
-    void apiClient.request<ZaloOverviewSummary>("/admin/zalo")
+    void getZaloAdminOverview({ force: zaloOverviewVersion > 0, signal: controller.signal })
       .then((result) => { if (active) setZaloOverview(result); })
-      .catch(() => { if (active) setZaloOverviewError("Không thể tải thông tin tích hợp Zalo."); })
+      .catch((error) => {
+        if (isAbortError(error)) return;
+        if (active) setZaloOverviewError("Không thể tải thông tin tích hợp Zalo.");
+      })
       .finally(() => { if (active) setZaloOverviewLoading(false); });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [zaloOverviewVersion]);
 
   // Save Settings
@@ -157,12 +204,16 @@ export function SettingsPage() {
 
     setIsSavingSettings(true);
     try {
-      await workspaceRepository.updateSettings({
+      const saved = await workspaceRepository.updateSettings({
         workspaceName: workspaceName.trim(),
         defaultDueHour: Number(defaultDueHour),
         reminderBeforeHours: Number(reminderBeforeHours),
         maxFileSizeMb: Number(maxFileSizeMb),
       });
+      setWorkspaceName(saved.workspaceName);
+      setDefaultDueHour(saved.defaultDueHour);
+      setReminderBeforeHours(saved.reminderBeforeHours);
+      setMaxFileSizeMb(saved.maxFileSizeMb);
       showToast("Đã lưu cấu hình hệ thống thành công", "success");
     } catch (err: any) {
       setSettingsError(err.message || "Lỗi khi lưu cấu hình");
@@ -180,7 +231,11 @@ export function SettingsPage() {
       showToast("Đã khôi phục cơ sở dữ liệu mẫu về trạng thái gốc", "success");
       setIsResetConfirmOpen(false);
       await refreshSession();
-      await loadSettingsAndEvents();
+      const currSettings = await workspaceRepository.getSettings();
+      setWorkspaceName(currSettings.workspaceName);
+      setDefaultDueHour(currSettings.defaultDueHour);
+      setReminderBeforeHours(currSettings.reminderBeforeHours);
+      setMaxFileSizeMb(currSettings.maxFileSizeMb);
     } catch (err: any) {
       showToast(err.message || "Lỗi khi khôi phục dữ liệu", "error");
     } finally {
@@ -198,11 +253,13 @@ export function SettingsPage() {
       if (searchAudit.trim()) {
         const q = searchAudit.toLowerCase().trim();
         const actor = users.find((u) => u.id === ev.actorId);
-        const task = tasks.find((t) => t.id === ev.taskId);
+        const task = isMockMode ? tasks.find((t) => t.id === ev.taskId) : undefined;
+        const taskTitle = task?.title ?? ev.taskTitle ?? "";
+        const taskCode = task?.code ?? ev.taskCode ?? "";
 
         const matchActor = actor?.displayName.toLowerCase().includes(q) || false;
-        const matchTaskTitle = task?.title.toLowerCase().includes(q) || false;
-        const matchTaskCode = task?.code.toLowerCase().includes(q) || false;
+        const matchTaskTitle = taskTitle.toLowerCase().includes(q);
+        const matchTaskCode = taskCode.toLowerCase().includes(q);
         const matchNote = ev.note?.toLowerCase().includes(q) || false;
 
         if (!matchActor && !matchTaskTitle && !matchTaskCode && !matchNote) {
@@ -287,7 +344,6 @@ export function SettingsPage() {
   };
 
   return (
-    <AppShell>
       <div className="space-y-6">
         <Breadcrumb items={[{ label: "Cài đặt & Nhật ký" }]} />
         <PageHeader
@@ -316,7 +372,7 @@ export function SettingsPage() {
                   variant="outline"
                   size="sm"
                   disabled={zaloOverviewLoading}
-                  onClick={() => refreshZaloOverview((value) => value + 1)}
+                  onClick={() => { invalidateZaloOverviewCache(); refreshZaloOverview((value) => value + 1); }}
                 >
                   <RefreshCw className={"mr-1.5 h-4 w-4 " + (zaloOverviewLoading ? "animate-spin" : "")} />
                   Làm mới
@@ -386,7 +442,7 @@ export function SettingsPage() {
             }`}
           >
             <History className="w-4 h-4" />
-            Nhật ký kiểm toán ({events.length} sự kiện)
+            Nhật ký kiểm toán{auditCountLabel !== null ? ` (${auditCountLabel} sự kiện)` : ""}
           </button>
         </div>
 
@@ -633,7 +689,9 @@ export function SettingsPage() {
                   <div className="divide-y divide-border/70">
                     {filteredEvents.map((ev) => {
                       const actor = users.find((u) => u.id === ev.actorId);
-                      const task = tasks.find((t) => t.id === ev.taskId);
+                      const task = isMockMode ? tasks.find((t) => t.id === ev.taskId) : undefined;
+                      const displayCode = task?.code ?? ev.taskCode;
+                      const displayTitle = task?.title ?? ev.taskTitle;
 
                       let diffSummary: string | null = null;
                       if (ev.before || ev.after) {
@@ -665,10 +723,10 @@ export function SettingsPage() {
                           <div className="min-w-0">
                             {renderKindBadge(ev.kind)}
                             <div className="mt-1.5 min-w-0">
-                              {task ? (
-                                <Link to={`/tasks/${task.id}`} className="inline-flex min-w-0 max-w-full items-center gap-1 text-xs font-medium text-brand-700 hover:underline" title={`${task.code} · ${task.title}`}>
-                                  <span className="shrink-0 font-mono font-bold">{task.code}</span>
-                                  <span className="min-w-0 truncate text-text-secondary">{task.title}</span>
+                              {ev.taskId && displayCode ? (
+                                <Link to={`/tasks/${ev.taskId}`} className="inline-flex min-w-0 max-w-full items-center gap-1 text-xs font-medium text-brand-700 hover:underline" title={`${displayCode}${displayTitle ? ` · ${displayTitle}` : ""}`}>
+                                  <span className="shrink-0 font-mono font-bold">{displayCode}</span>
+                                  {displayTitle && <span className="min-w-0 truncate text-text-secondary">{displayTitle}</span>}
                                   <ExternalLink className="h-3 w-3 shrink-0" />
                                 </Link>
                               ) : (
@@ -709,6 +767,5 @@ export function SettingsPage() {
           onCancel={() => setIsResetConfirmOpen(false)}
         />}
       </div>
-    </AppShell>
   );
 }

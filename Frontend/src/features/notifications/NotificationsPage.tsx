@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AppShell } from "../../components/layout/AppShell";
 import { useSession } from "../auth/SessionContext";
 import { workspaceRepository, isMockMode } from "../../shared/repository";
 import type { Notification, Task, TaskParticipant } from "../../shared/data-contract";
@@ -50,7 +49,7 @@ export function NotificationsPage() {
     setIsMarkingAll(true);
     try {
       await workspaceRepository.markAllNotificationsAsRead(currentUser.id);
-      if (unreadOnly) setCursors([]);
+      if (unreadOnly && cursors.length > 0) setCursors([]);
       showToast("Đã đánh dấu tất cả thông báo là đã đọc", "success");
     } catch {
       showToast("Không thể đánh dấu đã đọc. Vui lòng thử lại.", "error");
@@ -202,7 +201,6 @@ export function NotificationsPage() {
   };
 
   return (
-    <AppShell>
       <div className="space-y-6 max-w-4xl mx-auto">
         <Breadcrumb items={[{ label: "Thông báo" }]} />
 
@@ -436,6 +434,5 @@ export function NotificationsPage() {
           </ConfirmDialog>
         )}
       </div>
-    </AppShell>
   );
 }

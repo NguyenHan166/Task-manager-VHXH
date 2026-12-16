@@ -33,6 +33,10 @@ interface ApiFailure {
   };
 }
 
+export function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
 export class ApiError extends Error {
   constructor(
     public readonly code: AppError["code"],
@@ -97,10 +101,10 @@ class ApiClient {
     this.sessionListeners.forEach((listener) => listener(session));
   }
 
-  async login(email: string, password: string): Promise<AuthSession> {
+  async login(identifier: string, password: string): Promise<AuthSession> {
     const session = await this.send<AuthSession>("/auth/login", {
       method: "POST",
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email: identifier, password }),
     }, false);
     this.publishSession(session);
     return session;
@@ -189,7 +193,8 @@ class ApiClient {
         headers,
         credentials: "include",
       });
-    } catch {
+    } catch (error) {
+      if (isAbortError(error) || init.signal?.aborted) throw error;
       throw new ApiError("NETWORK_ERROR", "Không kết nối được máy chủ. Kiểm tra backend và cấu hình API.");
     }
   }
