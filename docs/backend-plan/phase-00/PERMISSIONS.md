@@ -14,9 +14,9 @@
 
 | Action/endpoint | MANAGER | DEPUTY_MANAGER | STAFF | Điều kiện bản ghi |
 |---|---|---|---|---|
-| Login/refresh/logout/logout-all/me | Tự phiên | Tự phiên | Tự phiên | Email/mật khẩu nội bộ; phiên ACTIVE, token hợp lệ |
+| Login/refresh/logout/logout-all/me | Tự phiên | Tự phiên | Tự phiên | Đăng nhập bằng email hoặc số điện thoại và mật khẩu. Phiên ACTIVE, token hợp lệ |
 | `GET/PATCH /auth/me`, đổi mật khẩu | Tự mình | Tự mình | Tự mình | Chỉ trường hồ sơ cho phép; không tự đổi role/status |
-| `GET /users`, `GET /users/:id` | Danh bạ đầy đủ | Danh bạ đầy đủ | Projection danh bạ ACTIVE | Không lộ hash/session; STAFF không có dữ liệu quản trị |
+| `GET /users`, `GET /users/:id` | Danh bạ đầy đủ | Danh bạ ACTIVE | Danh bạ ACTIVE | Danh bạ ACTIVE cung cấp vai trò để giao và chuyển việc, ẩn SYSTEM_ADMIN, trạng thái tài khoản và lần đăng nhập cuối. Mọi phản hồi đều ẩn mật khẩu và phiên |
 | `POST /users`, `PATCH /users/:id`, reset mật khẩu | M | — | — | Không tự khóa; không hạ/khóa MANAGER ACTIVE cuối cùng |
 | `GET /users/:id/workload` | Mọi người | Mọi người | Chính mình | Chỉ OFFICIAL hợp lệ; bộ lọc thời gian nhất quán |
 | `GET /tasks`, `/tasks/:id`, comments, submissions, approvals, events | Theo policy | Theo policy | Theo policy | DRAFT/PERSONAL/TEAM PENDING như trên; lịch sử chỉ trong task đọc được |
@@ -42,8 +42,8 @@
 | `POST /tasks/:id/progress` | OFFICIAL · TODO/IN_PROGRESS | L | L | A | 0–100; `isBlocked=true` cần lý do; TODO → IN_PROGRESS khi tiến độ bắt đầu; 100% không tự DONE |
 | `POST /tasks/:id/submissions` | OFFICIAL · IN_PROGRESS | Chỉ khi A | Chỉ khi A | A | Summary bắt buộc; file READY thuộc task; tạo submission mới PENDING, sang IN_REVIEW |
 | `POST /tasks/:id/submissions/:submissionId/withdraw` | OFFICIAL · IN_REVIEW | Chỉ khi S | Chỉ khi S | S | Chỉ submission hiện hành PENDING; sang IN_PROGRESS, submission WITHDRAWN |
-| `POST /tasks/:id/approve` | OFFICIAL · IN_REVIEW | L | L | — | Submission PENDING hiện hành; DONE; snapshot hạn và dấu duyệt |
-| `POST /tasks/:id/return` | OFFICIAL · IN_REVIEW | L | L | — | Lý do bắt buộc; submission RETURNED; sang IN_PROGRESS |
+| `POST /tasks/:id/approve` | OFFICIAL · IN_REVIEW | Người giao việc | Người giao việc | — | Duyệt bản PENDING hiện hành, chuyển sang DONE và ghi nhận hạn cùng người duyệt |
+| `POST /tasks/:id/return` | OFFICIAL · IN_REVIEW | Người giao việc | Người giao việc | — | Cần lý do trả lại bản PENDING hiện hành, chuyển công việc sang IN_PROGRESS |
 | `POST /tasks/:id/adjust` | OFFICIAL · TODO/IN_PROGRESS/IN_REVIEW | L | L | — | Chỉ dueAt/A/priority, lý do bắt buộc; nếu đang IN_REVIEW không thay submission hiện hành; event before/after |
 | `POST /tasks/:id/cancel` | OFFICIAL · DRAFT/TODO/IN_PROGRESS/IN_REVIEW | L; DRAFT chỉ C | L; DRAFT chỉ C | — | Lý do bắt buộc; CANCELLED; dừng nhắc |
 | `POST /tasks/:id/reopen` | OFFICIAL · DONE/CANCELLED | L | L | — | Lý do bắt buộc; D-09; xóa dấu hoàn thành hiện tại, giữ lịch sử; CANCELLED từ DRAFT cần đủ dữ liệu publish trước khi sang TODO |
@@ -80,8 +80,8 @@ stateDiagram-v2
     DRAFT --> TODO: publish bởi chính người tạo là lãnh đạo
     TODO --> IN_PROGRESS: start/progress bởi lãnh đạo hoặc A
     IN_PROGRESS --> IN_REVIEW: submit bởi A
-    IN_REVIEW --> IN_PROGRESS: withdraw bởi S hoặc return bởi lãnh đạo
-    IN_REVIEW --> DONE: approve bởi lãnh đạo
+    IN_REVIEW --> IN_PROGRESS: withdraw bởi S hoặc return bởi người giao việc
+    IN_REVIEW --> DONE: approve bởi người giao việc
     DRAFT --> CANCELLED: cancel có lý do bởi C
     TODO --> CANCELLED: cancel có lý do bởi lãnh đạo
     IN_PROGRESS --> CANCELLED: cancel có lý do bởi lãnh đạo

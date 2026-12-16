@@ -3341,7 +3341,7 @@
             }
           }
         },
-        "description": "MANAGER/DEPUTY_MANAGER; submissionId must be current PENDING.",
+        "description": "Only the assigning manager or deputy can approve the current pending submission.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3457,7 +3457,7 @@
             }
           }
         },
-        "description": "MANAGER/DEPUTY_MANAGER; nonblank reason required.",
+        "description": "Only the assigning manager or deputy can return the current pending submission. A reason is required.",
         "requestBody": {
           "required": true,
           "content": {
@@ -8711,6 +8711,14 @@
           "displayName": {
             "type": "string"
           },
+          "role": {
+            "type": "string",
+            "enum": [
+              "MANAGER",
+              "DEPUTY_MANAGER",
+              "STAFF"
+            ]
+          },
           "jobTitle": {
             "type": "string"
           },
@@ -8738,10 +8746,11 @@
           "username",
           "email",
           "displayName",
+          "role",
           "jobTitle",
           "createdAt"
         ],
-        "description": "Safe active-directory projection; excludes account status, role, last login and management data."
+        "description": "Active directory for task assignment and transfer. Excludes system administrators, account status, last login and management data."
       },
       "Task": {
         "type": "object",
@@ -10851,7 +10860,7 @@
         "properties": {
           "email": {
             "type": "string",
-            "format": "email"
+            "description": "Email address, Vietnamese phone number (0 or +84 prefix), or the system administrator alias admin."
           },
           "password": {
             "type": "string",

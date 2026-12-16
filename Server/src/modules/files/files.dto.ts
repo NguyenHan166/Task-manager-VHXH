@@ -1,5 +1,6 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsEnum,
   IsInt,
   IsString,
@@ -79,4 +80,15 @@ export class FilesQueryDto {
   @IsString()
   @MaxLength(200)
   search?: string;
+
+  @ValidateIf(optional)
+  @Transform(({ value }: { value: unknown }) =>
+    value === true || value === 'true'
+      ? true
+      : value === false || value === 'false'
+        ? false
+        : value,
+  )
+  @IsBoolean()
+  includeContext?: boolean;
 }

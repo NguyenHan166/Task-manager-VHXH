@@ -11,6 +11,7 @@ type ApiReply = {
 type User = {
   id: string;
   email: string;
+  phoneNumber: string | null;
   role: 'MANAGER' | 'DEPUTY_MANAGER' | 'STAFF';
   status: 'ACTIVE' | 'LOCKED';
 };
@@ -204,20 +205,20 @@ async function main(): Promise<void> {
   );
 
   const loginLimit = Number(process.env.LOGIN_RATE_LIMIT_PER_MINUTE ?? '5');
-  const limitedEmail = `rate-limit-${nonce}@example.invalid`;
+  const limitedPhone = '0987654321';
   for (let attempt = 0; attempt < loginLimit; attempt += 1) {
     expectStatus(
       await request('POST', '/auth/login', {
-        body: { email: limitedEmail, password: 'incorrect-password' },
+        body: { email: limitedPhone, password: 'incorrect-password' },
       }),
       401,
       `login attempt ${attempt + 1} is allowed within the configured limit`,
     );
   }
   const rateLimited = await request('POST', '/auth/login', {
-    body: { email: limitedEmail, password: 'incorrect-password' },
+    body: { email: '+84 987.654.321', password: 'incorrect-password' },
   });
-  expectStatus(rateLimited, 429, 'login limit blocks the next attempt');
+  expectStatus(rateLimited, 429, 'phone formats share a login limit');
   assert.equal(
     rateLimited.error?.code,
     'RATE_LIMITED',
@@ -242,6 +243,55 @@ async function main(): Promise<void> {
     workflowUser.user.email,
     workflowInitialPassword,
   );
+
+  const phone = '0912345678';
+  const international = '+84 912.345-678';
+  const saved = await request('PATCH', '/auth/me', {
+    token: workflowLogin.token,
+    body: { phoneNumber: international },
+  });
+  expectStatus(saved, 200, 'user can add a phone number');
+  assert.equal(data<User>(saved, 'profile').phoneNumber, phone);
+  for (const identifier of [phone, international]) {
+    const session = await login(identifier, workflowInitialPassword);
+    assert.equal(session.user.id, workflowUser.user.id);
+    assert.equal(session.user.email, workflowUser.user.email);
+  }
+  const wrongPhonePassword = await request('POST', '/auth/login', {
+    body: { email: phone, password: 'incorrect-password' },
+  });
+  expectStatus(wrongPhonePassword, 401, 'phone requires the account password');
+  assert.equal(wrongPhonePassword.error?.message, unknownLogin.error?.message);
+  expectStatus(
+    await request('POST', '/auth/login', {
+      body: { email: '1234', password: workflowInitialPassword },
+    }),
+    400,
+    'extensions cannot be used for login',
+  );
+  for (const duplicate of [
+    await request('PATCH', '/auth/me', {
+      token: staff.token,
+      body: { phoneNumber: phone },
+    }),
+    await request('PATCH', `/users/${staff.user.id}`, {
+      token: manager.token,
+      body: { phoneNumber: international },
+    }),
+    await request('POST', '/users', {
+      token: manager.token,
+      body: {
+        email: `duplicate-${nonce}@example.invalid`,
+        role: 'STAFF',
+        displayName: 'Duplicate',
+        jobTitle: 'Test',
+        phoneNumber: international,
+      },
+    }),
+  ]) {
+    expectStatus(duplicate, 409, 'phone belongs to one account');
+    assert.match(duplicate.error?.message ?? '', /điện thoại/);
+  }
 
   const sessionsUser = await createUser(
     manager.token,
@@ -293,16 +343,33 @@ async function main(): Promise<void> {
       list,
       `${label} directory is paginated`,
     );
-    assert.ok(
-      page.items.every(
-        (user) =>
-          !('status' in user) &&
-          !('role' in user) &&
-          !('lastLoginAt' in user) &&
-          !('passwordHash' in user),
-      ),
-      `${label} receives the public directory projection`,
+    const directoryRoles = new Map(
+      page.items.map((user) => [user.id, user.role]),
     );
+    for (const { user } of [manager, deputy, staff]) {
+      assert.equal(
+        directoryRoles.get(user.id),
+        user.role,
+        `${label} can identify assignment and transfer roles`,
+      );
+    }
+    for (const entry of page.items) {
+      assert.ok(
+        entry.role === 'MANAGER' ||
+          entry.role === 'DEPUTY_MANAGER' ||
+          entry.role === 'STAFF',
+        `${label} sees only workspace roles`,
+      );
+      for (const field of [
+        'status',
+        'lastLoginAt',
+        'passwordHash',
+        'sessions',
+        'sessionId',
+      ]) {
+        assert.ok(!(field in entry), `${label} directory omits ${field}`);
+      }
+    }
     if (label === 'staff') {
       const lockedQuery = await request(
         'GET',
@@ -428,6 +495,13 @@ async function main(): Promise<void> {
     },
   });
   expectStatus(lockedLogin, 401, 'locked account cannot log in');
+  expectStatus(
+    await request('POST', '/auth/login', {
+      body: { email: phone, password: resetResult.temporaryPassword },
+    }),
+    401,
+    'locked account cannot log in by phone',
+  );
   assert.equal(lockedLogin.cookie, undefined, 'locked login sets no cookie');
   assert.equal(
     lockedLogin.error?.message,
@@ -452,6 +526,19 @@ async function main(): Promise<void> {
     body: { status: 'ACTIVE' },
   });
   expectStatus(unlocked, 200, 'manager unlocks an account');
+  const cleared = await request('PATCH', `/users/${workflowUser.user.id}`, {
+    token: manager.token,
+    body: { phoneNumber: '' },
+  });
+  expectStatus(cleared, 200, 'manager clears phone');
+  assert.equal(data<User>(cleared, 'updated user').phoneNumber, null);
+  expectStatus(
+    await request('POST', '/auth/login', {
+      body: { email: international, password: resetResult.temporaryPassword },
+    }),
+    401,
+    'removed phone no longer permits login',
+  );
   const roleChange = await request('PATCH', `/users/${workflowUser.user.id}`, {
     token: manager.token,
     body: { role: 'DEPUTY_MANAGER' },

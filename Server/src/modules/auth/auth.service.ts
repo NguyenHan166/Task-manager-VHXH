@@ -10,6 +10,10 @@ import { compare, hash } from 'bcryptjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { PrismaService } from '../../database/prisma.service';
 import type { AuthenticatedUser } from '../../common/auth/auth.types';
+import {
+  loginPhone,
+  rethrowUserConflict,
+} from '../../common/auth/login-identifier';
 import type { ChangePasswordDto, OwnProfileDto } from './auth.dto';
 
 export type SafeUser = Omit<User, 'passwordHash' | 'updatedAt'> & {
@@ -25,7 +29,7 @@ export type AuthResult = {
 const invalidCredentials = (): UnauthorizedException =>
   new UnauthorizedException({
     code: 'UNAUTHORIZED',
-    message: 'Email hoặc mật khẩu không đúng',
+    message: 'Thông tin đăng nhập hoặc mật khẩu không đúng.',
   });
 
 const invalidSession = (): UnauthorizedException =>
@@ -57,11 +61,11 @@ export class AuthService {
   ) {}
 
   async login(
-    email: string,
+    loginName: string,
     password: string,
     userAgent?: string,
   ): Promise<AuthResult> {
-    const loginName = email.trim().toLowerCase();
+    const phoneNumber = loginPhone(loginName);
     const configuredSystemAdminEmail =
       this.config.get<string>('SYSTEM_ADMIN_EMAIL')?.trim().toLowerCase() ||
       (this.config.get<string>('APP_ENV') === 'local'
@@ -69,11 +73,13 @@ export class AuthService {
         : '');
     const canonicalEmail =
       loginName === 'admin' ? configuredSystemAdminEmail : loginName;
-    const user = canonicalEmail
-      ? await this.prisma.user.findUnique({
-          where: { email: canonicalEmail },
-        })
-      : null;
+    const user = phoneNumber
+      ? await this.prisma.user.findFirst({ where: { phoneNumber } })
+      : canonicalEmail
+        ? await this.prisma.user.findUnique({
+            where: { email: canonicalEmail },
+          })
+        : null;
     if (loginName === 'admin' && user?.role !== UserRole.SYSTEM_ADMIN) {
       await this.writeFailedLoginAudit();
       throw invalidCredentials();
@@ -91,7 +97,8 @@ export class AuthService {
       const authenticated = await tx.user.updateMany({
         where: {
           id: user.id,
-          email: canonicalEmail,
+          email: user.email,
+          ...(phoneNumber ? { phoneNumber } : {}),
           role: user.role,
           status: 'ACTIVE',
           passwordHash: user.passwordHash,
@@ -242,10 +249,12 @@ export class AuthService {
         message: 'At least one profile field is required',
       });
     }
-    const user = await this.prisma.user.update({
-      where: { id: userId },
-      data,
-    });
+    const user = await this.prisma.user
+      .update({
+        where: { id: userId },
+        data,
+      })
+      .catch(rethrowUserConflict);
     return toSafeUser(user);
   }
 

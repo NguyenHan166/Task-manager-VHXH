@@ -36,6 +36,14 @@ Audit events hiện được ghi ở login thành công/thất bại, tạo/sử
 
 Local có thể dùng `BACKUP_LOCAL_DIR` là đường dẫn tuyệt đối khi `APP_ENV=local`; POSIX tạo file mode user-only, Windows kế thừa ACL NTFS của thư mục nên thư mục phải chỉ dành cho tài khoản vận hành. Nếu máy không có PostgreSQL client trên PATH, `PG_CLIENT_DOCKER_CONTAINER` cho phép gọi client trong đúng Postgres container local, và bị từ chối ở staging/production. Cấu hình S3 là mặc định cho staging/production; local path bị từ chối ở hai môi trường đó. CLI backup/restore cần `--confirm` tường minh.
 
+### Kiểm tra lỗi sao lưu cục bộ
+
+Sau khi chuyển dự án sang ổ đĩa khác, kiểm tra lại `BACKUP_LOCAL_DIR` trong `Server/.env`. Có thể dùng đường dẫn tuyệt đối tới `Server/.local-backups` trên ổ hiện tại. Nếu cần các bản cũ, hãy chuyển cả cây thư mục sao lưu và giữ nguyên khóa mã hóa. Khởi động lại API sau khi sửa cấu hình.
+
+Trong log `backup_failed`, trường `reason` cho biết bước gặp lỗi. Với `BACKUP_STORAGE_FAILED`, kiểm tra nơi lưu, quyền ghi và dung lượng trống. Với `BACKUP_DUMP_FAILED`, kiểm tra kết nối PostgreSQL và bộ công cụ PostgreSQL hoặc container đã cấu hình. Các mã `BACKUP_TEMP_DIR_FAILED`, `BACKUP_CHECKSUM_FAILED` và `BACKUP_METADATA_FAILED` lần lượt chỉ lỗi tạo thư mục tạm, đọc tệp đã mã hóa và ghi nhận kết quả.
+
+Chạy `npm run backup:run -- --confirm` để thử lại lịch trong ngày. Lệnh trả mã thoát khác 0 khi sao lưu thất bại hoặc bị tắt. Nếu lịch đã thành công, lệnh trả `started=false` và `status=SUCCEEDED` để tránh tạo bản trùng. Dùng `backup:drill` trên database riêng để kiểm tra khả năng khôi phục.
+
 ## Observability và ngưỡng xử lý
 
 `GET /api/operations/metrics` yêu cầu MANAGER và trả counter trong bộ nhớ của instance, uptime/RSS/heap, CPU process kể từ snapshot trước, số connection DB và `max_connections`, trung bình/max và p95 KPI trong cửa sổ tối đa 512 truy vấn gần nhất, cùng backup status. Counter gồm request thành công/tổng, HTTP 4xx/5xx, login fail, reminder run/dedup/failure, file lỗi, socket disconnect, KPI latency, backup/restore/retention.

@@ -304,10 +304,13 @@ export class BackupService implements OnApplicationBootstrap, OnModuleDestroy {
     this.metrics.increment('backup_runs_started');
     let workDir: string | undefined;
     let objectKey: string | undefined;
+    // Report only the failing stage. Raw process/storage errors may contain secrets.
+    let errorCode = 'BACKUP_TEMP_DIR_FAILED';
     try {
       workDir = await mkdtemp(join(tmpdir(), 'office-workspace-backup-'));
       const encryptedPath = join(workDir, 'database.owbk');
       objectKey = `backups/${scheduledFor.toISOString().slice(0, 10)}/${randomUUID()}.owbk`;
+      errorCode = 'BACKUP_DUMP_FAILED';
       const sourceCounts = await this.prisma.$transaction(
         async (tx) => {
           const [snapshot] = await tx.$queryRaw<Array<{ snapshot: string }>>`
@@ -327,9 +330,12 @@ export class BackupService implements OnApplicationBootstrap, OnModuleDestroy {
           timeout: 15 * 60_000,
         },
       );
+      errorCode = 'BACKUP_CHECKSUM_FAILED';
       const sizeBytes = (await stat(encryptedPath)).size;
       const checksum = await this.fileChecksum(encryptedPath);
+      errorCode = 'BACKUP_STORAGE_FAILED';
       await this.storage.upload(objectKey, encryptedPath, sizeBytes);
+      errorCode = 'BACKUP_METADATA_FAILED';
       const completedAt = new Date();
       await this.prisma.backupRun.update({
         where: { id: run.id },
@@ -368,19 +374,19 @@ export class BackupService implements OnApplicationBootstrap, OnModuleDestroy {
         data: {
           status: BackupRunStatus.FAILED,
           completedAt: new Date(),
-          errorCode: 'BACKUP_FAILED',
+          errorCode,
         },
       });
       await this.writeAudit('BACKUP_FAILED', run.id, {
         status: 'FAILED',
-        errorCode: 'BACKUP_FAILED',
+        errorCode,
       });
       this.metrics.increment('backup_runs_failed');
       this.logger.error(
         JSON.stringify({
           event: 'backup_failed',
           backupId: run.id,
-          reason: 'BACKUP_FAILED',
+          reason: errorCode,
         }),
       );
       return false;

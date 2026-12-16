@@ -45,6 +45,15 @@ export class UsersController {
     return this.users.create(input, actor.id);
   }
 
+  @Roles(UserRole.MANAGER, UserRole.SYSTEM_ADMIN, UserRole.DEPUTY_MANAGER)
+  @Get('workloads')
+  workloads(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query() query: WorkloadQueryDto,
+  ) {
+    return this.users.workloads(actor, query);
+  }
+
   @Get(':id/workload')
   workload(
     @CurrentUser() actor: AuthenticatedUser,

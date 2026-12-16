@@ -143,6 +143,13 @@ export class TaskListQueryDto extends TaskPageQueryDto {
   @IsBoolean()
   isOverdue?: boolean;
 
+  @ValidateIf(optional)
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean()
+  activeOnly?: boolean;
+
   @IsEnum(TaskSortBy)
   sortBy = TaskSortBy.UPDATED_AT;
 

@@ -9,6 +9,7 @@ import {
   ParticipantRole,
   Prisma,
   RequestStatus,
+  TaskPriority,
   TaskStatus,
   TaskType,
   UserRole,
@@ -101,23 +102,31 @@ export class DashboardService {
       return { scope: 'STAFF' as const, summary, workloads, sidebarCounts };
     }
 
-    const [summary, users, sidebarCounts] = await Promise.all([
-      this.departmentStats(filters),
-      this.prisma.user.findMany({
-        where: filters.primaryAssigneeId
-          ? { id: filters.primaryAssigneeId }
-          : undefined,
-        orderBy: [{ displayName: 'asc' }, { id: 'asc' }],
-      }),
-      this.sidebarCounts(actor),
-    ]);
+    const [summary, users, sidebarCounts, priorityBreakdown] =
+      await Promise.all([
+        this.departmentStats(filters),
+        this.prisma.user.findMany({
+          where: filters.primaryAssigneeId
+            ? { id: filters.primaryAssigneeId }
+            : undefined,
+          orderBy: [{ displayName: 'asc' }, { id: 'asc' }],
+        }),
+        this.sidebarCounts(actor),
+        this.priorityBreakdown(filters),
+      ]);
     const workloads = await this.workloads(
       filters,
       users.map((user) => user.id),
       true,
       users,
     );
-    return { scope: 'DEPT' as const, summary, workloads, sidebarCounts };
+    return {
+      scope: 'DEPT' as const,
+      summary,
+      workloads,
+      sidebarCounts,
+      priorityBreakdown,
+    };
   }
 
   private async sidebarCounts(actor: AuthenticatedUser) {
@@ -232,6 +241,28 @@ export class DashboardService {
         (total, value) => total + value,
         0,
       ),
+    };
+  }
+
+  private async priorityBreakdown(filters: ReportFiltersDto) {
+    const groups = await this.prisma.task.groupBy({
+      by: ['priority'],
+      where: {
+        AND: [
+          this.taskWhere(filters, { type: TaskType.OFFICIAL }),
+          { status: this.filteredStatuses(filters, PUBLISHED_STATUSES) },
+        ],
+      },
+      _count: { _all: true },
+    });
+    const counts = new Map(
+      groups.map((group) => [group.priority, group._count._all]),
+    );
+    return {
+      URGENT: counts.get(TaskPriority.URGENT) ?? 0,
+      HIGH: counts.get(TaskPriority.HIGH) ?? 0,
+      NORMAL: counts.get(TaskPriority.NORMAL) ?? 0,
+      LOW: counts.get(TaskPriority.LOW) ?? 0,
     };
   }
 

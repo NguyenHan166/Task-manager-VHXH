@@ -21,7 +21,11 @@ async function main(): Promise<void> {
       new BackupStorageService(config),
       new OperationsMetricsService(),
     );
-    process.stdout.write(`${JSON.stringify(await backups.runNow())}\n`);
+    const result = await backups.runNow();
+    process.stdout.write(`${JSON.stringify(result)}\n`);
+    if (result.status === 'FAILED' || result.status === 'DISABLED') {
+      process.exitCode = 1;
+    }
   } finally {
     await prisma.onModuleDestroy();
   }

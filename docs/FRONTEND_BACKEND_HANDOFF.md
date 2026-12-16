@@ -128,7 +128,7 @@ Khung REST API đang hoạt động gồm (`/api/auth`, `/api/tasks`, `/api/dash
 
 | Màn hình / Tương tác UI | Phương thức Repository | Endpoint REST dự kiến | Request DTO | Response Type | Role & Quyền bản ghi | Trạng thái lỗi cần hiển thị |
 |---|---|---|---|---|---|---|
-| Màn hình Đăng nhập / Chuyển tài khoản | `login(credentials)` | `POST /api/auth/login` | `{ email: string, password: string }` | `{ accessToken: string, user: User }` | Công khai (Public) | `401 Unauthorized` ("Email hoặc mật khẩu không chính xác") / `403 Forbidden` ("Tài khoản đã bị khóa") |
+| Màn hình Đăng nhập / Chuyển tài khoản | `login(credentials)` | `POST /api/auth/login` | `{ email: string, password: string }` (trường `email` nhận email, số điện thoại Việt Nam dạng `0…` hoặc `+84…`, hoặc `admin`) | `{ accessToken: string, user: User }` | Công khai (Public) | `401 Unauthorized` khi sai thông tin hoặc tài khoản bị khóa |
 | Tải lại trang / Lấy phiên hiện tại | `getUserById(id)` / `getMe()` | `GET /api/auth/me` | None (Bearer Token) | `User` | Mọi user đã đăng nhập | `401 Unauthorized` ("Phiên làm việc hết hạn") |
 | Đăng xuất | `logout()` | `POST /api/auth/logout` | None (Bearer Token) | `{ success: boolean }` | Mọi user đã đăng nhập | `401 Unauthorized` |
 

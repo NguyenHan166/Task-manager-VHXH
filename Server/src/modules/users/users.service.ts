@@ -20,6 +20,7 @@ import { hash } from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
 import type { AuthenticatedUser } from '../../common/auth/auth.types';
 import { UserAccessPolicy } from '../../common/auth/user-access.policy';
+import { rethrowUserConflict } from '../../common/auth/login-identifier';
 import { PrismaService } from '../../database/prisma.service';
 import { toSafeUser, type SafeUser } from '../auth/auth.service';
 import type {
@@ -83,10 +84,6 @@ const notFound = (): NotFoundException =>
 
 const conflict = (message: string): ConflictException =>
   new ConflictException({ code: 'CONFLICT', message });
-
-const isUniqueViolation = (error: unknown): boolean =>
-  error instanceof Prisma.PrismaClientKnownRequestError &&
-  error.code === 'P2002';
 
 @Injectable()
 export class UsersService {
@@ -213,9 +210,7 @@ export class UsersService {
         ...(generatedPassword ? { temporaryPassword: generatedPassword } : {}),
       };
     } catch (error) {
-      if (isUniqueViolation(error))
-        throw conflict('A user with this email already exists');
-      throw error;
+      rethrowUserConflict(error);
     }
   }
 
@@ -326,9 +321,7 @@ export class UsersService {
         return toSafeUser(after);
       });
     } catch (error) {
-      if (isUniqueViolation(error))
-        throw conflict('A user with this email already exists');
-      throw error;
+      rethrowUserConflict(error);
     }
   }
 
@@ -464,6 +457,172 @@ export class UsersService {
           : 0,
       overdueCount,
     };
+  }
+
+  async workloads(
+    actor: AuthenticatedUser,
+    query: WorkloadQueryDto,
+  ): Promise<UserWorkloadStats[]> {
+    if (
+      query.fromDate &&
+      query.toDate &&
+      new Date(query.fromDate).getTime() > new Date(query.toDate).getTime()
+    ) {
+      throw new BadRequestException({
+        code: 'VALIDATION',
+        message: 'fromDate must be earlier than or equal to toDate',
+      });
+    }
+    const isAdmin = this.access.canReadAdminUser(actor);
+    const users = await this.prisma.user.findMany({
+      where: isAdmin
+        ? {}
+        : { status: UserStatus.ACTIVE, NOT: { role: UserRole.SYSTEM_ADMIN } },
+      orderBy: [{ displayName: 'asc' }, { id: 'asc' }],
+    });
+    const operationalIds = users
+      .filter((user) => user.role !== UserRole.SYSTEM_ADMIN)
+      .map((user) => user.id);
+
+    if (operationalIds.length === 0) {
+      return users.map((user) => ({
+        user: isAdmin ? toSafeUser(user) : directoryProjection(user),
+        primaryCount: 0,
+        collabCount: 0,
+        doneCount: 0,
+        doneOnTimeCount: 0,
+        onTimeRate: 0,
+        overdueCount: 0,
+      }));
+    }
+
+    const fromDate = query.fromDate ? new Date(query.fromDate) : undefined;
+    const toDate = query.toDate ? new Date(query.toDate) : undefined;
+    const createdAt = {
+      ...(fromDate ? { gte: fromDate } : {}),
+      ...(toDate ? { lte: toDate } : {}),
+    };
+    const hasDateFilter = Object.keys(createdAt).length > 0;
+    const now = new Date();
+    const idSqlList = Prisma.join(
+      operationalIds.map((id) => Prisma.sql`${id}::uuid`),
+    );
+    const dateSqlClauses: Prisma.Sql[] = [
+      ...(fromDate ? [Prisma.sql`t."created_at" >= ${fromDate}`] : []),
+      ...(toDate ? [Prisma.sql`t."created_at" <= ${toDate}`] : []),
+    ];
+    const primaryDateSqlClauses: Prisma.Sql[] = [
+      ...(fromDate ? [Prisma.sql`"created_at" >= ${fromDate}`] : []),
+      ...(toDate ? [Prisma.sql`"created_at" <= ${toDate}`] : []),
+    ];
+
+    const [groups, overdueRows, onTimeRows, collabRows] = await Promise.all([
+      this.prisma.task.groupBy({
+        by: ['primaryAssigneeId', 'status'],
+        where: {
+          type: TaskType.OFFICIAL,
+          primaryAssigneeId: { in: operationalIds },
+          status: { notIn: [TaskStatus.DRAFT, TaskStatus.CANCELLED] },
+          ...(hasDateFilter ? { createdAt } : {}),
+        },
+        _count: { _all: true },
+      }),
+      this.prisma.task.groupBy({
+        by: ['primaryAssigneeId'],
+        where: {
+          type: TaskType.OFFICIAL,
+          primaryAssigneeId: { in: operationalIds },
+          status: {
+            in: [TaskStatus.TODO, TaskStatus.IN_PROGRESS, TaskStatus.IN_REVIEW],
+          },
+          dueAt: { lt: now },
+          ...(hasDateFilter ? { createdAt } : {}),
+        },
+        _count: { _all: true },
+      }),
+      this.prisma.$queryRaw<Array<{ userId: string; count: bigint }>>(
+        Prisma.sql`
+          SELECT "primary_assignee_id" AS "userId", count(*) AS "count"
+          FROM "tasks"
+          WHERE "type" = 'OFFICIAL'::"TaskType"
+            AND "status" = 'DONE'::"TaskStatus"
+            AND "primary_assignee_id" IN (${idSqlList})
+            AND "completed_at" IS NOT NULL
+            AND "completion_due_at_snapshot" IS NOT NULL
+            AND "completed_at" <= "completion_due_at_snapshot"
+            ${primaryDateSqlClauses.length ? Prisma.sql`AND ${Prisma.join(primaryDateSqlClauses, ' AND ')}` : Prisma.empty}
+          GROUP BY "primary_assignee_id"
+        `,
+      ),
+      this.prisma.$queryRaw<Array<{ userId: string; count: bigint }>>(
+        Prisma.sql`
+          SELECT tp."user_id" AS "userId", count(*) AS "count"
+          FROM "task_participants" tp
+          INNER JOIN "tasks" t ON t."id" = tp."task_id"
+          WHERE tp."user_id" IN (${idSqlList})
+            AND tp."role" = 'COLLABORATOR'::"ParticipantRole"
+            AND tp."invitation_status" = 'ACCEPTED'::"InvitationStatus"
+            AND t."type" IN ('OFFICIAL'::"TaskType", 'TEAM'::"TaskType")
+            AND t."status" NOT IN ('DRAFT'::"TaskStatus", 'CANCELLED'::"TaskStatus")
+            AND (t."primary_assignee_id" IS NULL OR t."primary_assignee_id" <> tp."user_id")
+            ${dateSqlClauses.length ? Prisma.sql`AND ${Prisma.join(dateSqlClauses, ' AND ')}` : Prisma.empty}
+          GROUP BY tp."user_id"
+        `,
+      ),
+    ]);
+
+    const rowsByUser = new Map<string, Map<TaskStatus, number>>();
+    for (const group of groups) {
+      if (!group.primaryAssigneeId) continue;
+      const values = rowsByUser.get(group.primaryAssigneeId) ?? new Map();
+      values.set(group.status, group._count._all);
+      rowsByUser.set(group.primaryAssigneeId, values);
+    }
+    const overdueByUser = new Map(
+      overdueRows.flatMap((row) =>
+        row.primaryAssigneeId
+          ? [[row.primaryAssigneeId, row._count._all] as const]
+          : [],
+      ),
+    );
+    const onTimeByUser = new Map(
+      onTimeRows.map((row) => [row.userId, Number(row.count)]),
+    );
+    const collabByUser = new Map(
+      collabRows.map((row) => [row.userId, Number(row.count)]),
+    );
+
+    return users.map((user) => {
+      const serialized = isAdmin ? toSafeUser(user) : directoryProjection(user);
+      if (user.role === UserRole.SYSTEM_ADMIN) {
+        return {
+          user: serialized,
+          primaryCount: 0,
+          collabCount: 0,
+          doneCount: 0,
+          doneOnTimeCount: 0,
+          onTimeRate: 0,
+          overdueCount: 0,
+        };
+      }
+      const values = rowsByUser.get(user.id);
+      const doneCount = values?.get(TaskStatus.DONE) ?? 0;
+      const doneOnTimeCount = onTimeByUser.get(user.id) ?? 0;
+      const primaryCount = [...(values?.values() ?? [])].reduce(
+        (total, count) => total + count,
+        0,
+      );
+      return {
+        user: serialized,
+        primaryCount,
+        collabCount: collabByUser.get(user.id) ?? 0,
+        doneCount,
+        doneOnTimeCount,
+        onTimeRate:
+          doneCount > 0 ? Math.round((doneOnTimeCount / doneCount) * 100) : 0,
+        overdueCount: overdueByUser.get(user.id) ?? 0,
+      };
+    });
   }
 
   private newTemporaryPassword(): string {

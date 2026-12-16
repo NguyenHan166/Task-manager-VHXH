@@ -7,6 +7,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { ScheduleModule } from '@nestjs/schedule';
 import { validateEnv } from './config/validate-env';
 import { JwtAuthGuard } from './common/auth/jwt-auth.guard';
+import { normalizeLogin } from './common/auth/login-identifier';
 import { RolesGuard } from './common/auth/roles.guard';
 import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './health/health.module';
@@ -58,18 +59,18 @@ import { CollaborationModule } from './modules/collaboration/collaboration.modul
         getTracker: (request) => {
           const req = request as unknown as Request;
           const body = req.body;
-          const email =
+          const identifier =
             typeof body === 'object' &&
             body !== null &&
             'email' in body &&
             typeof (body as { email?: unknown }).email === 'string'
-              ? (body as { email: string }).email.trim().toLowerCase()
+              ? normalizeLogin((body as { email: string }).email)
               : '';
-          const emailHash = createHash('sha256')
-            .update(email)
+          const identifierHash = createHash('sha256')
+            .update(identifier)
             .digest('hex')
             .slice(0, 24);
-          return `${req.ip ?? 'unknown'}:${emailHash}`;
+          return `${req.ip ?? 'unknown'}:${identifierHash}`;
         },
       },
     ]),

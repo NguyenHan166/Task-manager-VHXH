@@ -15,6 +15,7 @@ import {
 } from 'class-validator';
 import { UserRole, UserStatus } from '@prisma/client';
 import { MaxBcryptPasswordBytes } from '../../common/validation/password-byte-limit.validator';
+import { normalizeContactPhone } from '../../common/auth/login-identifier';
 
 const normalizeEmail = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim().toLowerCase() : value;
@@ -72,9 +73,10 @@ export class CreateUserDto {
   department?: string;
 
   @IsOptional()
+  @Transform(normalizeContactPhone)
   @IsString()
   @MaxLength(40)
-  phoneNumber?: string;
+  phoneNumber?: string | null;
 
   @ValidateIf((input: CreateUserDto) => input.initialPassword !== undefined)
   @IsString()
@@ -117,6 +119,7 @@ export class UpdateUserDto {
   department?: string | null;
 
   @IsOptional()
+  @Transform(normalizeContactPhone)
   @IsString()
   @MaxLength(40)
   phoneNumber?: string | null;

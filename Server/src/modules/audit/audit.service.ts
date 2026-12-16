@@ -72,19 +72,74 @@ export class AuditService {
       ],
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
+
+    const taskMetaById = new Map<string, { code: string; title: string }>();
+    if (actor.role === UserRole.MANAGER) {
+      const uuidPattern =
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const taskIds = Array.from(
+        new Set(
+          rows
+            .filter(
+              (row) =>
+                (row.entity === 'TASK' || row.entity === 'Task') &&
+                row.entityId &&
+                uuidPattern.test(row.entityId),
+            )
+            .map((row) => row.entityId as string),
+        ),
+      );
+      if (taskIds.length > 0) {
+        const tasks = await this.prisma.task.findMany({
+          where: { id: { in: taskIds } },
+          select: { id: true, code: true, title: true },
+        });
+        for (const task of tasks) {
+          taskMetaById.set(task.id, { code: task.code, title: task.title });
+        }
+      }
+    }
+
     return {
-      items: rows.map((row) => ({
-        id: row.id,
-        actorId: row.actorId,
-        kind: row.action,
-        entityType: row.entity,
-        entityId:
-          row.entityId ??
-          (row.entity === 'AppSettings' ? 'workspace-settings' : 'unknown'),
-        before: row.before ? redactJson(row.before) : null,
-        after: row.after ? redactJson(row.after) : null,
-        createdAt: row.createdAt,
-      })),
+      items: rows.map((row) => {
+        const isTaskEntity = row.entity === 'TASK' || row.entity === 'Task';
+        const liveTask =
+          actor.role === UserRole.MANAGER && isTaskEntity && row.entityId
+            ? taskMetaById.get(row.entityId)
+            : undefined;
+        const beforeObj =
+          row.before &&
+          typeof row.before === 'object' &&
+          !Array.isArray(row.before)
+            ? (row.before as Record<string, unknown>)
+            : null;
+        const fallbackCode =
+          actor.role === UserRole.MANAGER &&
+          isTaskEntity &&
+          typeof beforeObj?.code === 'string'
+            ? beforeObj.code
+            : null;
+        const fallbackTitle =
+          actor.role === UserRole.MANAGER &&
+          isTaskEntity &&
+          typeof beforeObj?.title === 'string'
+            ? beforeObj.title
+            : null;
+        return {
+          id: row.id,
+          actorId: row.actorId,
+          kind: row.action,
+          entityType: row.entity,
+          entityId:
+            row.entityId ??
+            (row.entity === 'AppSettings' ? 'workspace-settings' : 'unknown'),
+          before: row.before ? redactJson(row.before) : null,
+          after: row.after ? redactJson(row.after) : null,
+          createdAt: row.createdAt,
+          taskCode: liveTask?.code ?? fallbackCode,
+          taskTitle: liveTask?.title ?? fallbackTitle,
+        };
+      }),
       total,
       page: query.page,
       pageSize: query.pageSize,

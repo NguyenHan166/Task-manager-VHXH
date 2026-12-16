@@ -121,6 +121,7 @@ model User {
   status                UserStatus               @default(ACTIVE)
   passwordHash          String                   @map("password_hash")
   jobTitle              String                   @default("") @map("job_title")
+  /// Partial unique index on Vietnamese login numbers only (extensions may be shared).
   phoneNumber           String?                  @map("phone_number")
   department            String?
   avatarUrl             String?                  @map("avatar_url")

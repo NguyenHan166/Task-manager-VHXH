@@ -12,13 +12,20 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { MaxBcryptPasswordBytes } from '../../common/validation/password-byte-limit.validator';
+import {
+  loginPhone,
+  normalizeContactPhone,
+  normalizeLogin,
+} from '../../common/auth/login-identifier';
 
 export class LoginDto {
   @Transform(({ value }) =>
-    typeof value === 'string' ? value.trim().toLowerCase() : value,
+    typeof value === 'string' ? normalizeLogin(value) : value,
   )
-  @ValidateIf((input: LoginDto) => input.email !== 'admin')
-  @IsEmail()
+  @ValidateIf(
+    (input: LoginDto) => input.email !== 'admin' && !loginPhone(input.email),
+  )
+  @IsEmail({}, { message: 'Vui lòng nhập email hoặc số điện thoại hợp lệ.' })
   @IsString()
   @MinLength(1)
   @MaxLength(254)
@@ -69,7 +76,7 @@ export class OwnProfileDto {
   department?: string | null;
 
   @IsOptional()
-  @Transform(normalizeOptionalNullableText)
+  @Transform(normalizeContactPhone)
   @IsString()
   @MaxLength(40)
   phoneNumber?: string | null;

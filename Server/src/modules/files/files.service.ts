@@ -279,8 +279,8 @@ export class FilesService {
   }
 
   async list(actor: AuthenticatedUser, query: FilesQueryDto) {
-    if (Boolean(query.entityType) !== Boolean(query.entityId)) {
-      throw invalid('entityType and entityId must be provided together');
+    if (query.entityId && !query.entityType) {
+      throw invalid('entityType is required when entityId is provided');
     }
     const scopeWhere = await this.listScopeWhere(actor, query);
     const where: Prisma.FileLinkWhereInput = {
@@ -301,12 +301,36 @@ export class FilesService {
           }
         : {}),
     };
+    const includeContext = query.includeContext === true;
     return this.prisma.$transaction(
       async (tx) => {
         const [links, total] = await Promise.all([
           tx.fileLink.findMany({
             where,
             select: {
+              ...(includeContext
+                ? {
+                    id: true,
+                    taskId: true,
+                    submissionId: true,
+                    commentId: true,
+                    task: { select: { id: true, code: true, title: true } },
+                    submission: {
+                      select: {
+                        id: true,
+                        taskId: true,
+                        task: { select: { id: true, code: true, title: true } },
+                      },
+                    },
+                    comment: {
+                      select: {
+                        id: true,
+                        taskId: true,
+                        task: { select: { id: true, code: true, title: true } },
+                      },
+                    },
+                  }
+                : {}),
               file: {
                 select: {
                   id: true,
@@ -326,10 +350,42 @@ export class FilesService {
           tx.fileLink.count({ where }),
         ]);
         return {
-          items: links.map(({ file }) => ({
-            ...file,
-            sizeBytes: Number(file.sizeBytes),
-          })),
+          items: links.map((link) => {
+            const base = {
+              ...link.file,
+              sizeBytes: Number(link.file.sizeBytes),
+            };
+            if (!includeContext) return base;
+            const ctx = link as typeof link & {
+              id: string;
+              taskId: string | null;
+              submissionId: string | null;
+              commentId: string | null;
+              task?: { id: string; code: string; title: string } | null;
+              submission?: {
+                id: string;
+                taskId: string;
+                task: { id: string; code: string; title: string };
+              } | null;
+              comment?: {
+                id: string;
+                taskId: string;
+                task: { id: string; code: string; title: string };
+              } | null;
+            };
+            return {
+              ...base,
+              linkId: ctx.id,
+              entityType: ctx.taskId
+                ? FileEntityType.TASK
+                : ctx.submissionId
+                  ? FileEntityType.SUBMISSION
+                  : FileEntityType.COMMENT,
+              entityId: ctx.taskId ?? ctx.submissionId ?? ctx.commentId ?? '',
+              task:
+                ctx.task ?? ctx.submission?.task ?? ctx.comment?.task ?? null,
+            };
+          }),
           total,
           page: query.page,
           pageSize: query.pageSize,
@@ -760,6 +816,18 @@ export class FilesService {
       throw invalid('Unsupported file entity');
     }
     const readable = this.access.readableTaskWhere(actor, true);
+    if (query.entityType && !query.entityId) {
+      if (query.entityType === FileEntityType.TASK) {
+        return { task: { is: { AND: [readable] } } };
+      }
+      if (query.entityType === FileEntityType.SUBMISSION) {
+        return { submission: { is: { task: { is: { AND: [readable] } } } } };
+      }
+      if (query.entityType === FileEntityType.COMMENT) {
+        return { comment: { is: { task: { is: { AND: [readable] } } } } };
+      }
+      throw invalid('Unsupported file entity');
+    }
     return {
       OR: [
         { task: { is: { AND: [readable] } } },

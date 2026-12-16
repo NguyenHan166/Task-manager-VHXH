@@ -210,6 +210,10 @@ export class TasksService {
                 ],
               },
               select: {
+                id: true,
+                taskId: true,
+                submissionId: true,
+                commentId: true,
                 file: {
                   select: {
                     id: true,
@@ -264,6 +268,16 @@ export class TasksService {
           files: links.map(({ file }) => ({
             ...file,
             sizeBytes: Number(file.sizeBytes),
+          })),
+          fileLinks: links.map((link) => ({
+            id: link.id,
+            fileId: link.file.id,
+            entityType: link.taskId
+              ? 'TASK'
+              : link.submissionId
+                ? 'SUBMISSION'
+                : 'COMMENT',
+            entityId: link.taskId ?? link.submissionId ?? link.commentId ?? '',
           })),
           latestSubmission: latestSubmission
             ? {
@@ -803,6 +817,12 @@ export class TasksService {
     if (query.type && query.type !== 'ALL') filters.push({ type: query.type });
     if (query.status && query.status !== 'ALL') {
       filters.push({ status: query.status });
+    } else if (query.activeOnly) {
+      filters.push({
+        status: {
+          in: [TaskStatus.TODO, TaskStatus.IN_PROGRESS, TaskStatus.IN_REVIEW],
+        },
+      });
     }
     if (query.priority && query.priority !== 'ALL') {
       filters.push({ priority: query.priority });
