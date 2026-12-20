@@ -17,7 +17,14 @@ type TaskRelations = Pick<
 @Injectable()
 export class TaskAccessPolicy {
   canRead(actor: AuthenticatedUser, task: TaskRelations): boolean {
-    if (task.archivedAt) return false;
+    if (task.archivedAt) {
+      return (
+        task.type === TaskType.OFFICIAL &&
+        task.status === TaskStatus.DONE &&
+        (actor.role === 'MANAGER' ||
+          (actor.role === 'DEPUTY_MANAGER' && task.createdById === actor.id))
+      );
+    }
     if (task.type === TaskType.PERSONAL) return task.createdById === actor.id;
     const isCreator = task.createdById === actor.id;
     const isAssignee = task.primaryAssigneeId === actor.id;
@@ -109,9 +116,11 @@ export class TaskAccessPolicy {
       status: 'DONE',
       approvedAt: { not: null },
       approvedById: { not: null },
+      ...(actor.role === 'DEPUTY_MANAGER' ? { createdById: actor.id } : {}),
     };
     const includeArchived =
-      includeArchivedCompleted && actor.role === 'MANAGER';
+      includeArchivedCompleted &&
+      (actor.role === 'MANAGER' || actor.role === 'DEPUTY_MANAGER');
     const subtaskMembers: Prisma.TaskWhereInput = {
       OR: [
         { createdById: actor.id },

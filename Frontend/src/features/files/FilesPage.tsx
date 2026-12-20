@@ -21,6 +21,7 @@ import { formatDateTimeVN, formatRelativeVN } from "../../shared/datetime";
 import {
   setSessionFile,
   getSessionFileUrl,
+  normalizeFileForUpload,
   validateSelectedFile,
   formatFileSize,
   getFileCategoryIcon,
@@ -37,11 +38,19 @@ import {
   Eye,
   ExternalLink,
   Download,
+  Info,
   ShieldAlert,
   Search,
   Cloud,
   CheckCircle2,
 } from "lucide-react";
+
+const FILE_STATUS_LABELS: Record<FileObject["status"], string> = {
+  READY: "Sẵn sàng",
+  UPLOADING: "Đang tải lên",
+  MOCK_LOCAL: "Tệp mẫu",
+  REMOVED: "Đã gỡ",
+};
 
 export function FilesPage() {
   const { currentUser, isLeader, users } = useSession();
@@ -55,11 +64,12 @@ export function FilesPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [totalFiles, setTotalFiles] = useState(0);
+  const [maxFileSizeMb, setMaxFileSizeMb] = useState(20);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [entityFilter, setEntityFilter] = useState<"ALL" | "TASK" | "SUBMISSION">("ALL");
+  const [entityFilter, setEntityFilter] = useState<"ALL" | "TASK" | "SUBMISSION" | "COMMENT">("ALL");
 
   // Upload Modal
   const [isUploadOpen, setIsUploadOpen] = useState(false);
@@ -68,6 +78,8 @@ export function FilesPage() {
   const [mockFileSizeMb, setMockFileSizeMb] = useState("1.5");
   const [linkTaskId, setLinkTaskId] = useState<Id>("");
   const [isUploading, setIsUploading] = useState(false);
+  const [isLoadingUploadTasks, setIsLoadingUploadTasks] = useState(false);
+  const [uploadTasksError, setUploadTasksError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Preview Modal
@@ -140,7 +152,16 @@ export function FilesPage() {
     setIsLoading(true);
     void loadFiles();
     const unsub = workspaceRepository.subscribe((change) => {
-      if (!isMockMode && change && change.type !== "files" && change.type !== "reconnect") return;
+      if (
+        !isMockMode &&
+        change &&
+        change.type !== "files" &&
+        change.type !== "task-mutated" &&
+        change.type !== "task-updated" &&
+        change.type !== "reconnect"
+      ) {
+        return;
+      }
       clearTimeout(timer);
       timer = setTimeout(() => { void loadFiles(); }, 180);
     });
@@ -152,18 +173,75 @@ export function FilesPage() {
     };
   }, [page, pageSize, debouncedSearch, entityFilter, showToast]);
 
-  // Lazy-load task options only when Upload modal is opened in API mode.
   useEffect(() => {
-    if (isMockMode || !isUploadOpen || tasks.length > 0) return;
+    if (isMockMode) return;
     const controller = new AbortController();
-    void httpRepository
-      .queryTasks({ page: 1, pageSize: 100, sortBy: "UPDATED_AT", sortDirection: "DESC" }, controller.signal)
-      .then((res) => {
-        if (!controller.signal.aborted) setTasks(res.items);
+    void workspaceRepository
+      .getSettings(controller.signal)
+      .then((settings) => {
+        if (!controller.signal.aborted && typeof settings?.maxFileSizeMb === "number" && settings.maxFileSizeMb > 0) {
+          setMaxFileSizeMb(settings.maxFileSizeMb);
+        }
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [isUploadOpen, tasks.length]);
+  }, []);
+
+  // Refresh uploadable tasks whenever the Upload modal opens in API mode.
+  useEffect(() => {
+    if (isMockMode || !isUploadOpen) return;
+    const controller = new AbortController();
+    setIsLoadingUploadTasks(true);
+    setUploadTasksError(null);
+    void httpRepository
+      .queryTasks(
+        { activeOnly: true, page: 1, pageSize: 100, sortBy: "UPDATED_AT", sortDirection: "DESC" },
+        controller.signal,
+      )
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const uploadable = res.items.filter(
+          (t) => t.status === "DRAFT" || t.status === "TODO" || t.status === "IN_PROGRESS",
+        );
+        setTasks(uploadable);
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted && !isAbortError(err)) {
+          setUploadTasksError(err instanceof Error ? err.message : "Không tải được danh sách công việc.");
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoadingUploadTasks(false);
+      });
+    return () => controller.abort();
+  }, [isUploadOpen]);
+
+  const closeUploadModal = () => {
+    setIsUploadOpen(false);
+    setSelectedFile(null);
+    setMockFileName("");
+    setMockFileSizeMb("1.5");
+    setLinkTaskId("");
+    setUploadTasksError(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const canDeleteFile = (f: FileWithContext): boolean => {
+    if (!(currentUser?.id === f.uploadedById || isLeader)) return false;
+    if (!isMockMode) {
+      if (f.task?.archivedAt) return false;
+      if (f.task?.status === "DONE") return false;
+      if (
+        f.entityType === "SUBMISSION" &&
+        (f.submissionStatus === "PENDING" ||
+          f.submissionStatus === "APPROVED" ||
+          f.task?.status === "IN_REVIEW")
+      ) {
+        return false;
+      }
+    }
+    return true;
+  };
 
   const handleDownloadFile = async (file: FileObject) => {
     try {
@@ -179,7 +257,7 @@ export function FilesPage() {
   const handleSelectRealFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     if (!f) return;
-    const validation = validateSelectedFile(f);
+    const validation = validateSelectedFile(f, maxFileSizeMb);
     if (!validation.valid) {
       showToast(validation.error || "Tệp không hợp lệ", "error");
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -193,7 +271,7 @@ export function FilesPage() {
   const handleExecuteUpload = async () => {
     if (!currentUser) return;
     if (!isMockMode && (!selectedFile || !linkTaskId)) {
-      showToast("API yêu cầu chọn tệp thật và công việc cần đính kèm.", "error");
+      showToast("Vui lòng chọn tệp và công việc cần đính kèm.", "error");
       return;
     }
     const fileName = selectedFile ? selectedFile.name : mockFileName.trim();
@@ -216,9 +294,10 @@ export function FilesPage() {
         else if (ext === "jpg" || ext === "jpeg") mimeType = "image/jpeg";
       }
 
+      const fileToUpload = selectedFile ? normalizeFileForUpload(selectedFile) : null;
       const uploaded = isMockMode
         ? await workspaceRepository.uploadMockFile({ originalName: fileName, mimeType, sizeBytes }, currentUser.id)
-        : await httpRepository.uploadFile(selectedFile!, "TASK", linkTaskId);
+        : await httpRepository.uploadFile(fileToUpload!, "TASK", linkTaskId);
 
       // If user provided a real File object in browser, cache Object URL for session preview
       if (selectedFile && isMockMode) {
@@ -230,12 +309,13 @@ export function FilesPage() {
         await workspaceRepository.createFileLink(uploaded.id, "TASK", linkTaskId);
       }
 
-      showToast(`Đã lưu metadata tệp [${uploaded.originalName}] thành công`, "success");
-      setIsUploadOpen(false);
-      setSelectedFile(null);
-      setMockFileName("");
-      setLinkTaskId("");
-      if (fileInputRef.current) fileInputRef.current.value = "";
+      showToast(
+        isMockMode
+          ? `Đã lưu metadata tệp [${uploaded.originalName}] thành công`
+          : `Đã tải tệp [${uploaded.originalName}] lên thành công`,
+        "success",
+      );
+      closeUploadModal();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Tải lên thất bại";
       showToast(msg, "error");
@@ -357,7 +437,7 @@ export function FilesPage() {
               ? { label: "Nhiệm vụ", cls: "text-brand-700", bg: "bg-brand-50" }
               : { label: "Trao đổi", cls: "text-slate-700", bg: "bg-slate-100" };
           return (
-            <div className={`flex min-w-0 items-center gap-1.5 text-xs ${badge.cls}`}>
+            <div className={`flex min-w-0 flex-wrap items-center gap-1.5 text-xs ${badge.cls}`}>
               <span className={`shrink-0 rounded ${badge.bg} px-1.5 py-0.5 text-[10px] font-semibold`}>{badge.label}</span>
               {f.task ? (
                 <Link
@@ -370,6 +450,11 @@ export function FilesPage() {
                 </Link>
               ) : (
                 <span className="truncate font-mono" title={f.entityId}>{f.entityId}</span>
+              )}
+              {f.task?.archivedAt && (
+                <span className="shrink-0 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                  Lưu trữ
+                </span>
               )}
             </div>
           );
@@ -446,7 +531,7 @@ export function FilesPage() {
             {formatRelativeVN(f.createdAt)}
           </span>
           <span className="inline-flex rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
-            {f.status}
+            {FILE_STATUS_LABELS[f.status] ?? f.status}
           </span>
         </div>
       ),
@@ -454,18 +539,44 @@ export function FilesPage() {
     {
       key: "actions",
       header: "Thao tác",
-      width: "10%",
-      render: (f: FileObject) => {
-        const canDelete = currentUser?.id === f.uploadedById || isLeader;
+      width: "14%",
+      render: (f: FileWithContext) => {
+        const canDelete = canDeleteFile(f);
+        const canPreview = supportsInlinePreview(f);
         return (
           <div className="flex items-center gap-1">
+            {!isMockMode && canPreview && (
+              <button
+                onClick={() => {
+                  setPreviewFile(f);
+                  setIsDocumentPreviewOpen(true);
+                }}
+                title="Xem trực tiếp tài liệu"
+                aria-label={`Xem trực tiếp ${f.originalName}`}
+                className="rounded-lg p-1.5 text-text-muted transition-colors hover:bg-brand-50 hover:text-brand-700"
+              >
+                <Eye className="w-3.5 h-3.5" />
+              </button>
+            )}
             <button
-              onClick={() => setPreviewFile(f)}
-              title="Xem thông tin chi tiết / Xem thử"
-              aria-label={`Xem trước ${f.originalName}`}
-              className="rounded-lg p-1.5 text-text-muted transition-colors hover:bg-brand-50 hover:text-brand-700"
+              onClick={() => void handleDownloadFile(f)}
+              disabled={downloadingFileId === f.id}
+              title="Tải tệp về máy"
+              aria-label={`Tải ${f.originalName}`}
+              className="rounded-lg p-1.5 text-text-muted transition-colors hover:bg-brand-50 hover:text-brand-700 disabled:opacity-50"
             >
-              <Eye className="w-3.5 h-3.5" />
+              <Download className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => {
+                setPreviewFile(f);
+                setIsDocumentPreviewOpen(false);
+              }}
+              title="Xem thông tin chi tiết"
+              aria-label={`Chi tiết ${f.originalName}`}
+              className="rounded-lg p-1.5 text-text-muted transition-colors hover:bg-slate-100 hover:text-text-primary"
+            >
+              <Info className="w-3.5 h-3.5" />
             </button>
 
             {canDelete && (
@@ -489,12 +600,18 @@ export function FilesPage() {
         <Breadcrumb items={[{ label: "Tài liệu & Tệp đính kèm" }]} />
 
         <PageHeader
-          title="Kho tài liệu & Tệp đính kèm (Files)"
-          subtitle="Quản lý metadata tài liệu báo cáo, phụ lục số liệu và tệp đính kèm giao nộp theo từng công việc phòng ban."
+          title="Kho tài liệu & Tệp đính kèm"
+          subtitle={
+            isMockMode
+              ? "Quản lý metadata tài liệu báo cáo, phụ lục số liệu và tệp đính kèm giao nộp (môi trường dữ liệu mô phỏng)."
+              : "Quản lý tài liệu, hồ sơ báo cáo và tệp đính kèm của các công việc trong phạm vi truy cập."
+          }
           badge={
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 flex items-center gap-1">
-              <Cloud className="w-3.5 h-3.5" /> Tệp mẫu; chức năng lưu tệp sẽ kết nối R2 ở backend
-            </span>
+            isMockMode ? (
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200 flex items-center gap-1">
+                <Cloud className="w-3.5 h-3.5" /> Tệp mẫu; chức năng lưu tệp sẽ kết nối R2 ở backend
+              </span>
+            ) : undefined
           }
           actions={
             <Button
@@ -513,7 +630,7 @@ export function FilesPage() {
           <div className="relative flex-1 max-w-sm">
             <Search className="w-4 h-4 text-text-muted absolute left-3 top-2.5" />
             <Input
-              placeholder="Tìm theo tên tệp hoặc mã tệp..."
+              placeholder={isMockMode ? "Tìm theo tên tệp hoặc mã tệp..." : "Tìm theo tên tệp..."}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="pl-9 h-9 text-xs"
@@ -525,14 +642,15 @@ export function FilesPage() {
             <Select
               value={entityFilter}
               onChange={(e) => {
-                setEntityFilter(e.target.value as "ALL" | "TASK" | "SUBMISSION");
+                setEntityFilter(e.target.value as "ALL" | "TASK" | "SUBMISSION" | "COMMENT");
                 setPage(1);
               }}
-              className="h-9 text-xs w-48"
+              className="h-9 text-xs w-52"
             >
               <option value="ALL">Tất cả nguồn liên kết</option>
-              <option value="TASK">Đính kèm Nhiệm vụ (TASK)</option>
-              <option value="SUBMISSION">Báo cáo nộp (SUBMISSION)</option>
+              <option value="TASK">Đính kèm Nhiệm vụ</option>
+              <option value="SUBMISSION">Báo cáo nộp kết quả</option>
+              <option value="COMMENT">Tệp trong trao đổi</option>
             </Select>
           </div>
         </div>
@@ -544,7 +662,7 @@ export function FilesPage() {
             icon={<FileText className="w-8 h-8 text-slate-400" />}
             action={
               <Button variant="primary" size="sm" onClick={() => setIsUploadOpen(true)}>
-                <Upload className="w-3.5 h-3.5 mr-1" /> Tải lên tệp mẫu đầu tiên
+                <Upload className="w-3.5 h-3.5 mr-1" /> {isMockMode ? "Tải lên tệp mẫu đầu tiên" : "Tải lên tệp đầu tiên"}
               </Button>
             }
           />
@@ -566,7 +684,7 @@ export function FilesPage() {
               {filteredFiles.map((f) => {
                 const uploader = users.find((u) => u.id === f.uploadedById);
                 const fLinks = isMockMode ? links.filter((l) => l.fileId === f.id) : [];
-                const canDelete = isLeader || f.uploadedById === currentUser?.id;
+                const canDelete = canDeleteFile(f);
 
                 return (
                   <div
@@ -712,7 +830,7 @@ export function FilesPage() {
                 );
               })}
             </div>
-            {!isMockMode && totalFiles > pageSize && (
+            {!isMockMode && totalFiles > 0 && (
               <PaginationBar
                 currentPage={page}
                 totalPages={Math.max(1, Math.ceil(totalFiles / pageSize))}
@@ -730,85 +848,101 @@ export function FilesPage() {
         {/* Modal Tải lên tệp mới */}
         <ConfirmDialog
           isOpen={isUploadOpen}
-          onClose={() => {
-            setIsUploadOpen(false);
-            setSelectedFile(null);
-          }}
+          onClose={closeUploadModal}
           onConfirm={handleExecuteUpload}
           isLoading={isUploading}
-          title="Tải lên tệp đính kèm mô phỏng"
-          confirmText="Lưu tệp đính kèm"
+          title={isMockMode ? "Tải lên tệp đính kèm mô phỏng" : "Tải tệp lên công việc"}
+          confirmText={isMockMode ? "Lưu tệp đính kèm" : "Tải lên"}
           cancelText="Hủy"
         >
           <div className="space-y-4 pt-2 text-xs">
             <div className="p-3 bg-blue-50 border border-blue-200 rounded text-blue-900 leading-relaxed space-y-1">
               <div className="font-semibold flex items-center gap-1.5">
                 <Cloud className="w-3.5 h-3.5 text-blue-700" />
-                Mô phỏng lưu trữ Metadata
+                {isMockMode ? "Mô phỏng lưu trữ Metadata" : "Quy định tệp tải lên"}
               </div>
               <p className="text-[11px] text-blue-800">
-                Giới hạn tối đa <strong>20 MB</strong>. Định dạng hỗ trợ: PDF, Word (DOC/DOCX), Excel (XLS/XLSX), PowerPoint (PPT/PPTX), Hình ảnh (JPG/PNG).
+                Giới hạn tối đa <strong>{maxFileSizeMb} MB</strong>. Định dạng hỗ trợ: PDF, Word (DOCX), Excel (XLSX), PowerPoint (PPTX), Hình ảnh (JPG, JPEG, PNG, WEBP, GIF).
               </p>
             </div>
 
             {/* Real File Input */}
             <div className="space-y-1.5">
-              <label className="font-bold text-text-secondary">Chọn tệp từ máy tính (Tùy chọn)</label>
+              <label className="font-bold text-text-secondary">
+                {isMockMode ? "Chọn tệp từ máy tính (Tùy chọn)" : <>Chọn tệp từ máy tính <span className="text-danger-600">*</span></>}
+              </label>
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png"
+                accept=".pdf,.docx,.xlsx,.pptx,.jpg,.jpeg,.png,.webp,.gif"
                 onChange={handleSelectRealFile}
                 className="w-full text-xs text-text-secondary file:mr-3 file:py-1.5 file:px-3 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-brand-50 file:text-brand-700 hover:file:bg-brand-100 cursor-pointer border border-border rounded p-1"
               />
               {selectedFile && (
                 <div className="text-[11px] text-emerald-700 font-medium flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  Đã nhận tệp: {selectedFile.name} ({formatFileSize(selectedFile.size)}) — Có thể xem thử trong phiên hiện tại.
+                  Đã chọn: {selectedFile.name} ({formatFileSize(selectedFile.size)})
                 </div>
               )}
             </div>
 
-            {/* Mock File Name */}
+            {isMockMode && (
+              <>
+                <div className="space-y-1.5">
+                  <label className="font-bold text-text-secondary">
+                    Tên tệp tin <span className="text-danger-600">*</span>
+                  </label>
+                  <Input
+                    placeholder="VD: Bao-cao-so-lieu.pdf hoặc Ke-hoach-thang.docx"
+                    value={mockFileName}
+                    onChange={(e) => setMockFileName(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="font-bold text-text-secondary">Dung lượng mô phỏng (MB)</label>
+                  <Input
+                    type="number"
+                    step="0.5"
+                    min="0.1"
+                    max={String(maxFileSizeMb)}
+                    value={mockFileSizeMb}
+                    onChange={(e) => setMockFileSizeMb(e.target.value)}
+                    disabled={!!selectedFile}
+                  />
+                </div>
+              </>
+            )}
+
             <div className="space-y-1.5">
               <label className="font-bold text-text-secondary">
-                Tên tệp tin <span className="text-danger-600">*</span>
+                {isMockMode ? "Liên kết tới Nhiệm vụ (Tùy chọn)" : <>Công việc cần đính kèm <span className="text-danger-600">*</span></>}
               </label>
-              <Input
-                placeholder="VD: Bao-cao-so-lieu.pdf hoặc Ke-hoach-thang.docx"
-                value={mockFileName}
-                onChange={(e) => setMockFileName(e.target.value)}
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <label className="font-bold text-text-secondary">Dung lượng mô phỏng (MB)</label>
-                <Input
-                  type="number"
-                  step="0.5"
-                  min="0.1"
-                  max="20"
-                  value={mockFileSizeMb}
-                  onChange={(e) => setMockFileSizeMb(e.target.value)}
-                  disabled={!!selectedFile}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="font-bold text-text-secondary">Liên kết tới Nhiệm vụ (Tùy chọn)</label>
-                <Select
-                  value={linkTaskId}
-                  onChange={(e) => setLinkTaskId(e.target.value)}
-                >
-                  <option value="">-- Không liên kết trực tiếp --</option>
-                  {tasks.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.code} — {t.title.slice(0, 30)}
-                    </option>
-                  ))}
-                </Select>
-              </div>
+              <Select
+                value={linkTaskId}
+                disabled={isLoadingUploadTasks}
+                onChange={(e) => setLinkTaskId(e.target.value)}
+              >
+                <option value="">
+                  {isLoadingUploadTasks
+                    ? "Đang tải danh sách công việc..."
+                    : isMockMode
+                      ? "-- Không liên kết trực tiếp --"
+                      : "-- Chọn công việc đang thực hiện --"}
+                </option>
+                {tasks.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.code} — {t.title.slice(0, 50)}
+                  </option>
+                ))}
+              </Select>
+              {uploadTasksError && (
+                <p className="text-[11px] text-danger">{uploadTasksError}</p>
+              )}
+              {!isMockMode && !isLoadingUploadTasks && !uploadTasksError && tasks.length === 0 && (
+                <p className="text-[11px] text-amber-700">
+                  Hiện không có công việc đang mở (Nháp / Chưa làm / Đang làm) để đính kèm tệp.
+                </p>
+              )}
             </div>
           </div>
         </ConfirmDialog>
@@ -821,7 +955,7 @@ export function FilesPage() {
             onConfirm={() => setPreviewFile(null)}
             title={`Thông tin tệp: ${previewFile.originalName}`}
             confirmText="Đóng"
-            cancelText=""
+            hideCancel
           >
             <div className="space-y-4 pt-2 text-xs">
               <div className="p-3 bg-slate-50 border border-border rounded space-y-2">
@@ -843,7 +977,7 @@ export function FilesPage() {
                 </div>
                 <div className="flex justify-between py-1 border-b border-border/60">
                   <span className="text-text-muted">Trạng thái lưu trữ:</span>
-                  <span className="font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">{previewFile.status}</span>
+                  <span className="font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">{FILE_STATUS_LABELS[previewFile.status] ?? previewFile.status}</span>
                 </div>
                 {isMockMode && <div className="flex justify-between py-1">
                   <span className="text-text-muted">Cloud Object Key:</span>

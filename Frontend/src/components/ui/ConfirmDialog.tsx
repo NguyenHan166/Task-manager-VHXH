@@ -11,6 +11,7 @@ export interface ConfirmDialogProps {
   confirmText?: string;
   cancelLabel?: string;
   cancelText?: string;
+  hideCancel?: boolean;
   variant?: "danger" | "primary";
   isLoading?: boolean;
   onConfirm: () => void;
@@ -29,6 +30,7 @@ export function ConfirmDialog({
   confirmText,
   cancelLabel,
   cancelText,
+  hideCancel = false,
   variant = "primary",
   isLoading = false,
   onConfirm,
@@ -147,14 +149,16 @@ export function ConfirmDialog({
         {children && <div className="mt-4">{children}</div>}
 
         <div className="flex flex-wrap items-center justify-end gap-2.5 mt-6 pt-3 border-t border-border/80">
-          <Button
-            variant="outline"
-            size="md"
-            disabled={isLoading}
-            onClick={handleClose}
-          >
-            {finalCancelLabel}
-          </Button>
+          {!hideCancel && (
+            <Button
+              variant="outline"
+              size="md"
+              disabled={isLoading}
+              onClick={handleClose}
+            >
+              {finalCancelLabel}
+            </Button>
+          )}
           <Button
             variant={variant === "danger" ? "danger" : "primary"}
             size="md"

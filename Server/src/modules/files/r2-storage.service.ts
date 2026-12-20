@@ -15,7 +15,15 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { fileTypeFromBuffer } from 'file-type';
 
-const TYPE_SAMPLE_BYTES = 256 * 1024;
+const TYPE_SAMPLE_BYTES = 1024 * 1024;
+const REQUEST_TIMEOUT_MS = 30_000;
+const OOXML_MARKERS: Record<string, string> = {
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
+    'word/',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xl/',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation':
+    'ppt/',
+};
 
 export type InspectedObject = {
   byteLength: number;
@@ -29,6 +37,16 @@ export class R2StorageService {
   private bucketName: string | null = null;
 
   constructor(@Inject(ConfigService) private readonly config: ConfigService) {}
+
+  isConfigured(): boolean {
+    const accountId = this.config.get<string>('R2_ACCOUNT_ID')?.trim();
+    const accessKeyId = this.config.get<string>('R2_ACCESS_KEY_ID')?.trim();
+    const secretAccessKey = this.config
+      .get<string>('R2_SECRET_ACCESS_KEY')
+      ?.trim();
+    const bucket = this.config.get<string>('R2_FILE_BUCKET')?.trim();
+    return Boolean(accountId && accessKeyId && secretAccessKey && bucket);
+  }
 
   async createUploadUrl(input: {
     objectKey: string;
@@ -52,7 +70,8 @@ export class R2StorageService {
           'if-none-match',
         ]),
       });
-    } catch {
+    } catch (error) {
+      this.logError('create_upload_url', error);
       throw this.unavailable();
     }
   }
@@ -75,7 +94,8 @@ export class R2StorageService {
         }),
         { expiresIn: this.signedUrlTtlSeconds() },
       );
-    } catch {
+    } catch (error) {
+      this.logError('create_download_url', error);
       throw this.unavailable();
     }
   }
@@ -103,7 +123,8 @@ export class R2StorageService {
         }),
         { expiresIn: this.signedUrlTtlSeconds() },
       );
-    } catch {
+    } catch (error) {
+      this.logError('create_preview_url', error);
       throw this.unavailable();
     }
   }
@@ -113,6 +134,7 @@ export class R2StorageService {
     try {
       const result = await client.send(
         new HeadObjectCommand({ Bucket: bucket, Key: objectKey }),
+        { abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) },
       );
       if (
         result.ContentLength === undefined ||
@@ -125,19 +147,25 @@ export class R2StorageService {
     } catch (error) {
       if (this.isMissingObject(error)) return null;
       if (error instanceof ServiceUnavailableException) throw error;
+      this.logError('head_object', error);
       throw this.unavailable();
     }
   }
 
-  async inspectObject(objectKey: string): Promise<InspectedObject | null> {
+  async inspectObject(
+    objectKey: string,
+    declaredMimeType?: string,
+  ): Promise<InspectedObject | null> {
     const { client, bucket } = this.requireStorage();
     let response;
     try {
       response = await client.send(
         new GetObjectCommand({ Bucket: bucket, Key: objectKey }),
+        { abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) },
       );
     } catch (error) {
       if (this.isMissingObject(error)) return null;
+      this.logError('get_object', error);
       throw this.unavailable();
     }
     if (!response.Body) throw this.unavailable();
@@ -157,7 +185,8 @@ export class R2StorageService {
           prefixLength += selected.length;
         }
       }
-    } catch {
+    } catch (error) {
+      this.logError('read_object_stream', error);
       throw this.unavailable();
     }
 
@@ -168,6 +197,19 @@ export class R2StorageService {
     } catch {
       mimeType = null;
     }
+    if (
+      mimeType === 'application/zip' &&
+      declaredMimeType &&
+      declaredMimeType in OOXML_MARKERS
+    ) {
+      const marker = OOXML_MARKERS[declaredMimeType]!;
+      if (
+        prefix.includes(Buffer.from('[Content_Types].xml', 'utf8')) &&
+        prefix.includes(Buffer.from(marker, 'utf8'))
+      ) {
+        mimeType = declaredMimeType;
+      }
+    }
     return { byteLength, sha256: hash.digest('hex'), mimeType };
   }
 
@@ -176,9 +218,11 @@ export class R2StorageService {
     try {
       await client.send(
         new DeleteObjectCommand({ Bucket: bucket, Key: objectKey }),
+        { abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) },
       );
     } catch (error) {
       if (this.isMissingObject(error)) return;
+      this.logError('delete_object', error);
       throw this.unavailable();
     }
   }
@@ -249,6 +293,28 @@ export class R2StorageService {
       candidate.name === 'NotFound' ||
       candidate.name === 'NoSuchKey' ||
       candidate.Code === 'NoSuchKey'
+    );
+  }
+
+  private logError(operation: string, error: unknown): void {
+    const candidate =
+      typeof error === 'object' && error !== null
+        ? (error as {
+            name?: string;
+            Code?: string;
+            code?: string;
+            $metadata?: { httpStatusCode?: number };
+          })
+        : null;
+    process.stderr.write(
+      `${JSON.stringify({
+        level: 'error',
+        event: 'r2_storage_error',
+        operation,
+        errorName: candidate?.name ?? 'UnknownError',
+        httpStatus: candidate?.$metadata?.httpStatusCode ?? null,
+        code: candidate?.Code ?? candidate?.code ?? null,
+      })}\n`,
     );
   }
 

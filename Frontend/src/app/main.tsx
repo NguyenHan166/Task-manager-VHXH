@@ -76,7 +76,7 @@ ReactDOM.createRoot(rootElement).render(
             <Route
               path="/tasks/archived"
               element={
-                <RoleRouteGuard managerOnly featureName="Lưu trữ công việc">
+                <RoleRouteGuard leaderOnly featureName="Lưu trữ công việc">
                   <ArchivedTasksPage />
                 </RoleRouteGuard>
               }

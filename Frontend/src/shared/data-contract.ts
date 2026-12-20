@@ -289,7 +289,14 @@ export interface FileWithContext extends FileObject {
   linkId?: Id;
   entityType?: FileLink["entityType"];
   entityId?: Id;
-  task?: { id: Id; code: string; title: string } | null;
+  task?: {
+    id: Id;
+    code: string;
+    title: string;
+    status?: TaskStatus;
+    archivedAt?: IsoDateTime | null;
+  } | null;
+  submissionStatus?: TaskSubmission["status"] | null;
 }
 
 export interface AppSettings {
@@ -343,7 +350,7 @@ export interface TaskQuery {
   archived?: boolean;
   page: number;
   pageSize: number;
-  sortBy?: "DUE_AT" | "UPDATED_AT" | "PRIORITY" | "CREATED_AT";
+  sortBy?: "DUE_AT" | "UPDATED_AT" | "PRIORITY" | "CREATED_AT" | "ARCHIVED_AT";
   sortDirection?: "ASC" | "DESC";
 }
 
@@ -414,12 +421,19 @@ export type ApiResult<T> = { data: T } | { error: AppError };
 
 /** Derived values are never stored as independent fields. */
 export function isTaskOverdue(task: Task, now: Date = new Date()): boolean {
+  if (task.archivedAt) return false;
   return !!task.dueAt && new Date(task.dueAt).getTime() < now.getTime() && !["DRAFT", "DONE", "CANCELLED"].includes(task.status);
 }
 
 export function canSeeTask(task: Task, viewer: User, participants: TaskParticipant[]): boolean {
   if (task.archivedAt) {
-    return viewer.role === "MANAGER" && task.type === "OFFICIAL" && task.status === "DONE" && Boolean(task.approvedAt && task.approvedById);
+    return (
+      task.type === "OFFICIAL" &&
+      task.status === "DONE" &&
+      Boolean(task.approvedAt && task.approvedById) &&
+      (viewer.role === "MANAGER" ||
+        (viewer.role === "DEPUTY_MANAGER" && task.createdById === viewer.id))
+    );
   }
   if (task.status === "DRAFT" && task.createdById !== viewer.id) return false;
   if (task.type === "PERSONAL") return task.createdById === viewer.id;

@@ -6,6 +6,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   ApprovalDecision,
   FileStatus,
@@ -13,6 +14,7 @@ import {
   ParticipantRole,
   Prisma,
   RealtimeOutboxType,
+  RequestStatus,
   SubmissionStatus,
   Task,
   TaskStatus,
@@ -77,6 +79,7 @@ const publicTask = (task: Task) => ({
   completionDueAtSnapshot: task.completionDueAtSnapshot,
   isBlocked: task.isBlocked,
   blockedReason: task.blockedReason,
+  archivedAt: task.archivedAt,
   createdAt: task.createdAt,
   updatedAt: task.updatedAt,
   version: task.version,
@@ -97,6 +100,7 @@ export class TasksWorkflowService {
     private readonly prisma: PrismaService,
     private readonly access: TaskAccessPolicy,
     private readonly requestContext: RequestContextService,
+    private readonly config: ConfigService,
   ) {}
 
   async publish(actor: AuthenticatedUser, taskId: string) {
@@ -909,6 +913,9 @@ export class TasksWorkflowService {
             );
           }
           if (mode === 'finish') {
+            if (task.parentTaskId) {
+              throw conflict('Subtasks cannot be archived independently');
+            }
             if (
               actor.role !== UserRole.MANAGER &&
               !(
@@ -942,21 +949,6 @@ export class TasksWorkflowService {
           }
           const now = new Date();
 
-          const fileIds: string[] = [];
-          if (mode === 'cancel') {
-            const fileLinks = await tx.fileLink.findMany({
-              where: {
-                removedAt: null,
-                OR: [
-                  { taskId },
-                  { submission: { is: { taskId } } },
-                  { comment: { is: { taskId } } },
-                ],
-              },
-              select: { fileId: true },
-            });
-            fileIds.push(...new Set(fileLinks.map(({ fileId }) => fileId)));
-          }
           const collaborators = await tx.taskParticipant.findMany({
             where: {
               taskId,
@@ -984,37 +976,72 @@ export class TasksWorkflowService {
           }
           const archivedSubtasks = await archiveSubtasks(tx, task.id, now);
 
-          if (mode === 'cancel') {
+          if (mode === 'finish') {
+            await Promise.all([
+              tx.taskDeadlineRequest.updateMany({
+                where: { taskId: task.id, status: RequestStatus.PENDING },
+                data: {
+                  status: RequestStatus.REJECTED,
+                  decidedById: actor.id,
+                  decisionReason: 'Công việc đã được lưu trữ',
+                  decidedAt: now,
+                },
+              }),
+              tx.taskAssigneeRequest.updateMany({
+                where: { taskId: task.id, status: RequestStatus.PENDING },
+                data: {
+                  status: RequestStatus.REJECTED,
+                  decidedById: actor.id,
+                  decisionReason: 'Công việc đã được lưu trữ',
+                  decidedAt: now,
+                },
+              }),
+            ]);
+          } else {
+            const affectedTaskIds = [task.id, ...archivedSubtasks];
+            const linkScope: Prisma.FileLinkWhereInput = {
+              removedAt: null,
+              OR: [
+                { taskId: { in: affectedTaskIds } },
+                { submission: { is: { taskId: { in: affectedTaskIds } } } },
+                { comment: { is: { taskId: { in: affectedTaskIds } } } },
+              ],
+            };
+            const fileLinks = await tx.fileLink.findMany({
+              where: linkScope,
+              select: { fileId: true },
+            });
+            const fileIds = [...new Set(fileLinks.map(({ fileId }) => fileId))];
             await tx.fileLink.updateMany({
-              where: {
-                removedAt: null,
-                OR: [
-                  { taskId },
-                  { submission: { is: { taskId } } },
-                  { comment: { is: { taskId } } },
-                ],
-              },
+              where: linkScope,
               data: { removedAt: now },
             });
-          }
-
-          if (fileIds.length) {
-            await tx.fileObject.updateMany({
-              where: {
-                id: { in: fileIds },
-                status: { in: [FileStatus.UPLOADING, FileStatus.READY] },
-                links: { none: { removedAt: null } },
-              },
-              data: {
-                status: FileStatus.REMOVED,
-                removedAt: now,
-                purgeAfter:
-                  task.status === TaskStatus.DRAFT
-                    ? now
-                    : new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000),
-                uploadExpiresAt: null,
-              },
-            });
+            if (fileIds.length) {
+              const retentionDays = Math.max(
+                90,
+                Number(
+                  this.config.get<string>('FILE_REMOVED_RETENTION_DAYS') ?? 90,
+                ),
+              );
+              await tx.fileObject.updateMany({
+                where: {
+                  id: { in: fileIds },
+                  status: { in: [FileStatus.UPLOADING, FileStatus.READY] },
+                  links: { none: { removedAt: null } },
+                },
+                data: {
+                  status: FileStatus.REMOVED,
+                  removedAt: now,
+                  purgeAfter:
+                    task.status === TaskStatus.DRAFT
+                      ? now
+                      : new Date(
+                          now.getTime() + retentionDays * 24 * 60 * 60 * 1000,
+                        ),
+                  uploadExpiresAt: null,
+                },
+              });
+            }
           }
 
           const event = await this.event(
@@ -1296,6 +1323,28 @@ export class TasksWorkflowService {
       });
       if (changed.count !== 1) {
         throw conflict('Submission changed before a decision was saved');
+      }
+      if (approved) {
+        await Promise.all([
+          tx.taskDeadlineRequest.updateMany({
+            where: { taskId, status: RequestStatus.PENDING },
+            data: {
+              status: RequestStatus.REJECTED,
+              decidedById: actor.id,
+              decisionReason: 'Công việc đã hoàn thành và được phê duyệt',
+              decidedAt: now,
+            },
+          }),
+          tx.taskAssigneeRequest.updateMany({
+            where: { taskId, status: RequestStatus.PENDING },
+            data: {
+              status: RequestStatus.REJECTED,
+              decidedById: actor.id,
+              decisionReason: 'Công việc đã hoàn thành và được phê duyệt',
+              decidedAt: now,
+            },
+          }),
+        ]);
       }
       const approval = await tx.taskApproval.create({
         data: {

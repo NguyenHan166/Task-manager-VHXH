@@ -817,8 +817,18 @@ export class HttpRepository {
           entityType: (item.entityType as FileLink["entityType"] | undefined),
           entityId: typeof item.entityId === "string" ? item.entityId : undefined,
           task: taskRaw
-            ? { id: String(taskRaw.id), code: String(taskRaw.code ?? ""), title: String(taskRaw.title ?? "") }
+            ? {
+                id: String(taskRaw.id),
+                code: String(taskRaw.code ?? ""),
+                title: String(taskRaw.title ?? ""),
+                status: typeof taskRaw.status === "string" ? (taskRaw.status as Task["status"]) : undefined,
+                archivedAt: typeof taskRaw.archivedAt === "string" ? taskRaw.archivedAt : null,
+              }
             : null,
+          submissionStatus:
+            typeof item.submissionStatus === "string"
+              ? (item.submissionStatus as FileWithContext["submissionStatus"])
+              : null,
         };
       }),
     };

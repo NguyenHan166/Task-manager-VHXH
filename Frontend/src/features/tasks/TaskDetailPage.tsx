@@ -829,10 +829,10 @@ function TaskDetail({ id }: { id?: string }) {
     try {
       await workspaceRepository.archiveTask(task.id, currentUser.id);
       setShowFinishModal(false);
-      showToast("Đã xóa công việc khỏi danh sách.", "success");
-      navigate(isManager ? "/tasks/archived" : "/tasks", { replace: true });
+      showToast("Đã chuyển công việc vào Kho lưu trữ.", "success");
+      navigate(isLeader ? "/tasks/archived" : "/tasks", { replace: true });
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Không thể xóa công việc khỏi danh sách", "error");
+      showToast(err instanceof Error ? err.message : "Không thể lưu trữ công việc", "error");
     } finally {
       setIsSubmittingAction(false);
     }
@@ -1180,7 +1180,7 @@ function TaskDetail({ id }: { id?: string }) {
           </div>
           <h2 className="text-xl font-bold text-text-primary">404 — Không tìm thấy công việc</h2>
           <p className="text-xs text-text-secondary leading-relaxed">
-            Mã định danh công việc không tồn tại trong kho dữ liệu mock hoặc đã bị xóa.
+            Mã định danh công việc không tồn tại trong hệ thống hoặc đã bị xóa.
           </p>
           <div className="pt-2">
             <Link to="/tasks">
@@ -1536,14 +1536,14 @@ function TaskDetail({ id }: { id?: string }) {
                 </Button>
               )}
 
-              {task.type === "OFFICIAL" && task.status === "DONE" && task.approvedAt && task.approvedById && (isManager || (isLeader && isCreator)) && (
+              {task.type === "OFFICIAL" && task.status === "DONE" && !task.parentTaskId && task.approvedAt && task.approvedById && (isManager || (isLeader && isCreator)) && (
                 <Button
                   variant="outline"
                   size="md"
                   onClick={() => setShowFinishModal(true)}
                   className="gap-1.5 text-brand-700 border-brand-200 hover:bg-brand-50"
                 >
-                  <Archive className="w-3.5 h-3.5" /> Xóa khỏi danh sách
+                  <Archive className="w-3.5 h-3.5" /> Lưu trữ công việc
                 </Button>
               )}
 
@@ -1587,7 +1587,7 @@ function TaskDetail({ id }: { id?: string }) {
         )}
 
         {/* Pending Deadline Request Banner */}
-        {pendingDeadline && (
+        {!isArchivedTask && pendingDeadline && (
           <div className="p-4 bg-amber-50 border border-amber-300 rounded-card flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-2.5">
               <Clock className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
@@ -1634,7 +1634,7 @@ function TaskDetail({ id }: { id?: string }) {
         )}
 
         {/* Pending Assignee Request Banner */}
-        {pendingAssignee && (
+        {!isArchivedTask && pendingAssignee && (
           <div className="p-4 bg-blue-50 border border-blue-300 rounded-card flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-2.5">
               <UserCheck className="w-5 h-5 text-blue-700 shrink-0 mt-0.5" />
@@ -2913,9 +2913,9 @@ function TaskDetail({ id }: { id?: string }) {
 
         <ConfirmDialog
           isOpen={showFinishModal}
-          title="Xóa công việc này khỏi danh sách?"
-          description="Công việc và các việc con sẽ được lưu cùng nhau. Lịch sử xử lý và tệp đính kèm được giữ lại."
-          confirmLabel="Xóa khỏi danh sách"
+          title="Lưu trữ công việc đã hoàn thành?"
+          description="Công việc và các việc con sẽ được chuyển vào Kho lưu trữ ở chế độ chỉ đọc (không thể khôi phục) và sẽ không còn tính vào chỉ số KPI, Báo cáo hoặc tiến độ Dự án đang hiệu lực. Toàn bộ lịch sử xử lý và tệp đính kèm vẫn được giữ lại để tra cứu."
+          confirmLabel="Xác nhận lưu trữ"
           variant="primary"
           isLoading={isSubmittingAction}
           onConfirm={handleFinishTask}

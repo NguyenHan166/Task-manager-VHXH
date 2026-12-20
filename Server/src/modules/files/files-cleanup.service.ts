@@ -1,5 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { FileStatus } from '@prisma/client';
+import { ConfigService } from '@nestjs/config';
+import { Cron } from '@nestjs/schedule';
+import { FileStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { FilesService } from './files.service';
 import { R2StorageService } from './r2-storage.service';
@@ -11,6 +13,8 @@ type CleanupFile = { id: string; objectKey: string; status: FileStatus };
 
 @Injectable()
 export class FilesCleanupService {
+  private isRunning = false;
+
   constructor(
     @Inject(PrismaService)
     private readonly prisma: PrismaService,
@@ -18,7 +22,34 @@ export class FilesCleanupService {
     private readonly files: FilesService,
     @Inject(R2StorageService)
     private readonly storage: R2StorageService,
+    @Inject(ConfigService)
+    private readonly config: ConfigService,
   ) {}
+
+  @Cron('0 30 * * * *')
+  async runScheduled(): Promise<void> {
+    if (
+      this.isRunning ||
+      this.config.get<string>('NODE_ENV') === 'test' ||
+      !this.storage.isConfigured()
+    ) {
+      return;
+    }
+    this.isRunning = true;
+    try {
+      await this.run();
+    } catch (error) {
+      process.stderr.write(
+        `${JSON.stringify({
+          level: 'error',
+          event: 'file_cleanup_cron_error',
+          errorType: error instanceof Error ? error.name : 'UnknownError',
+        })}\n`,
+      );
+    } finally {
+      this.isRunning = false;
+    }
+  }
 
   async run(batchSize = DEFAULT_BATCH_SIZE) {
     if (
@@ -51,15 +82,21 @@ export class FilesCleanupService {
     }
 
     const remaining = Math.max(0, batchSize - expiredMarked.length);
+    const excludeClause = expiredMarked.length
+      ? Prisma.sql`AND file_objects.id NOT IN (${Prisma.join(expiredMarked.map((row) => Prisma.sql`${row.id}::uuid`))})`
+      : Prisma.empty;
     const due =
       remaining === 0
         ? []
-        : await this.prisma.$queryRaw<Array<{ id: string; objectKey: string }>>`
+        : await this.prisma.$queryRaw<
+            Array<{ id: string; objectKey: string }>
+          >(Prisma.sql`
             SELECT file_objects.id::text, file_objects.object_key AS "objectKey"
             FROM file_objects
             WHERE file_objects.status = 'REMOVED'::"FileStatus"
               AND file_objects.purge_after <= ${now}
               AND file_objects.purged_at IS NULL
+              ${excludeClause}
               AND NOT EXISTS (
                 SELECT 1 FROM file_links
                 WHERE file_links.file_id = file_objects.id
@@ -67,7 +104,7 @@ export class FilesCleanupService {
               )
             ORDER BY file_objects.purge_after ASC, file_objects.id ASC
             LIMIT ${remaining}
-          `;
+          `);
     const filesToDelete = [...expiredMarked, ...due].slice(0, batchSize);
 
     let purged = 0;

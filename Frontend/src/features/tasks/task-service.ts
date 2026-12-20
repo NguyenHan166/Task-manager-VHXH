@@ -37,8 +37,12 @@ export class TaskService {
    */
   public async queryTasks(query: TaskQuery, viewer: User): Promise<Page<Task>> {
     if (!isMockMode) return httpRepository.queryTasks(query);
-    if (query.archived && viewer.role !== "MANAGER") {
-      throw new DomainError("FORBIDDEN", "Chỉ Trưởng phòng được xem công việc đã lưu trữ");
+    if (
+      query.archived &&
+      viewer.role !== "MANAGER" &&
+      viewer.role !== "DEPUTY_MANAGER"
+    ) {
+      throw new DomainError("FORBIDDEN", "Chỉ Lãnh đạo phòng được xem công việc đã lưu trữ");
     }
     const [allTasks, participants] = await Promise.all([
       query.archived ? this.repo.getArchivedTasks() : this.repo.getTasks(),
@@ -51,7 +55,8 @@ export class TaskService {
           (task) =>
             task.type === "OFFICIAL" &&
             task.status === "DONE" &&
-            Boolean(task.archivedAt && task.approvedAt && task.approvedById),
+            Boolean(task.archivedAt && task.approvedAt && task.approvedById) &&
+            (viewer.role === "MANAGER" || task.createdById === viewer.id),
         )
       : allTasks.filter((task) => canSeeTask(task, viewer, participants));
 
@@ -157,6 +162,12 @@ export class TaskService {
       }
       if (sortBy === "CREATED_AT") {
         return (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) * multiplier;
+      }
+      if (sortBy === "ARCHIVED_AT") {
+        if (!a.archivedAt && !b.archivedAt) return 0;
+        if (!a.archivedAt) return 1;
+        if (!b.archivedAt) return -1;
+        return (new Date(a.archivedAt).getTime() - new Date(b.archivedAt).getTime()) * multiplier;
       }
       // UPDATED_AT default
       return (

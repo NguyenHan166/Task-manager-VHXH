@@ -74,6 +74,22 @@ const vietnameseDate = (date: Date): string =>
     hourCycle: 'h23',
   }).format(date);
 
+const STATUS_LABELS: Record<string, string> = {
+  DRAFT: 'Bản nháp',
+  TODO: 'Chưa thực hiện',
+  IN_PROGRESS: 'Đang thực hiện',
+  IN_REVIEW: 'Chờ phê duyệt',
+  DONE: 'Đã hoàn thành',
+  CANCELLED: 'Đã hủy',
+};
+
+const PRIORITY_LABELS: Record<string, string> = {
+  URGENT: 'Khẩn cấp',
+  HIGH: 'Cao',
+  NORMAL: 'Bình thường',
+  LOW: 'Thấp',
+};
+
 @Injectable()
 export class ReportsService {
   constructor(
@@ -133,7 +149,7 @@ export class ReportsService {
     if (rows.length > MAX_EXPORT_ROWS) {
       throw invalid(`Export is limited to ${MAX_EXPORT_ROWS} tasks`);
     }
-    const generatedAt = new Date();
+    const generatedAt = this.clock.now();
     const doneCount = rows.filter(
       (task) => task.status === TaskStatus.DONE,
     ).length;
@@ -164,23 +180,60 @@ export class ReportsService {
         'Hạn (UTC)',
         'Hạn (Việt Nam)',
         'Hoàn thành (UTC)',
+        'Hoàn thành (Việt Nam)',
+        'Đánh giá tiến độ',
         'Dự án',
         'Ngày tạo (UTC)',
       ],
-      ...rows.map((task) => [
-        task.code,
-        task.title,
-        task.status,
-        task.priority,
-        task.primaryAssignee?.displayName ?? '',
-        task.dueAt?.toISOString() ?? '',
-        task.dueAt ? vietnameseDate(task.dueAt) : '',
-        task.completedAt?.toISOString() ?? '',
-        task.project?.name ?? '',
-        task.createdAt.toISOString(),
-      ]),
+      ...rows.map((task) => {
+        const targetDue = task.completionDueAtSnapshot ?? task.dueAt;
+        let progressEval = '—';
+        if (task.status === TaskStatus.DONE) {
+          progressEval =
+            task.completedAt && targetDue && task.completedAt <= targetDue
+              ? 'Đúng hạn'
+              : 'Trễ hạn';
+        } else if (
+          ACTIVE_STATUSES.includes(task.status) &&
+          task.dueAt !== null
+        ) {
+          progressEval =
+            task.dueAt < generatedAt ? 'Đang quá hạn' : 'Trong hạn';
+        }
+        return [
+          task.code,
+          task.title,
+          STATUS_LABELS[task.status] ?? task.status,
+          PRIORITY_LABELS[task.priority] ?? task.priority,
+          task.primaryAssignee?.displayName ?? '',
+          task.dueAt?.toISOString() ?? '',
+          task.dueAt ? vietnameseDate(task.dueAt) : '',
+          task.completedAt?.toISOString() ?? '',
+          task.completedAt ? vietnameseDate(task.completedAt) : '',
+          progressEval,
+          task.project?.name ?? '',
+          task.createdAt.toISOString(),
+        ];
+      }),
     ];
-    const filters = this.filterSummary(query);
+    const [projectRecord, assigneeRecord] = await Promise.all([
+      query.projectId
+        ? this.prisma.project.findUnique({
+            where: { id: query.projectId },
+            select: { name: true },
+          })
+        : Promise.resolve(null),
+      query.primaryAssigneeId
+        ? this.prisma.user.findUnique({
+            where: { id: query.primaryAssigneeId },
+            select: { displayName: true },
+          })
+        : Promise.resolve(null),
+    ]);
+    const filters = this.filterSummary(query, {
+      projectName: projectRecord?.name ?? null,
+      assigneeName: assigneeRecord?.displayName ?? null,
+    });
     const documentRows: ExportRow[] = [
       ['Báo cáo danh sách công việc'],
       ['Người xuất', actor.displayName],
@@ -269,6 +322,15 @@ export class ReportsService {
       // Department reporting is deliberately OFFICIAL-only: no personal or draft task can leak.
       filters.push({
         type: TaskType.OFFICIAL,
+        status: { notIn: [TaskStatus.DRAFT, TaskStatus.CANCELLED] },
+      });
+    } else if (
+      !query.status ||
+      query.status === 'ALL' ||
+      query.status === TaskStatus.DRAFT ||
+      query.status === TaskStatus.CANCELLED
+    ) {
+      filters.push({
         status: { notIn: [TaskStatus.DRAFT, TaskStatus.CANCELLED] },
       });
     }
@@ -382,17 +444,32 @@ export class ReportsService {
     }
   }
 
-  private filterSummary(query: ReportTasksQueryDto): string {
+  private filterSummary(
+    query: ReportTasksQueryDto,
+    resolved: {
+      projectName?: string | null;
+      assigneeName?: string | null;
+    } = {},
+  ): string {
     const labels: string[] = [];
     if (query.fromDate) labels.push(`tạo từ ${query.fromDate}`);
     if (query.toDate) labels.push(`tạo đến ${query.toDate}`);
-    if (query.projectId) labels.push(`dự án ${query.projectId}`);
-    if (query.primaryAssigneeId)
-      labels.push(`chủ trì ${query.primaryAssigneeId}`);
-    if (query.status && query.status !== 'ALL')
-      labels.push(`trạng thái ${query.status}`);
-    if (query.priority && query.priority !== 'ALL')
-      labels.push(`ưu tiên ${query.priority}`);
+    if (query.projectId) {
+      labels.push(`dự án ${resolved.projectName ?? query.projectId}`);
+    }
+    if (query.primaryAssigneeId) {
+      labels.push(
+        `chủ trì ${resolved.assigneeName ?? query.primaryAssigneeId}`,
+      );
+    }
+    if (query.status && query.status !== 'ALL') {
+      labels.push(`trạng thái ${STATUS_LABELS[query.status] ?? query.status}`);
+    }
+    if (query.priority && query.priority !== 'ALL') {
+      labels.push(
+        `ưu tiên ${PRIORITY_LABELS[query.priority] ?? query.priority}`,
+      );
+    }
     if (query.dueFrom) labels.push(`hạn từ ${query.dueFrom}`);
     if (query.dueTo) labels.push(`hạn đến ${query.dueTo}`);
     if (query.search) labels.push(`tìm kiếm ${query.search}`);

@@ -37,13 +37,47 @@ export const ALLOWED_EXTENSIONS = [
   "gif",
 ];
 
+const EXTENSION_MIME_MAP: Record<string, string> = {
+  pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+};
+
 export const MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024; // 20 MB default
 
-export function validateSelectedFile(file: File): { valid: boolean; error?: string } {
-  if (file.size > MAX_FILE_SIZE_BYTES) {
+export function normalizeFileForUpload(file: File): File {
+  const currentType = file.type.trim().toLowerCase();
+  if (currentType && currentType !== "application/octet-stream") return file;
+  const ext = file.name.split(".").pop()?.toLowerCase() || "";
+  const mappedMime = EXTENSION_MIME_MAP[ext];
+  if (!mappedMime) return file;
+  return new File([file], file.name, {
+    type: mappedMime,
+    lastModified: file.lastModified,
+  });
+}
+
+export function validateSelectedFile(
+  file: File,
+  maxSizeMb = 20,
+): { valid: boolean; error?: string } {
+  if (file.size <= 0) {
     return {
       valid: false,
-      error: `Dung lượng tệp (${(file.size / 1024 / 1024).toFixed(1)} MB) vượt quá giới hạn 20 MB.`,
+      error: "Tệp rỗng (0 byte) không thể tải lên.",
+    };
+  }
+  const maxBytes = Math.max(1, maxSizeMb) * 1024 * 1024;
+  if (file.size > maxBytes) {
+    return {
+      valid: false,
+      error: `Dung lượng tệp (${(file.size / 1024 / 1024).toFixed(1)} MB) vượt quá giới hạn ${maxSizeMb} MB.`,
     };
   }
 
@@ -51,7 +85,7 @@ export function validateSelectedFile(file: File): { valid: boolean; error?: stri
   if (!ALLOWED_EXTENSIONS.includes(ext)) {
     return {
       valid: false,
-      error: `Định dạng .${ext} không được hỗ trợ. Chỉ chấp nhận: PDF, Word (DOCX), Excel (XLSX), PowerPoint (PPTX), Hình ảnh (JPG/PNG/GIF/WEBP).`,
+      error: `Định dạng .${ext || "(không có đuôi tệp)"} không được hỗ trợ. Chỉ chấp nhận: PDF, Word (DOCX), Excel (XLSX), PowerPoint (PPTX), Hình ảnh (JPG/PNG/GIF/WEBP).`,
     };
   }
 

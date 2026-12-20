@@ -119,8 +119,12 @@ export class TasksService {
     actor: AuthenticatedUser,
     query: TaskListQueryDto,
   ): Promise<Page<PublicTask>> {
-    if (query.archived && actor.role !== UserRole.MANAGER) {
-      throw forbidden('Only the manager can view archived completed tasks');
+    if (
+      query.archived &&
+      actor.role !== UserRole.MANAGER &&
+      actor.role !== UserRole.DEPUTY_MANAGER
+    ) {
+      throw forbidden('Only leaders can view archived completed tasks');
     }
     if (
       query.dueFrom &&
@@ -139,6 +143,9 @@ export class TasksService {
               status: TaskStatus.DONE,
               approvedAt: { not: null },
               approvedById: { not: null },
+              ...(actor.role === UserRole.DEPUTY_MANAGER
+                ? { createdById: actor.id }
+                : {}),
             }
           : this.access.readableTaskWhere(actor),
         this.listFilters(actor, query),
@@ -875,6 +882,11 @@ export class TasksService {
         return [{ priority: direction }, { id: 'asc' }];
       case TaskSortBy.CREATED_AT:
         return [{ createdAt: direction }, { id: 'asc' }];
+      case TaskSortBy.ARCHIVED_AT:
+        return [
+          { archivedAt: { sort: direction, nulls: 'last' } },
+          { id: 'asc' },
+        ];
       default:
         return [{ updatedAt: direction }, { id: 'asc' }];
     }

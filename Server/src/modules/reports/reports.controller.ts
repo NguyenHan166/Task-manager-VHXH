@@ -15,6 +15,7 @@ import { ReportsService } from './reports.service';
 export class ReportsController {
   constructor(private readonly reports: ReportsService) {}
 
+  @Roles(UserRole.MANAGER, UserRole.DEPUTY_MANAGER, UserRole.STAFF)
   @Get('kpi')
   kpi(
     @CurrentUser() actor: AuthenticatedUser,
@@ -23,6 +24,7 @@ export class ReportsController {
     return this.reports.kpi(actor, query);
   }
 
+  @Roles(UserRole.MANAGER, UserRole.DEPUTY_MANAGER, UserRole.STAFF)
   @Get('tasks')
   tasks(
     @CurrentUser() actor: AuthenticatedUser,

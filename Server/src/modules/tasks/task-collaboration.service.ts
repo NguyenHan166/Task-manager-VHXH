@@ -6,7 +6,9 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
+  FileStatus,
   InvitationStatus,
   NotificationType,
   ParticipantRole,
@@ -62,6 +64,7 @@ export class TaskCollaborationService {
     private readonly access: TaskAccessPolicy,
     private readonly codes: BusinessCodeService,
     private readonly requestContext: RequestContextService,
+    private readonly config: ConfigService,
   ) {}
 
   async isP1Task(taskId: string) {
@@ -543,6 +546,7 @@ export class TaskCollaborationService {
         data: { status: TaskStatus.CANCELLED, version: { increment: 1 } },
       });
       const archivedSubtasks = await archiveSubtasks(tx, task.id, now);
+      await this.softDeleteTaskFiles(tx, [task.id, ...archivedSubtasks], now);
       await this.recordEvent(
         tx,
         task,
@@ -611,6 +615,7 @@ export class TaskCollaborationService {
         where: { id: task.id },
         data: { archivedAt: now, version: { increment: 1 } },
       });
+      await this.softDeleteTaskFiles(tx, [task.id], now);
       await this.recordEvent(
         tx,
         task,
@@ -1414,6 +1419,51 @@ export class TaskCollaborationService {
         createdAt: notification.createdAt,
       })),
       skipDuplicates: true,
+    });
+  }
+
+  private async softDeleteTaskFiles(
+    tx: Prisma.TransactionClient,
+    taskIds: string[],
+    now: Date,
+  ): Promise<void> {
+    if (!taskIds.length) return;
+    const linkScope: Prisma.FileLinkWhereInput = {
+      removedAt: null,
+      OR: [
+        { taskId: { in: taskIds } },
+        { submission: { is: { taskId: { in: taskIds } } } },
+        { comment: { is: { taskId: { in: taskIds } } } },
+      ],
+    };
+    const fileLinks = await tx.fileLink.findMany({
+      where: linkScope,
+      select: { fileId: true },
+    });
+    const fileIds = [...new Set(fileLinks.map(({ fileId }) => fileId))];
+    await tx.fileLink.updateMany({
+      where: linkScope,
+      data: { removedAt: now },
+    });
+    if (!fileIds.length) return;
+    const retentionDays = Math.max(
+      90,
+      Number(this.config.get<string>('FILE_REMOVED_RETENTION_DAYS') ?? 90),
+    );
+    await tx.fileObject.updateMany({
+      where: {
+        id: { in: fileIds },
+        status: { in: [FileStatus.UPLOADING, FileStatus.READY] },
+        links: { none: { removedAt: null } },
+      },
+      data: {
+        status: FileStatus.REMOVED,
+        removedAt: now,
+        purgeAfter: new Date(
+          now.getTime() + retentionDays * 24 * 60 * 60 * 1000,
+        ),
+        uploadExpiresAt: null,
+      },
     });
   }
 }

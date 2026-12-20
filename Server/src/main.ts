@@ -21,6 +21,7 @@ async function bootstrap(): Promise<void> {
     .map((origin) => origin.trim());
   app.enableCors({
     credentials: true,
+    exposedHeaders: ['Content-Disposition'],
     origin: (
       origin: string | undefined,
       callback: (error: Error | null, allow?: boolean) => void,

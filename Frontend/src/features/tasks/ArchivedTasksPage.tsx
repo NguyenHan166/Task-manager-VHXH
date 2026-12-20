@@ -11,8 +11,9 @@ import {
 } from "../../components/ui";
 import { useSession } from "../auth/SessionContext";
 import { taskService } from "./task-service";
-import type { Page, Task } from "../../shared/data-contract";
+import type { Page, Project, Task, TaskPriority } from "../../shared/data-contract";
 import { formatDateTimeVN } from "../../shared/datetime";
+import { workspaceRepository } from "../../shared/repository";
 import {
   Archive,
   CheckCircle2,
@@ -26,6 +27,10 @@ const DEFAULT_PAGE_SIZE = 10;
 export function ArchivedTasksPage() {
   const { currentUser, users } = useSession();
   const [search, setSearch] = useState("");
+  const [filterAssigneeId, setFilterAssigneeId] = useState<string>("ALL");
+  const [filterProjectId, setFilterProjectId] = useState<string>("ALL");
+  const [filterPriority, setFilterPriority] = useState<TaskPriority | "ALL">("ALL");
+  const [projects, setProjects] = useState<Project[]>([]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [retryCount, setRetryCount] = useState(0);
@@ -39,6 +44,40 @@ export function ArchivedTasksPage() {
   const [error, setError] = useState<string | null>(null);
 
   const trimmedSearch = search.trim();
+  const hasFilters =
+    Boolean(trimmedSearch) ||
+    filterAssigneeId !== "ALL" ||
+    filterProjectId !== "ALL" ||
+    filterPriority !== "ALL";
+  const assignableUsers = users.filter((user) => user.role !== "SYSTEM_ADMIN");
+
+  useEffect(() => {
+    let live = true;
+    workspaceRepository
+      .getProjects(false)
+      .then((list) => {
+        if (live) setProjects(list);
+      })
+      .catch(() => {
+        if (live) setProjects([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    return workspaceRepository.subscribe((event) => {
+      if (
+        !event ||
+        event.type === "task-mutated" ||
+        event.type === "task-updated" ||
+        event.type === "reconnect"
+      ) {
+        setRetryCount((value) => value + 1);
+      }
+    });
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -54,9 +93,12 @@ export function ArchivedTasksPage() {
           {
             archived: true,
             search: trimmedSearch || undefined,
+            primaryAssigneeId: filterAssigneeId !== "ALL" ? filterAssigneeId : undefined,
+            projectId: filterProjectId !== "ALL" ? filterProjectId : undefined,
+            priority: filterPriority !== "ALL" ? filterPriority : undefined,
             page,
             pageSize,
-            sortBy: "UPDATED_AT",
+            sortBy: "ARCHIVED_AT",
             sortDirection: "DESC",
           },
           currentUser,
@@ -73,9 +115,26 @@ export function ArchivedTasksPage() {
       live = false;
       window.clearTimeout(timer);
     };
-  }, [currentUser?.id, page, pageSize, retryCount, trimmedSearch]);
+  }, [
+    currentUser?.id,
+    filterAssigneeId,
+    filterPriority,
+    filterProjectId,
+    page,
+    pageSize,
+    retryCount,
+    trimmedSearch,
+  ]);
 
   const totalPages = Math.max(1, Math.ceil(result.total / pageSize));
+
+  const resetFilters = () => {
+    setSearch("");
+    setFilterAssigneeId("ALL");
+    setFilterProjectId("ALL");
+    setFilterPriority("ALL");
+    setPage(1);
+  };
 
   return (
       <div className="mx-auto max-w-6xl space-y-5 pb-8">
@@ -104,14 +163,14 @@ export function ArchivedTasksPage() {
             <div>
               <h2 className="text-sm font-semibold text-text-primary">Kho lưu trữ của phòng</h2>
               <p className="mt-1 max-w-2xl text-xs leading-5 text-text-secondary">
-                Chỉ Trưởng phòng có quyền xem. Công việc được lưu trữ vẫn giữ nguyên kết quả duyệt, lịch sử xử lý và tệp đính kèm; chúng không còn xuất hiện trong danh sách Tất cả công việc.
+                Trưởng phòng xem toàn bộ kho lưu trữ; Phó phòng xem các công việc đã lưu trữ do mình tạo. Lưu ý: công việc lưu trữ ở chế độ chỉ đọc (không thể khôi phục) và không còn tính vào KPI hoặc Báo cáo đang hiệu lực.
               </p>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2 sm:min-w-60">
             <div className="rounded-xl border border-white bg-white/85 px-3 py-2.5 shadow-sm">
               <div className="flex items-center gap-2 text-[11px] font-medium text-text-muted">
-                <FileCheck2 className="h-3.5 w-3.5 text-emerald-600" /> Đã duyệt
+                <FileCheck2 className="h-3.5 w-3.5 text-emerald-600" /> Kết quả lọc
               </div>
               <div className="mt-1 text-lg font-semibold leading-none text-text-primary">
                 {result.total}
@@ -129,25 +188,87 @@ export function ArchivedTasksPage() {
         </section>
 
         <section className="overflow-hidden rounded-2xl border border-border/70 bg-surface shadow-sm">
-          <div className="flex flex-col gap-3 border-b border-border/60 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-            <div>
-              <h2 className="text-sm font-semibold text-text-primary">Danh sách lưu trữ</h2>
-              <p className="mt-0.5 text-xs text-text-muted">Sắp xếp theo thời điểm lưu trữ gần nhất</p>
+          <div className="space-y-3 border-b border-border/60 p-4 sm:px-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-text-primary">Danh sách lưu trữ</h2>
+                <p className="mt-0.5 text-xs text-text-muted">Sắp xếp theo thời điểm lưu trữ gần nhất</p>
+              </div>
+              <label className="relative block w-full sm:max-w-sm">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Tìm theo mã, tên hoặc nội dung công việc"
+                  className="h-10 w-full rounded-lg border border-border bg-white pl-9 pr-3 text-sm text-text-primary outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+                  aria-label="Tìm công việc đã lưu trữ"
+                />
+              </label>
             </div>
-            <label className="relative block w-full sm:max-w-sm">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" />
-              <input
-                type="search"
-                value={search}
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4">
+              <select
+                value={filterAssigneeId}
                 onChange={(event) => {
-                  setSearch(event.target.value);
+                  setFilterAssigneeId(event.target.value);
                   setPage(1);
                 }}
-                placeholder="Tìm theo mã, tên hoặc nội dung công việc"
-                className="h-10 w-full rounded-lg border border-border bg-white pl-9 pr-3 text-sm text-text-primary outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
-                aria-label="Tìm công việc đã lưu trữ"
-              />
-            </label>
+                aria-label="Lọc theo người chủ trì"
+                className="h-9 rounded-lg border border-border bg-white px-2.5 text-xs text-text-primary outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+              >
+                <option value="ALL">Tất cả người chủ trì</option>
+                {assignableUsers.map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.displayName}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={filterProjectId}
+                onChange={(event) => {
+                  setFilterProjectId(event.target.value);
+                  setPage(1);
+                }}
+                aria-label="Lọc theo dự án"
+                className="h-9 rounded-lg border border-border bg-white px-2.5 text-xs text-text-primary outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+              >
+                <option value="ALL">Tất cả dự án</option>
+                {projects.map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={filterPriority}
+                onChange={(event) => {
+                  setFilterPriority(event.target.value as TaskPriority | "ALL");
+                  setPage(1);
+                }}
+                aria-label="Lọc theo mức ưu tiên"
+                className="h-9 rounded-lg border border-border bg-white px-2.5 text-xs text-text-primary outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
+              >
+                <option value="ALL">Tất cả ưu tiên</option>
+                <option value="URGENT">Khẩn cấp</option>
+                <option value="HIGH">Cao</option>
+                <option value="NORMAL">Bình thường</option>
+                <option value="LOW">Thấp</option>
+              </select>
+              {hasFilters && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={resetFilters}
+                  className="h-9 text-xs"
+                >
+                  Xóa bộ lọc
+                </Button>
+              )}
+            </div>
           </div>
 
           <div className="min-h-64 p-3 sm:p-5">
@@ -179,11 +300,11 @@ export function ArchivedTasksPage() {
             ) : result.items.length === 0 ? (
               <EmptyState
                 icon={<Archive className="h-6 w-6" />}
-                title={search.trim() ? "Không tìm thấy công việc phù hợp" : "Chưa có công việc được lưu trữ"}
+                title={hasFilters ? "Không tìm thấy công việc phù hợp" : "Chưa có công việc được lưu trữ"}
                 description={
-                  search.trim()
-                    ? "Thử tìm bằng mã công việc hoặc một từ khóa khác."
-                    : "Khi Trưởng phòng lưu trữ công việc đã duyệt hoàn thành, công việc sẽ xuất hiện tại đây."
+                  hasFilters
+                    ? "Thử thay đổi từ khóa hoặc xóa bớt bộ lọc để xem thêm kết quả."
+                    : "Khi Lãnh đạo phòng lưu trữ công việc đã duyệt hoàn thành, công việc sẽ xuất hiện tại đây."
                 }
                 className="my-7"
               />

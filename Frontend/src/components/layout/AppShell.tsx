@@ -310,6 +310,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { label: "Giao việc", path: "/tasks/create", icon: PlusCircle },
     { label: "Chờ duyệt", path: "/approvals", icon: FileCheck },
     { label: "Dự án", path: "/projects", icon: FolderKanban },
+    { label: "Lưu trữ", path: "/tasks/archived", icon: Archive },
     { label: "Nhiệm vụ định kỳ", path: "/recurrence", icon: Repeat },
     { label: "Lịch", path: "/calendar", icon: Calendar },
     { label: "Tài liệu", path: "/files", icon: FileText },

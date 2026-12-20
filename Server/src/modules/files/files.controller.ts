@@ -11,12 +11,14 @@ import {
   Query,
 } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
-import { CurrentUser } from '../../common/auth/auth.decorators';
+import { UserRole } from '@prisma/client';
+import { CurrentUser, Roles } from '../../common/auth/auth.decorators';
 import type { AuthenticatedUser } from '../../common/auth/auth.types';
 import { CompleteFileDto, FilesQueryDto, UploadUrlDto } from './files.dto';
 import { FilesService } from './files.service';
 
 @Controller('files')
+@Roles(UserRole.MANAGER, UserRole.DEPUTY_MANAGER, UserRole.STAFF)
 @SkipThrottle({ login: true })
 export class FilesController {
   constructor(private readonly files: FilesService) {}
@@ -39,11 +41,13 @@ export class FilesController {
   }
 
   @Get()
+  @SkipThrottle({ default: true, login: true })
   list(@CurrentUser() actor: AuthenticatedUser, @Query() query: FilesQueryDto) {
     return this.files.list(actor, query);
   }
 
   @Get(':id/download-url')
+  @SkipThrottle({ default: true, login: true })
   downloadUrl(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', new ParseUUIDPipe()) fileId: string,
@@ -52,6 +56,7 @@ export class FilesController {
   }
 
   @Get(':id/preview-url')
+  @SkipThrottle({ default: true, login: true })
   previewUrl(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('id', new ParseUUIDPipe()) fileId: string,

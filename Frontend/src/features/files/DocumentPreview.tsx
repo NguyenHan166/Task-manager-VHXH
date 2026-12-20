@@ -40,6 +40,14 @@ export function DocumentPreview({ file, onClose, onDownload, isDownloading }: Pr
   const cachedBlobRef = useRef<{ fileId: string; blob: Blob } | null>(null);
 
   useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
+  useEffect(() => {
     const controller = new AbortController();
     let live = true;
     setContent(null);
@@ -80,7 +88,7 @@ export function DocumentPreview({ file, onClose, onDownload, isDownloading }: Pr
         if (live) setContent({ kind, html: DOMPurify.sanitize(result.value) });
       } else {
         const XLSX = await import("xlsx");
-        const workbook = XLSX.read(bytes, { type: "array" });
+        const workbook = XLSX.read(bytes, { type: "array", sheetRows: 200 });
         const sheets = workbook.SheetNames.map((name) => {
           const sheet = workbook.Sheets[name];
           const bounds = XLSX.utils.decode_range(sheet["!ref"] || "A1");
@@ -134,8 +142,8 @@ export function DocumentPreview({ file, onClose, onDownload, isDownloading }: Pr
         <div className="min-h-0 flex-1 overflow-auto bg-slate-100 p-3 sm:p-5">
           {error ? <div role="alert" className="rounded-lg border border-red-200 bg-white p-6 text-sm text-red-700">{error} Bạn có thể tải tệp về để mở.</div>
             : !content ? <p className="text-center text-sm text-text-secondary">Đang mở tài liệu…</p>
-              : content.kind === "image" ? <img src={content.url} alt={file.originalName} className="mx-auto max-h-full max-w-full rounded object-contain shadow" />
-                : content.kind === "pdf" ? <iframe src={content.url} title={`Bản xem trước ${file.originalName}`} className="h-full min-h-[70vh] w-full rounded border border-border bg-white" />
+              : content.kind === "image" ? <img src={content.url} alt={file.originalName} onError={() => setError("Không tải được ảnh xem trước.")} className="mx-auto max-h-full max-w-full rounded object-contain shadow" />
+                : content.kind === "pdf" ? <iframe src={content.url} title={`Bản xem trước ${file.originalName}`} onError={() => setError("Không hiển thị được tài liệu PDF.")} className="h-full min-h-[70vh] w-full rounded border border-border bg-white" />
                   : content.kind === "docx" ? <article className="mx-auto max-w-4xl rounded-lg bg-white p-6 text-sm leading-7 shadow-sm sm:p-10 [&_h1]:mb-4 [&_h1]:text-xl [&_h2]:mb-3 [&_h2]:text-lg [&_img]:max-w-full [&_li]:ml-5 [&_li]:list-disc [&_p]:mb-3 [&_table]:mb-4 [&_table]:w-full [&_td]:border [&_td]:p-2 [&_th]:border [&_th]:p-2" dangerouslySetInnerHTML={{ __html: content.html }} />
                     : content.kind === "excel" ? <div className="space-y-3">
                         <div className="flex flex-wrap gap-2">{content.sheets.map((item, index) => <button type="button" key={`${item.name}-${index}`} onClick={() => setActiveSheet(index)} className={`rounded-lg px-3 py-2 text-xs font-semibold ${activeSheet === index ? "bg-brand-700 text-white" : "bg-white text-text-secondary"}`}>{item.name}</button>)}</div>

@@ -7,7 +7,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { FileStatus, Prisma, Task, TaskStatus, TaskType } from '@prisma/client';
+import {
+  FileStatus,
+  Prisma,
+  SubmissionStatus,
+  Task,
+  TaskStatus,
+  TaskType,
+} from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import type { AuthenticatedUser } from '../../common/auth/auth.types';
 import { TaskAccessPolicy } from '../../common/auth/task-access.policy';
@@ -96,7 +103,17 @@ export class FilesService {
           where: {
             ...linkWhere,
             removedAt: null,
-            file: { is: { status: { not: FileStatus.REMOVED } } },
+            file: {
+              is: {
+                OR: [
+                  { status: FileStatus.READY },
+                  {
+                    status: FileStatus.UPLOADING,
+                    uploadExpiresAt: { gt: now },
+                  },
+                ],
+              },
+            },
           },
         }),
         tx.appSettings.findUnique({
@@ -217,7 +234,10 @@ export class FilesService {
       await this.rejectUpload(file, actor.id, 'Uploaded size does not match');
     }
 
-    const inspected = await this.storage.inspectObject(file.objectKey);
+    const inspected = await this.storage.inspectObject(
+      file.objectKey,
+      file.mimeType,
+    );
     if (!inspected) throw invalid('The uploaded object is not available yet');
     if (
       inspected.byteLength !== head.sizeBytes ||
@@ -314,19 +334,44 @@ export class FilesService {
                     taskId: true,
                     submissionId: true,
                     commentId: true,
-                    task: { select: { id: true, code: true, title: true } },
+                    task: {
+                      select: {
+                        id: true,
+                        code: true,
+                        title: true,
+                        status: true,
+                        archivedAt: true,
+                      },
+                    },
                     submission: {
                       select: {
                         id: true,
                         taskId: true,
-                        task: { select: { id: true, code: true, title: true } },
+                        status: true,
+                        task: {
+                          select: {
+                            id: true,
+                            code: true,
+                            title: true,
+                            status: true,
+                            archivedAt: true,
+                          },
+                        },
                       },
                     },
                     comment: {
                       select: {
                         id: true,
                         taskId: true,
-                        task: { select: { id: true, code: true, title: true } },
+                        task: {
+                          select: {
+                            id: true,
+                            code: true,
+                            title: true,
+                            status: true,
+                            archivedAt: true,
+                          },
+                        },
                       },
                     },
                   }
@@ -361,16 +406,35 @@ export class FilesService {
               taskId: string | null;
               submissionId: string | null;
               commentId: string | null;
-              task?: { id: string; code: string; title: string } | null;
+              task?: {
+                id: string;
+                code: string;
+                title: string;
+                status: TaskStatus;
+                archivedAt: Date | null;
+              } | null;
               submission?: {
                 id: string;
                 taskId: string;
-                task: { id: string; code: string; title: string };
+                status: SubmissionStatus;
+                task: {
+                  id: string;
+                  code: string;
+                  title: string;
+                  status: TaskStatus;
+                  archivedAt: Date | null;
+                };
               } | null;
               comment?: {
                 id: string;
                 taskId: string;
-                task: { id: string; code: string; title: string };
+                task: {
+                  id: string;
+                  code: string;
+                  title: string;
+                  status: TaskStatus;
+                  archivedAt: Date | null;
+                };
               } | null;
             };
             return {
@@ -384,6 +448,7 @@ export class FilesService {
               entityId: ctx.taskId ?? ctx.submissionId ?? ctx.commentId ?? '',
               task:
                 ctx.task ?? ctx.submission?.task ?? ctx.comment?.task ?? null,
+              submissionStatus: ctx.submission?.status ?? null,
             };
           }),
           total,
@@ -436,16 +501,54 @@ export class FilesService {
       where: { id: fileId },
     });
     if (!file) throw notFound();
-    const task = await this.assertFileTaskAccess(actor, file.id, false, true);
-    if (
-      file.uploadedById !== actor.id &&
-      (!task || !this.access.canOperateOfficial(actor, task))
-    ) {
+    const task = await this.assertFileTaskAccess(
+      actor,
+      file.id,
+      false,
+      true,
+      true,
+    );
+    const canManage =
+      task !== null &&
+      ((task.type === TaskType.OFFICIAL &&
+        this.access.canOperateOfficial(actor, task)) ||
+        (task.type === TaskType.TEAM && task.createdById === actor.id) ||
+        (task.type === TaskType.PERSONAL && task.createdById === actor.id));
+    if (file.uploadedById !== actor.id && !canManage) {
       throw forbidden(
         'Only the uploader or a task leader can remove this file',
       );
     }
     if (file.status === FileStatus.REMOVED) return { success: true };
+    if (task) {
+      if (task.archivedAt !== null) {
+        throw conflict('Không thể xóa tệp của công việc đã lưu trữ.');
+      }
+      if (task.status === TaskStatus.DONE) {
+        throw conflict('Không thể xóa tệp của công việc đã hoàn thành.');
+      }
+      const submissionLinks = await this.prisma.fileLink.findMany({
+        where: {
+          fileId: file.id,
+          removedAt: null,
+          submissionId: { not: null },
+        },
+        select: {
+          submission: { select: { status: true } },
+        },
+      });
+      const isProtectedSubmission = submissionLinks.some(
+        (link) =>
+          link.submission?.status === SubmissionStatus.PENDING ||
+          link.submission?.status === SubmissionStatus.APPROVED ||
+          (link.submission !== null && task.status === TaskStatus.IN_REVIEW),
+      );
+      if (isProtectedSubmission) {
+        throw conflict(
+          'Không thể xóa tệp đã nộp chờ duyệt hoặc đã được phê duyệt.',
+        );
+      }
+    }
     const now = new Date();
     const purgeAfter =
       file.status === FileStatus.UPLOADING
@@ -677,7 +780,12 @@ export class FilesService {
     includeArchivedCompleted = false,
   ): Promise<Pick<
     Task,
-    'id' | 'type' | 'status' | 'createdById' | 'primaryAssigneeId'
+    | 'id'
+    | 'type'
+    | 'status'
+    | 'createdById'
+    | 'primaryAssigneeId'
+    | 'archivedAt'
   > | null> {
     const links = await this.prisma.fileLink.findMany({
       where: {
@@ -701,6 +809,7 @@ export class FilesService {
           status: true,
           createdById: true,
           primaryAssigneeId: true,
+          archivedAt: true,
         },
       });
       if (!task) continue;

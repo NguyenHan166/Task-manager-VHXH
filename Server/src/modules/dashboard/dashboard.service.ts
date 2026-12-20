@@ -24,6 +24,9 @@ import type { DashboardQueryDto, ReportFiltersDto } from './dashboard.dto';
 type WorkloadStats = {
   user: Record<string, unknown>;
   primaryCount: number;
+  todoCount: number;
+  inProgressCount: number;
+  inReviewCount: number;
   collabCount: number;
   doneCount: number;
   doneOnTimeCount: number;
@@ -99,16 +102,25 @@ export class DashboardService {
         this.workloads(filters, [actor.id], false),
         this.sidebarCounts(actor),
       ]);
-      return { scope: 'STAFF' as const, summary, workloads, sidebarCounts };
+      return {
+        scope: 'STAFF' as const,
+        serverNow: this.clock.now().toISOString(),
+        summary,
+        workloads,
+        sidebarCounts,
+      };
     }
 
     const [summary, users, sidebarCounts, priorityBreakdown] =
       await Promise.all([
         this.departmentStats(filters),
         this.prisma.user.findMany({
-          where: filters.primaryAssigneeId
-            ? { id: filters.primaryAssigneeId }
-            : undefined,
+          where: {
+            role: { not: UserRole.SYSTEM_ADMIN },
+            ...(filters.primaryAssigneeId
+              ? { id: filters.primaryAssigneeId }
+              : {}),
+          },
           orderBy: [{ displayName: 'asc' }, { id: 'asc' }],
         }),
         this.sidebarCounts(actor),
@@ -122,6 +134,7 @@ export class DashboardService {
     );
     return {
       scope: 'DEPT' as const,
+      serverNow: this.clock.now().toISOString(),
       summary,
       workloads,
       sidebarCounts,
@@ -318,20 +331,34 @@ export class DashboardService {
         },
       },
     };
-    const [overdueCount, dueSoonCount, collaboratingCount, personalCount] =
-      await Promise.all([
-        this.prisma.task.count({
-          where: { ...ownedDueWhere, dueAt: { lt: now } },
-        }),
-        this.prisma.task.count({
-          where: {
-            ...ownedDueWhere,
-            dueAt: { gte: now, lte: dueSoonLimit },
-          },
-        }),
-        this.prisma.taskParticipant.count({ where: collaboratingWhere }),
-        this.prisma.task.count({ where: personalWhere }),
-      ]);
+    const staffOnTimeFilters = this.rawFilters(filters, TaskType.OFFICIAL);
+    staffOnTimeFilters.push(
+      Prisma.sql`"primary_assignee_id" = ${userId}::uuid`,
+      Prisma.sql`"status" = 'DONE'::"TaskStatus"`,
+      Prisma.sql`"completed_at" IS NOT NULL`,
+      Prisma.sql`"completion_due_at_snapshot" IS NOT NULL`,
+      Prisma.sql`"completed_at" <= "completion_due_at_snapshot"`,
+    );
+    const [
+      overdueCount,
+      dueSoonCount,
+      collaboratingCount,
+      personalCount,
+      completedOnTimeCount,
+    ] = await Promise.all([
+      this.prisma.task.count({
+        where: { ...ownedDueWhere, dueAt: { lt: now } },
+      }),
+      this.prisma.task.count({
+        where: {
+          ...ownedDueWhere,
+          dueAt: { gte: now, lte: dueSoonLimit },
+        },
+      }),
+      this.prisma.taskParticipant.count({ where: collaboratingWhere }),
+      this.prisma.task.count({ where: personalWhere }),
+      this.rawCount(staffOnTimeFilters, Prisma.sql`true`),
+    ]);
     const todoCount = counts.get(TaskStatus.TODO) ?? 0;
     const inProgressCount = counts.get(TaskStatus.IN_PROGRESS) ?? 0;
     const inReviewCount = counts.get(TaskStatus.IN_REVIEW) ?? 0;
@@ -345,6 +372,11 @@ export class DashboardService {
       inProgressCount,
       inReviewCount,
       doneCount,
+      completedOnTimeCount,
+      onTimeRate:
+        doneCount > 0
+          ? Math.round((completedOnTimeCount / doneCount) * 100)
+          : 0,
       overdueCount,
       dueSoonCount,
       collaboratingCount,
@@ -432,6 +464,9 @@ export class DashboardService {
       }));
     return userRecords.map((user) => {
       const values = rowsByUser.get(user.id);
+      const todoCount = values?.get(TaskStatus.TODO) ?? 0;
+      const inProgressCount = values?.get(TaskStatus.IN_PROGRESS) ?? 0;
+      const inReviewCount = values?.get(TaskStatus.IN_REVIEW) ?? 0;
       const doneCount = values?.get(TaskStatus.DONE) ?? 0;
       const doneOnTimeCount = onTimeByUser.get(user.id) ?? 0;
       return {
@@ -440,6 +475,9 @@ export class DashboardService {
           (total, count) => total + count,
           0,
         ),
+        todoCount,
+        inProgressCount,
+        inReviewCount,
         collabCount: collaboratingByUser.get(user.id) ?? 0,
         doneCount,
         doneOnTimeCount,

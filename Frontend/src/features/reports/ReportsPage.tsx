@@ -24,9 +24,11 @@ import {
     OverdueBadge,
     UserAvatar,
     SkeletonCard,
+    PaginationBar,
     useToast,
 } from "../../components/ui";
 import { formatDateTimeVN, formatDateVN } from "../../shared/datetime";
+import type { Page, User } from "../../shared/data-contract";
 import {
     Download,
     Filter,
@@ -51,6 +53,31 @@ type TimeRangePreset =
     | "THIS_YEAR"
     | "CUSTOM";
 
+const VN_TIMEZONE = "Asia/Ho_Chi_Minh";
+
+function getVnDateParts(date: Date): { year: number; month: number; day: number } {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: VN_TIMEZONE,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+    }).formatToParts(date);
+    const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+    return { year: get("year"), month: get("month"), day: get("day") };
+}
+
+function pad2(value: number): string {
+    return String(value).padStart(2, "0");
+}
+
+function vnDayStart(year: number, month: number, day: number): Date {
+    return new Date(`${year}-${pad2(month)}-${pad2(day)}T00:00:00.000+07:00`);
+}
+
+function vnDayEnd(year: number, month: number, day: number): Date {
+    return new Date(`${year}-${pad2(month)}-${pad2(day)}T23:59:59.999+07:00`);
+}
+
 export function ReportsPage() {
     const { currentUser, users, isLeader } = useSession();
     const { showToast } = useToast();
@@ -59,7 +86,16 @@ export function ReportsPage() {
     const [projects, setProjects] = useState<Project[]>([]);
     const [participants, setParticipants] = useState<TaskParticipant[]>([]);
     const [apiReportKpi, setApiReportKpi] = useState<Record<string, unknown> | null>(null);
+    const [apiTabPage, setApiTabPage] = useState<Page<Task>>({
+        items: [],
+        total: 0,
+        page: 1,
+        pageSize: 10,
+    });
     const [isLoading, setIsLoading] = useState(true);
+    const [isLoadingTab, setIsLoadingTab] = useState(false);
+    const [isExporting, setIsExporting] = useState<"CSV" | "XLSX" | null>(null);
+    const [reloadTick, setReloadTick] = useState(0);
 
     // Filter states
     const [timeRange, setTimeRange] = useState<TimeRangePreset>("ALL");
@@ -71,88 +107,84 @@ export function ReportsPage() {
     const [filterStatus, setFilterStatus] = useState<string>("ALL");
     const [includeTeam, setIncludeTeam] = useState<boolean>(false);
 
-    // Tab for detail tables
+    // Tab & pagination for detail tables
     const [activeTab, setActiveTab] = useState<
         "WORKLOAD" | "OVERDUE" | "IN_REVIEW" | "ALL_TASKS"
     >("WORKLOAD");
+    const [tabPage, setTabPage] = useState(1);
+    const [tabPageSize, setTabPageSize] = useState(10);
 
-    const loadData = async (
-        reportFilters: Record<string, string | number | boolean | null | undefined>,
-        signal?: AbortSignal,
-    ) => {
-        if (isMockMode) {
-            const [allTasks, allProjects, allParticipants] = await Promise.all([
-                workspaceRepository.getTasks(),
-                workspaceRepository.getProjects(),
-                workspaceRepository.getParticipants(),
-            ]);
-            return { allTasks, allProjects, allParticipants, reportKpi: null as Record<string, unknown> | null };
-        }
-        const [reportTasks, reportKpi] = await Promise.all([
-            httpRepository.queryReportTasks({ ...reportFilters, type: "OFFICIAL" }, signal),
-            httpRepository.getReportKpi({ ...reportFilters, type: "OFFICIAL" }, signal),
-        ]);
-        return {
-            allTasks: reportTasks,
-            allProjects: [] as Project[],
-            allParticipants: [] as TaskParticipant[],
-            reportKpi,
+    const assignableUsers = useMemo(
+        () => users.filter((u) => u.role !== "SYSTEM_ADMIN"),
+        [users],
+    );
+
+    const invalidDateRange =
+        timeRange === "CUSTOM" &&
+        Boolean(customFrom && customTo && customFrom > customTo);
+
+    // Load projects once for Project filter (cached 30s in HttpRepository)
+    useEffect(() => {
+        if (isMockMode) return;
+        let active = true;
+        workspaceRepository
+            .getProjects(false)
+            .then((list) => {
+                if (active) setProjects(list);
+            })
+            .catch(() => {
+                if (active) setProjects([]);
+            });
+        return () => {
+            active = false;
         };
-    };
+    }, []);
 
-    const now = useMemo(() => new Date(), []);
+    const now = useMemo(
+        () =>
+            typeof apiReportKpi?.serverNow === "string"
+                ? new Date(apiReportKpi.serverNow)
+                : new Date(),
+        [apiReportKpi?.serverNow],
+    );
 
-    // Compute time boundaries for presets
+    // Compute time boundaries for presets explicitly in Asia/Ho_Chi_Minh (+07:00)
     const timeBounds = useMemo(() => {
-        const current = new Date();
-        const currentYear = current.getFullYear();
-        const currentMonth = current.getMonth();
+        const { year, month, day } = getVnDateParts(new Date());
 
-        // Start of week (Monday)
-        const day = current.getDay();
-        const diffToMonday = current.getDate() - day + (day === 0 ? -6 : 1);
-        const startOfWeek = new Date(current.setDate(diffToMonday));
-        startOfWeek.setHours(0, 0, 0, 0);
-        const endOfWeek = new Date(startOfWeek);
-        endOfWeek.setDate(endOfWeek.getDate() + 6);
-        endOfWeek.setHours(23, 59, 59, 999);
+        const anchorUtc = new Date(Date.UTC(year, month - 1, day));
+        const weekDay = anchorUtc.getUTCDay();
+        const diffToMonday = weekDay === 0 ? -6 : 1 - weekDay;
+        const weekStartUtc = new Date(anchorUtc);
+        weekStartUtc.setUTCDate(anchorUtc.getUTCDate() + diffToMonday);
+        const weekEndUtc = new Date(weekStartUtc);
+        weekEndUtc.setUTCDate(weekStartUtc.getUTCDate() + 6);
 
-        // Start of month
-        const startOfMonth = new Date(currentYear, currentMonth, 1, 0, 0, 0, 0);
-        const endOfMonth = new Date(
-            currentYear,
-            currentMonth + 1,
-            0,
-            23,
-            59,
-            59,
-            999,
+        const startOfWeek = vnDayStart(
+            weekStartUtc.getUTCFullYear(),
+            weekStartUtc.getUTCMonth() + 1,
+            weekStartUtc.getUTCDate(),
+        );
+        const endOfWeek = vnDayEnd(
+            weekEndUtc.getUTCFullYear(),
+            weekEndUtc.getUTCMonth() + 1,
+            weekEndUtc.getUTCDate(),
         );
 
-        // Start of quarter
-        const quarterMonth = Math.floor(currentMonth / 3) * 3;
-        const startOfQuarter = new Date(
-            currentYear,
-            quarterMonth,
-            1,
-            0,
-            0,
-            0,
-            0,
-        );
-        const endOfQuarter = new Date(
-            currentYear,
-            quarterMonth + 3,
-            0,
-            23,
-            59,
-            59,
-            999,
-        );
+        const lastDayOfMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+        const startOfMonth = vnDayStart(year, month, 1);
+        const endOfMonth = vnDayEnd(year, month, lastDayOfMonth);
 
-        // Start of year
-        const startOfYear = new Date(currentYear, 0, 1, 0, 0, 0, 0);
-        const endOfYear = new Date(currentYear, 11, 31, 23, 59, 59, 999);
+        const quarterStartMonth = Math.floor((month - 1) / 3) * 3 + 1;
+        const quarterEndMonth = quarterStartMonth + 2;
+        const lastDayOfQuarter = new Date(
+            Date.UTC(year, quarterEndMonth, 0),
+        ).getUTCDate();
+        const startOfQuarter = vnDayStart(year, quarterStartMonth, 1);
+        const endOfQuarter = vnDayEnd(year, quarterEndMonth, lastDayOfQuarter);
+
+        const startOfYear = vnDayStart(year, 1, 1);
+        const endOfYear = vnDayEnd(year, 12, 31);
 
         return {
             startOfWeek,
@@ -169,27 +201,52 @@ export function ReportsPage() {
     const reportFilters = useMemo(() => {
         let start: Date | undefined;
         let end: Date | undefined;
-        if (timeRange === "THIS_WEEK") { start = timeBounds.startOfWeek; end = timeBounds.endOfWeek; }
-        else if (timeRange === "THIS_MONTH") { start = timeBounds.startOfMonth; end = timeBounds.endOfMonth; }
-        else if (timeRange === "THIS_QUARTER") { start = timeBounds.startOfQuarter; end = timeBounds.endOfQuarter; }
-        else if (timeRange === "THIS_YEAR") { start = timeBounds.startOfYear; end = timeBounds.endOfYear; }
-        else if (timeRange === "CUSTOM") {
-            if (customFrom) start = new Date(`${customFrom}T00:00:00`);
-            if (customTo) end = new Date(`${customTo}T23:59:59.999`);
+        if (timeRange === "THIS_WEEK") {
+            start = timeBounds.startOfWeek;
+            end = timeBounds.endOfWeek;
+        } else if (timeRange === "THIS_MONTH") {
+            start = timeBounds.startOfMonth;
+            end = timeBounds.endOfMonth;
+        } else if (timeRange === "THIS_QUARTER") {
+            start = timeBounds.startOfQuarter;
+            end = timeBounds.endOfQuarter;
+        } else if (timeRange === "THIS_YEAR") {
+            start = timeBounds.startOfYear;
+            end = timeBounds.endOfYear;
+        } else if (timeRange === "CUSTOM" && !invalidDateRange) {
+            if (customFrom) start = new Date(`${customFrom}T00:00:00.000+07:00`);
+            if (customTo) end = new Date(`${customTo}T23:59:59.999+07:00`);
         }
         return {
             ...(start ? { dueFrom: start.toISOString() } : {}),
             ...(end ? { dueTo: end.toISOString() } : {}),
-            ...(filterAssigneeId !== "ALL" ? { primaryAssigneeId: filterAssigneeId } : {}),
+            ...(filterAssigneeId !== "ALL"
+                ? { primaryAssigneeId: filterAssigneeId }
+                : {}),
             ...(filterProjectId !== "ALL" ? { projectId: filterProjectId } : {}),
             ...(filterPriority !== "ALL" ? { priority: filterPriority } : {}),
             ...(filterStatus !== "ALL" ? { status: filterStatus } : {}),
         };
-    }, [timeRange, customFrom, customTo, filterAssigneeId, filterProjectId, filterPriority, filterStatus, timeBounds]);
+    }, [
+        timeRange,
+        customFrom,
+        customTo,
+        invalidDateRange,
+        filterAssigneeId,
+        filterProjectId,
+        filterPriority,
+        filterStatus,
+        timeBounds,
+    ]);
 
+    // Reset task list page whenever filters or active tab change
     useEffect(() => {
-        if (timeRange === "CUSTOM" && customFrom && customTo && customFrom > customTo) {
-            showToast("Ngày bắt đầu phải nhỏ hơn hoặc bằng ngày kết thúc.", "warning");
+        setTabPage(1);
+    }, [reportFilters, activeTab]);
+
+    // Load KPI summary (and full dataset only in mock mode)
+    useEffect(() => {
+        if (invalidDateRange) {
             setIsLoading(false);
             return;
         }
@@ -205,16 +262,35 @@ export function ReportsPage() {
             const seq = ++requestId;
             setIsLoading(true);
             try {
-                const payload = await loadData(reportFilters, controller.signal);
+                if (isMockMode) {
+                    const [allTasks, allProjects, allParticipants] =
+                        await Promise.all([
+                            workspaceRepository.getTasks(),
+                            workspaceRepository.getProjects(),
+                            workspaceRepository.getParticipants(),
+                        ]);
+                    if (!active || seq !== requestId) return;
+                    setTasks(allTasks);
+                    setProjects(allProjects);
+                    setParticipants(allParticipants);
+                    setApiReportKpi(null);
+                    return;
+                }
+                const reportKpi = await httpRepository.getReportKpi(
+                    { ...reportFilters, type: "OFFICIAL" },
+                    controller.signal,
+                );
                 if (!active || seq !== requestId) return;
-                setTasks(payload.allTasks);
-                setProjects(payload.allProjects);
-                setParticipants(payload.allParticipants);
-                setApiReportKpi(payload.reportKpi);
+                setApiReportKpi(reportKpi);
             } catch (error) {
                 if (isAbortError(error)) return;
                 if (active && seq === requestId) {
-                    showToast(error instanceof Error ? error.message : "Không thể tải báo cáo từ máy chủ.", "error");
+                    showToast(
+                        error instanceof Error
+                            ? error.message
+                            : "Không thể tải báo cáo từ máy chủ.",
+                        "error",
+                    );
                 }
             } finally {
                 if (active && seq === requestId) setIsLoading(false);
@@ -222,7 +298,9 @@ export function ReportsPage() {
         };
 
         if (timeRange === "CUSTOM") {
-            debounceTimer = setTimeout(() => { void runLoad(); }, 200);
+            debounceTimer = setTimeout(() => {
+                void runLoad();
+            }, 200);
         } else {
             void runLoad();
         }
@@ -239,11 +317,25 @@ export function ReportsPage() {
                 ) {
                     return;
                 }
-                if (change.type === "task-progress" && change.task.type !== "OFFICIAL") return;
-                if (change.type === "task-mutated" && change.taskType && change.taskType !== "OFFICIAL") return;
+                if (
+                    change.type === "task-progress" &&
+                    change.task.type !== "OFFICIAL"
+                ) {
+                    return;
+                }
+                if (
+                    change.type === "task-mutated" &&
+                    change.taskType &&
+                    change.taskType !== "OFFICIAL"
+                ) {
+                    return;
+                }
             }
             clearTimeout(subTimer);
-            subTimer = setTimeout(() => { void runLoad(); }, 250);
+            subTimer = setTimeout(() => {
+                void runLoad();
+                setReloadTick((v) => v + 1);
+            }, 250);
         });
 
         return () => {
@@ -253,10 +345,71 @@ export function ReportsPage() {
             controller?.abort();
             unsub();
         };
-    }, [reportFilters, timeRange, customFrom, customTo, showToast]);
+    }, [reportFilters, timeRange, invalidDateRange, showToast]);
 
-    // Filter tasks
+    // Load ONLY the active task tab's current page in API mode (eliminates allPages storm)
+    useEffect(() => {
+        if (isMockMode || activeTab === "WORKLOAD" || invalidDateRange) return;
+        if (
+            activeTab === "IN_REVIEW" &&
+            filterStatus !== "ALL" &&
+            filterStatus !== "IN_REVIEW"
+        ) {
+            setApiTabPage({ items: [], total: 0, page: 1, pageSize: tabPageSize });
+            setIsLoadingTab(false);
+            return;
+        }
+        let active = true;
+        const controller = new AbortController();
+        setIsLoadingTab(true);
+        const tabQuery: Record<string, string | number | boolean | undefined> = {
+            ...reportFilters,
+            type: "OFFICIAL",
+            page: tabPage,
+            pageSize: tabPageSize,
+            ...(activeTab === "OVERDUE" ? { isOverdue: true } : {}),
+            ...(activeTab === "IN_REVIEW" ? { status: "IN_REVIEW" } : {}),
+        };
+        httpRepository
+            .getReportTasks(tabQuery, controller.signal)
+            .then((pageData) => {
+                if (active && !controller.signal.aborted) {
+                    setApiTabPage(pageData);
+                }
+            })
+            .catch((error) => {
+                if (!isAbortError(error) && active) {
+                    showToast(
+                        error instanceof Error
+                            ? error.message
+                            : "Không thể tải danh sách công việc báo cáo.",
+                        "error",
+                    );
+                }
+            })
+            .finally(() => {
+                if (active && !controller.signal.aborted) {
+                    setIsLoadingTab(false);
+                }
+            });
+        return () => {
+            active = false;
+            controller.abort();
+        };
+    }, [
+        activeTab,
+        filterStatus,
+        invalidDateRange,
+        reloadTick,
+        reportFilters,
+        showToast,
+        tabPage,
+        tabPageSize,
+    ]);
+
+    // Filter tasks (used directly in mock mode)
     const filteredTasks = useMemo(() => {
+        if (!isMockMode) return [] as Task[];
         return tasks.filter((task) => {
             // Rule 1: PERSONAL tasks are NEVER in department reports
             if (task.type === "PERSONAL") {
@@ -275,7 +428,6 @@ export function ReportsPage() {
 
             // Rule 4: Staff viewer isolation
             if (!isLeader && currentUser) {
-                // Staff only sees tasks where they are primary assignee or accepted collaborator
                 const isPrimary = task.primaryAssigneeId === currentUser.id;
                 const isCollab = participants.some(
                     (p) =>
@@ -350,13 +502,13 @@ export function ReportsPage() {
                 } else if (timeRange === "CUSTOM") {
                     if (customFrom) {
                         const fromTime = new Date(
-                            `${customFrom}T00:00:00`,
+                            `${customFrom}T00:00:00.000+07:00`,
                         ).getTime();
                         if (targetTime < fromTime) return false;
                     }
                     if (customTo) {
                         const toTime = new Date(
-                            `${customTo}T23:59:59`,
+                            `${customTo}T23:59:59.999+07:00`,
                         ).getTime();
                         if (targetTime > toTime) return false;
                     }
@@ -396,9 +548,10 @@ export function ReportsPage() {
             else if (t.status === "IN_REVIEW") inReview++;
             else if (t.status === "DONE") {
                 done++;
-                if (t.completedAt && t.dueAt) {
+                const targetDue = t.completionDueAtSnapshot ?? t.dueAt;
+                if (t.completedAt && targetDue) {
                     const cTime = new Date(t.completedAt).getTime();
-                    const dTime = new Date(t.dueAt).getTime();
+                    const dTime = new Date(targetDue).getTime();
                     if (cTime <= dTime) {
                         onTime++;
                     }
@@ -443,15 +596,59 @@ export function ReportsPage() {
 
     // Staff Workload Breakdown
     const staffWorkload = useMemo(() => {
-        // Only active users for workload display
-        const activeUsers = users.filter((u) => u.status === "ACTIVE");
-        const remoteRows = Array.isArray(apiReportKpi?.workloads)
-            ? apiReportKpi.workloads as Array<Record<string, unknown>>
-            : [];
+        if (!isMockMode) {
+            const remoteRows = Array.isArray(apiReportKpi?.workloads)
+                ? (apiReportKpi.workloads as Array<Record<string, unknown>>)
+                : [];
+            return remoteRows.map((remote) => {
+                const rawUser = (remote.user ?? {}) as Record<string, unknown>;
+                const matched = users.find((u) => u.id === String(rawUser.id ?? ""));
+                const resolvedUser: User = matched ?? {
+                    id: String(rawUser.id ?? ""),
+                    email: String(rawUser.email ?? ""),
+                    username: String(rawUser.username ?? rawUser.email ?? ""),
+                    displayName: String(rawUser.displayName ?? "—"),
+                    jobTitle: String(rawUser.jobTitle ?? ""),
+                    role: (typeof rawUser.role === "string"
+                        ? rawUser.role
+                        : "STAFF") as User["role"],
+                    status: (typeof rawUser.status === "string"
+                        ? rawUser.status
+                        : "ACTIVE") as User["status"],
+                    avatarUrl:
+                        typeof rawUser.avatarUrl === "string"
+                            ? rawUser.avatarUrl
+                            : null,
+                    createdAt:
+                        typeof rawUser.createdAt === "string"
+                            ? rawUser.createdAt
+                            : "",
+                };
+                const done = Number(remote.doneCount ?? 0);
+                const onTime = Number(remote.doneOnTimeCount ?? 0);
+                return {
+                    user: resolvedUser,
+                    primaryCount: Number(remote.primaryCount ?? 0),
+                    todo: Number(remote.todoCount ?? 0),
+                    inProgress: Number(remote.inProgressCount ?? 0),
+                    inReview: Number(remote.inReviewCount ?? 0),
+                    done,
+                    onTime,
+                    late: Math.max(done - onTime, 0),
+                    onTimeRate: Number(
+                        remote.onTimeRate ??
+                            (done > 0 ? Math.round((onTime / done) * 100) : 0),
+                    ),
+                    collabCount: Number(remote.collabCount ?? 0),
+                };
+            });
+        }
+
+        const activeUsers = users.filter(
+            (u) => u.status === "ACTIVE" && u.role !== "SYSTEM_ADMIN",
+        );
 
         return activeUsers.map((user) => {
-            const remote = remoteRows.find((row) => (row.user as Record<string, unknown> | undefined)?.id === user.id);
-            // Primary tasks assigned to this user from the filtered set
             const userPrimary = filteredTasks.filter(
                 (t) => t.primaryAssigneeId === user.id,
             );
@@ -469,10 +666,11 @@ export function ReportsPage() {
             userPrimary
                 .filter((t) => t.status === "DONE")
                 .forEach((t) => {
-                    if (t.completedAt && t.dueAt) {
+                    const targetDue = t.completionDueAtSnapshot ?? t.dueAt;
+                    if (t.completedAt && targetDue) {
                         if (
                             new Date(t.completedAt).getTime() <=
-                            new Date(t.dueAt).getTime()
+                            new Date(targetDue).getTime()
                         ) {
                             onTime++;
                         }
@@ -480,7 +678,6 @@ export function ReportsPage() {
                 });
             const onTimeRate = done > 0 ? Math.round((onTime / done) * 100) : 0;
 
-            // Collab count: strictly counted from accepted invitations
             const userCollabTaskIds = new Set(
                 participants
                     .filter(
@@ -500,35 +697,43 @@ export function ReportsPage() {
                     t.status !== "CANCELLED",
             ).length;
 
-            const remoteDone = Number(remote?.doneCount ?? done);
-            const remoteOnTime = Number(remote?.doneOnTimeCount ?? onTime);
-
             return {
                 user,
-                primaryCount: Number(remote?.primaryCount ?? userPrimary.length),
+                primaryCount: userPrimary.length,
                 todo,
                 inProgress,
                 inReview,
-                done: remoteDone,
-                onTime: remoteOnTime,
-                late: Math.max(remoteDone - remoteOnTime, 0),
-                onTimeRate: Number(remote?.onTimeRate ?? onTimeRate),
-                collabCount: Number(remote?.collabCount ?? collabCount),
+                done,
+                onTime,
+                late: Math.max(done - onTime, 0),
+                onTimeRate,
+                collabCount,
             };
         });
     }, [users, filteredTasks, participants, tasks, apiReportKpi]);
 
-    // Urgent lists
+    // Lists & tab counts
     const overdueTasks = useMemo(() => {
+        if (!isMockMode) return activeTab === "OVERDUE" ? apiTabPage.items : [];
         return filteredTasks.filter((t) => isTaskOverdue(t, now));
-    }, [filteredTasks, now]);
+    }, [activeTab, apiTabPage.items, filteredTasks, now]);
 
     const inReviewTasks = useMemo(() => {
+        if (!isMockMode) return activeTab === "IN_REVIEW" ? apiTabPage.items : [];
         return filteredTasks.filter((t) => t.status === "IN_REVIEW");
-    }, [filteredTasks]);
+    }, [activeTab, apiTabPage.items, filteredTasks]);
 
-    // CSV Export
-    const handleExportCsv = async () => {
+    const allTabTasks = useMemo(() => {
+        if (!isMockMode) return activeTab === "ALL_TASKS" ? apiTabPage.items : [];
+        return filteredTasks;
+    }, [activeTab, apiTabPage.items, filteredTasks]);
+
+    const overdueBadgeCount = isMockMode ? overdueTasks.length : stats.overdue;
+    const inReviewBadgeCount = isMockMode ? inReviewTasks.length : stats.inReview;
+    const allTasksBadgeCount = isMockMode ? filteredTasks.length : stats.total;
+
+    // Export (CSV / XLSX)
+    const handleExport = async (format: "CSV" | "XLSX") => {
         if (!isLeader) {
             showToast(
                 "Chỉ Lãnh đạo phòng (Trưởng/Phó phòng) mới có quyền xuất báo cáo toàn phòng",
@@ -536,19 +741,33 @@ export function ReportsPage() {
             );
             return;
         }
+        if (invalidDateRange) {
+            showToast(
+                "Vui lòng chỉnh khoảng ngày hợp lệ trước khi xuất báo cáo.",
+                "warning",
+            );
+            return;
+        }
 
         try {
+            setIsExporting(format);
             if (!isMockMode) {
-                const { blob, filename } = await httpRepository.exportReport({ ...reportFilters, type: "OFFICIAL" }, "CSV");
+                const { blob, filename } = await httpRepository.exportReport(
+                    { ...reportFilters, type: "OFFICIAL" },
+                    format,
+                );
+                const ext = format === "XLSX" ? "xlsx" : "csv";
                 const url = URL.createObjectURL(blob);
                 const link = document.createElement("a");
                 link.href = url;
-                link.download = filename || `bao-cao-cong-viec-${new Date().toISOString().slice(0, 10)}.csv`;
+                link.download =
+                    filename ||
+                    `bao-cao-cong-viec-${new Date().toISOString().slice(0, 10)}.${ext}`;
                 document.body.append(link);
                 link.click();
                 link.remove();
                 window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
-                showToast("Xuất báo cáo từ máy chủ thành công", "success");
+                showToast(`Xuất báo cáo ${format} thành công`, "success");
                 return;
             }
             const exportTime = formatDateTimeVN(new Date().toISOString());
@@ -556,7 +775,9 @@ export function ReportsPage() {
             const exporterRole =
                 currentUser?.role === "MANAGER"
                     ? "Trưởng phòng"
-                    : "Chuyên viên";
+                    : currentUser?.role === "DEPUTY_MANAGER"
+                      ? "Phó phòng"
+                      : "Chuyên viên";
 
             let timeLabel = "Toàn thời gian";
             if (timeRange === "THIS_WEEK") timeLabel = "Tuần này";
@@ -617,10 +838,11 @@ export function ReportsPage() {
                     projects.find((p) => p.id === t.projectId)?.name || "—";
                 let onTimeStatus = "—";
                 if (t.status === "DONE") {
+                    const targetDue = t.completionDueAtSnapshot ?? t.dueAt;
                     if (
                         t.completedAt &&
-                        t.dueAt &&
-                        new Date(t.completedAt) <= new Date(t.dueAt)
+                        targetDue &&
+                        new Date(t.completedAt) <= new Date(targetDue)
                     ) {
                         onTimeStatus = "Đúng hạn";
                     } else {
@@ -656,8 +878,12 @@ export function ReportsPage() {
 
             showToast("Xuất tệp CSV báo cáo thành công", "success");
         } catch (err) {
-            console.error(err);
-            showToast("Lỗi khi tạo tệp CSV", "error");
+            showToast(
+                err instanceof Error ? err.message : "Lỗi khi xuất báo cáo",
+                "error",
+            );
+        } finally {
+            setIsExporting(null);
         }
     };
 
@@ -690,14 +916,28 @@ export function ReportsPage() {
                     subtitle="Đánh giá tiến độ hoàn thành, tỷ lệ đúng hạn và phân tích khối lượng công việc toàn đơn vị."
                     actions={
                         isLeader ? (
-                            <Button
-                                variant="primary"
-                                onClick={handleExportCsv}
-                                className="gap-2 shadow-sm font-medium"
-                            >
-                                <Download className="w-4 h-4" />
-                                Xuất báo cáo CSV
-                            </Button>
+                            <div className="flex flex-wrap items-center gap-2">
+                                {!isMockMode && (
+                                    <Button
+                                        variant="primary"
+                                        disabled={isExporting !== null || invalidDateRange}
+                                        onClick={() => void handleExport("XLSX")}
+                                        className="gap-2 shadow-sm font-medium"
+                                    >
+                                        <FileSpreadsheet className="w-4 h-4" />
+                                        {isExporting === "XLSX" ? "Đang xuất..." : "Xuất Excel (.xlsx)"}
+                                    </Button>
+                                )}
+                                <Button
+                                    variant={isMockMode ? "primary" : "outline"}
+                                    disabled={isExporting !== null || invalidDateRange}
+                                    onClick={() => void handleExport("CSV")}
+                                    className="gap-2 shadow-sm font-medium"
+                                >
+                                    <Download className="w-4 h-4" />
+                                    {isExporting === "CSV" ? "Đang xuất..." : "Xuất CSV"}
+                                </Button>
+                            </div>
                         ) : undefined
                     }
                 />
@@ -713,8 +953,8 @@ export function ReportsPage() {
                             <p className="mt-0.5 text-blue-800">
                                 Bạn đang xem dữ liệu thống kê khối lượng công
                                 việc và tỷ lệ hoàn thành của riêng bạn. Báo cáo
-                                phân bổ toàn phòng và chức năng xuất tệp CSV
-                                tổng hợp chỉ dành cho Trưởng phòng.
+                                phân bổ toàn phòng và chức năng xuất tệp tổng hợp
+                                chỉ dành cho Lãnh đạo phòng (Trưởng/Phó phòng).
                             </p>
                         </div>
                     </div>
@@ -791,7 +1031,7 @@ export function ReportsPage() {
                                         <option value="ALL">
                                             Tất cả người chủ trì
                                         </option>
-                                        {users.map((u) => (
+                                        {assignableUsers.map((u) => (
                                             <option key={u.id} value={u.id}>
                                                 {u.displayName} ({u.jobTitle})
                                             </option>
@@ -801,7 +1041,7 @@ export function ReportsPage() {
                             )}
 
                             {/* Project */}
-                            {isMockMode && <div>
+                            <div>
                                 <label className="block text-xs font-semibold text-text-secondary mb-1">
                                     Dự án / Chuyên đề
                                 </label>
@@ -819,7 +1059,7 @@ export function ReportsPage() {
                                         </option>
                                     ))}
                                 </select>
-                            </div>}
+                            </div>
 
                             {/* Priority */}
                             <div>
@@ -897,6 +1137,11 @@ export function ReportsPage() {
                                         className="h-8 px-2 rounded border border-border bg-surface text-xs"
                                     />
                                 </div>
+                                {invalidDateRange && (
+                                    <span className="text-danger font-semibold">
+                                        Ngày bắt đầu phải nhỏ hơn hoặc bằng ngày kết thúc.
+                                    </span>
+                                )}
                             </div>
                         )}
 
@@ -1020,7 +1265,7 @@ export function ReportsPage() {
                         <p className="text-xs text-text-secondary leading-relaxed">
                             Công thức: Số nhiệm vụ hoàn thành có thời điểm nộp{" "}
                             <code className="bg-white/80 px-1 py-0.5 rounded text-emerald-900 font-mono">
-                                completedAt ≤ dueAt
+                                completedAt ≤ hạn chốt nghiệm thu
                             </code>{" "}
                             chia cho Tổng số nhiệm vụ đã hoàn thành (
                             <code className="bg-white/80 px-1 py-0.5 rounded text-emerald-900 font-mono">
@@ -1084,7 +1329,7 @@ export function ReportsPage() {
                                 }`}
                             >
                                 <AlertTriangle className="w-4 h-4 text-danger" />
-                                Việc đang quá hạn ({overdueTasks.length})
+                                Việc đang quá hạn ({overdueBadgeCount})
                             </button>
                             <button
                                 onClick={() => setActiveTab("IN_REVIEW")}
@@ -1095,7 +1340,7 @@ export function ReportsPage() {
                                 }`}
                             >
                                 <Clock className="w-4 h-4 text-amber-600" />
-                                Việc chờ duyệt ({inReviewTasks.length})
+                                Việc chờ duyệt ({inReviewBadgeCount})
                             </button>
                             <button
                                 onClick={() => setActiveTab("ALL_TASKS")}
@@ -1106,13 +1351,15 @@ export function ReportsPage() {
                                 }`}
                             >
                                 <FileSpreadsheet className="w-4 h-4" />
-                                Chi tiết toàn bộ ({filteredTasks.length})
+                                Chi tiết toàn bộ ({allTasksBadgeCount})
                             </button>
                         </div>
 
                         <div className="text-[11px] text-text-muted flex items-center gap-1">
                             <Info className="w-3.5 h-3.5" />
-                            Báo cáo tự động cập nhật theo Mock Repository
+                            {isMockMode
+                                ? "Dữ liệu mô phỏng cục bộ"
+                                : "Số liệu tổng hợp trực tiếp từ hệ thống"}
                         </div>
                     </div>
 
@@ -1386,7 +1633,7 @@ export function ReportsPage() {
                                 <CardTitle className="text-sm text-danger flex items-center gap-2">
                                     <AlertTriangle className="w-4 h-4 text-danger" />
                                     Danh sách nhiệm vụ đang quá hạn (
-                                    {overdueTasks.length})
+                                    {overdueBadgeCount})
                                 </CardTitle>
                                 <CardDescription className="text-xs">
                                     Các công việc chưa hoàn thành và thời hạn đã
@@ -1394,7 +1641,11 @@ export function ReportsPage() {
                                 </CardDescription>
                             </CardHeader>
                             <CardContent className="p-0">
-                                {overdueTasks.length === 0 ? (
+                                {!isMockMode && isLoadingTab ? (
+                                    <div className="p-8 text-center text-xs text-text-muted">
+                                        Đang tải danh sách công việc quá hạn...
+                                    </div>
+                                ) : overdueTasks.length === 0 ? (
                                     <div className="p-8 text-center text-xs text-text-muted">
                                         Hiện tại không có nhiệm vụ nào bị quá
                                         hạn.
@@ -1471,6 +1722,22 @@ export function ReportsPage() {
                                         })}
                                     </div>
                                 )}
+                                {!isMockMode && apiTabPage.total > 0 && (
+                                    <div className="border-t border-border p-3">
+                                        <PaginationBar
+                                            currentPage={tabPage}
+                                            totalPages={Math.max(1, Math.ceil(apiTabPage.total / tabPageSize))}
+                                            pageSize={tabPageSize}
+                                            pageSizeOptions={[10, 20, 50, 100]}
+                                            onPageChange={setTabPage}
+                                            onPageSizeChange={(next) => {
+                                                setTabPageSize(next);
+                                                setTabPage(1);
+                                            }}
+                                            className="border-0 p-0 shadow-none bg-transparent"
+                                        />
+                                    </div>
+                                )}
                             </CardContent>
                         </Card>
                     )}
@@ -1482,16 +1749,20 @@ export function ReportsPage() {
                                 <CardTitle className="text-sm text-amber-800 flex items-center gap-2">
                                     <Clock className="w-4 h-4 text-amber-600" />
                                     Danh sách nhiệm vụ đang chờ phê duyệt (
-                                    {inReviewTasks.length})
+                                    {inReviewBadgeCount})
                                 </CardTitle>
                                 <CardDescription className="text-xs">
                                     Báo cáo kết quả đã được chuyên viên nộp và
-                                    đang chờ Trưởng phòng xem xét duyệt hoặc trả
+                                    đang chờ Lãnh đạo phòng xem xét duyệt hoặc trả
                                     lại.
                                 </CardDescription>
                             </CardHeader>
                             <CardContent className="p-0">
-                                {inReviewTasks.length === 0 ? (
+                                {!isMockMode && isLoadingTab ? (
+                                    <div className="p-8 text-center text-xs text-text-muted">
+                                        Đang tải danh sách công việc chờ duyệt...
+                                    </div>
+                                ) : inReviewTasks.length === 0 ? (
                                     <div className="p-8 text-center text-xs text-text-muted">
                                         Hiện tại không có nhiệm vụ nào đang chờ
                                         phê duyệt.
@@ -1565,6 +1836,22 @@ export function ReportsPage() {
                                         })}
                                     </div>
                                 )}
+                                {!isMockMode && apiTabPage.total > 0 && (
+                                    <div className="border-t border-border p-3">
+                                        <PaginationBar
+                                            currentPage={tabPage}
+                                            totalPages={Math.max(1, Math.ceil(apiTabPage.total / tabPageSize))}
+                                            pageSize={tabPageSize}
+                                            pageSizeOptions={[10, 20, 50, 100]}
+                                            onPageChange={setTabPage}
+                                            onPageSizeChange={(next) => {
+                                                setTabPageSize(next);
+                                                setTabPage(1);
+                                            }}
+                                            className="border-0 p-0 shadow-none bg-transparent"
+                                        />
+                                    </div>
+                                )}
                             </CardContent>
                         </Card>
                     )}
@@ -1574,7 +1861,7 @@ export function ReportsPage() {
                         <Card>
                             <CardHeader>
                                 <CardTitle className="text-sm">
-                                    Danh sách chi tiết ({filteredTasks.length}{" "}
+                                    Danh sách chi tiết ({allTasksBadgeCount}{" "}
                                     nhiệm vụ)
                                 </CardTitle>
                                 <CardDescription className="text-xs">
@@ -1583,6 +1870,16 @@ export function ReportsPage() {
                                 </CardDescription>
                             </CardHeader>
                             <CardContent className="p-0">
+                                {!isMockMode && isLoadingTab ? (
+                                    <div className="p-8 text-center text-xs text-text-muted">
+                                        Đang tải danh sách công việc...
+                                    </div>
+                                ) : allTabTasks.length === 0 ? (
+                                    <div className="p-8 text-center text-xs text-text-muted">
+                                        Không có nhiệm vụ nào thỏa mãn bộ lọc hiện tại.
+                                    </div>
+                                ) : (
+                                <>
                                 {/* Desktop View (>= 768px) */}
                                 <div className="hidden md:block overflow-x-auto">
                                     <table className="w-full text-[13px] text-left border-collapse">
@@ -1615,7 +1912,7 @@ export function ReportsPage() {
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-[#f0f0f0]">
-                                            {filteredTasks.map((t) => {
+                                            {allTabTasks.map((t) => {
                                                 const assignee = users.find(
                                                     (u) =>
                                                         u.id ===
@@ -1626,12 +1923,15 @@ export function ReportsPage() {
                                                     "text-text-muted";
 
                                                 if (t.status === "DONE") {
+                                                    const targetDue =
+                                                        t.completionDueAtSnapshot ??
+                                                        t.dueAt;
                                                     if (
                                                         t.completedAt &&
-                                                        t.dueAt &&
+                                                        targetDue &&
                                                         new Date(
                                                             t.completedAt,
-                                                        ) <= new Date(t.dueAt)
+                                                        ) <= new Date(targetDue)
                                                     ) {
                                                         onTimeLabel =
                                                             "Đúng hạn";
@@ -1709,7 +2009,7 @@ export function ReportsPage() {
 
                                 {/* Mobile View (< 768px) */}
                                 <div className="block md:hidden p-3 space-y-3">
-                                    {filteredTasks.map((t) => {
+                                    {allTabTasks.map((t) => {
                                         const assignee = users.find(
                                             (u) => u.id === t.primaryAssigneeId,
                                         );
@@ -1718,11 +2018,14 @@ export function ReportsPage() {
                                             "bg-slate-100 text-slate-700 border-slate-200";
 
                                         if (t.status === "DONE") {
+                                            const targetDue =
+                                                t.completionDueAtSnapshot ??
+                                                t.dueAt;
                                             if (
                                                 t.completedAt &&
-                                                t.dueAt &&
+                                                targetDue &&
                                                 new Date(t.completedAt) <=
-                                                    new Date(t.dueAt)
+                                                    new Date(targetDue)
                                             ) {
                                                 onTimeLabel = "Đúng hạn";
                                                 onTimeBadgeClass =
@@ -1821,6 +2124,24 @@ export function ReportsPage() {
                                         );
                                     })}
                                 </div>
+                                </>
+                                )}
+                                {!isMockMode && apiTabPage.total > 0 && (
+                                    <div className="border-t border-border p-3">
+                                        <PaginationBar
+                                            currentPage={tabPage}
+                                            totalPages={Math.max(1, Math.ceil(apiTabPage.total / tabPageSize))}
+                                            pageSize={tabPageSize}
+                                            pageSizeOptions={[10, 20, 50, 100]}
+                                            onPageChange={setTabPage}
+                                            onPageSizeChange={(next) => {
+                                                setTabPageSize(next);
+                                                setTabPage(1);
+                                            }}
+                                            className="border-0 p-0 shadow-none bg-transparent"
+                                        />
+                                    </div>
+                                )}
                             </CardContent>
                         </Card>
                     )}

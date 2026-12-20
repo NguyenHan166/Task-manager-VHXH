@@ -43,6 +43,7 @@ export enum TaskSortBy {
   UPDATED_AT = 'UPDATED_AT',
   PRIORITY = 'PRIORITY',
   CREATED_AT = 'CREATED_AT',
+  ARCHIVED_AT = 'ARCHIVED_AT',
 }
 
 export enum SortDirection {
