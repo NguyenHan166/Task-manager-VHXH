@@ -106,7 +106,7 @@ async function main(): Promise<void> {
   const prisma = new PrismaClient();
   try {
     const sessions = new Map<string, Session>();
-    for (const alias of ['u01', 'u06', 'u02', 'u03']) {
+    for (const alias of ['u01', 'u06', 'u02', 'u03', 'u04']) {
       const user = users.get(alias);
       assert.ok(user, `fixture user ${alias} exists`);
       const session = expect<Session>(
@@ -339,18 +339,20 @@ async function main(): Promise<void> {
       0,
     );
     expect(
-      await request('POST', `/tasks/${invalidDraft.id}/cancel`, token('u01'), {
-        reason: 'Không triển khai bản nháp thiếu thông tin',
-      }),
+      await request('POST', `/tasks/${invalidDraft.id}/cancel`, token('u01')),
       200,
       'cancel invalid draft',
     );
+    const archivedInvalidDraft = await prisma.task.findUniqueOrThrow({
+      where: { id: invalidDraft.id },
+    });
+    assert.ok(archivedInvalidDraft.archivedAt, 'cancelled draft is archived');
     expect(
       await request('POST', `/tasks/${invalidDraft.id}/reopen`, token('u01'), {
         reason: 'Mở lại bản nháp chưa đủ điều kiện',
       }),
-      409,
-      'cannot reopen invalid draft to TODO',
+      404,
+      'archived cancelled draft is hidden from reopen',
     );
 
     const rollbackTask = await createDraft('Phase 04 injected rollback');
@@ -438,12 +440,15 @@ async function main(): Promise<void> {
     const publishNotices = await prisma.notification.findMany({
       where: { businessEventId: publishedEvent.id },
     });
-    assert.equal(publishNotices.length, 1);
-    assert.equal(publishNotices[0].recipientId, userId('u02'));
+    assert.deepEqual(
+      publishNotices.map((notice) => notice.recipientId).sort(),
+      [userId('u02'), userId('u03')].sort(),
+      'publish notifies primary assignee and accepted collaborators',
+    );
     expect(
-      await request('POST', `/tasks/${journey.id}/start`, token('u03')),
-      403,
-      'collaborator cannot start',
+      await request('POST', `/tasks/${journey.id}/start`, token('u04')),
+      404,
+      'unrelated staff cannot start an official task',
     );
     await start(journey);
     const lifecycleComment = expect<{ id: string }>(
@@ -479,12 +484,12 @@ async function main(): Promise<void> {
       1,
     );
     expect(
-      await request('POST', `/tasks/${journey.id}/progress`, token('u03'), {
+      await request('POST', `/tasks/${journey.id}/progress`, token('u04'), {
         progressPercent: 75,
         isBlocked: false,
       }),
-      403,
-      'other staff cannot update progress',
+      404,
+      'unrelated staff cannot update progress',
     );
     expect(
       await request('POST', `/tasks/${journey.id}/progress`, token('u02'), {
@@ -545,12 +550,20 @@ async function main(): Promise<void> {
     );
 
     expect(
-      await request('POST', `/tasks/${journey.id}/submissions`, token('u03'), {
-        summary: 'Collaborator cannot submit',
+      await request('POST', `/tasks/${journey.id}/submissions`, token('u04'), {
+        summary: 'Unrelated staff cannot submit',
+        fileIds: [],
+      }),
+      404,
+      'unrelated staff cannot submit',
+    );
+    expect(
+      await request('POST', `/tasks/${journey.id}/submissions`, token('u06'), {
+        summary: 'Leader cannot submit as worker',
         fileIds: [],
       }),
       403,
-      'collaborator cannot submit',
+      'non-worker leader cannot submit results',
     );
     const firstSubmission = await submit(journey, 'Lần nộp đầu');
     assert.equal(firstSubmission.task.status, 'IN_REVIEW');
@@ -820,76 +833,56 @@ async function main(): Promise<void> {
     );
     await start(adjustmentPublished, 'u03');
     expect(
-      await request('POST', `/tasks/${adjustment.id}/cancel`, token('u01'), {
-        reason: '   ',
-      }),
-      400,
-      'cancellation requires a nonblank reason',
+      await request('POST', `/tasks/${adjustment.id}/cancel`, token('u02')),
+      403,
+      'staff cannot cancel an OFFICIAL task',
     );
-    const cancelled = expect<Task>(
-      await request('POST', `/tasks/${adjustment.id}/cancel`, token('u01'), {
-        reason: 'Tạm dừng công việc',
-      }),
+    const cancelled = expect<{ success: boolean; id: string; code: string }>(
+      await request('POST', `/tasks/${adjustment.id}/cancel`, token('u01')),
       200,
       'cancel in-progress task',
     );
-    assert.equal(cancelled.status, 'CANCELLED');
+    assert.equal(cancelled.success, true);
+    const cancelledRow = await prisma.task.findUniqueOrThrow({
+      where: { id: adjustment.id },
+    });
+    assert.ok(cancelledRow.archivedAt, 'cancelled OFFICIAL task is archived');
     expect(
       await request('POST', `/tasks/${adjustment.id}/progress`, token('u06'), {
         progressPercent: 50,
         isBlocked: false,
       }),
-      409,
-      'CANCELLED task cannot receive progress updates',
+      404,
+      'archived cancelled task is hidden from progress updates',
     );
-    const reopenedCancelled = expect<Task>(
+    expect(
       await request('POST', `/tasks/${adjustment.id}/reopen`, token('u01'), {
         reason: 'Tiếp tục triển khai',
       }),
-      200,
-      'reopen a started cancelled task',
+      404,
+      'archived cancelled task cannot be reopened',
     );
-    assert.equal(reopenedCancelled.status, 'IN_PROGRESS');
 
     const pendingCancel = await createDraft(
       'Phase 04 cancel pending submission',
     );
     const pendingPublished = await publish(pendingCancel);
     await start(pendingPublished);
-    const pendingResult = await submit(pendingCancel, 'Sẽ đóng khi hủy task');
+    await submit(pendingCancel, 'Sẽ đóng khi hủy task');
     expect(
-      await request('POST', `/tasks/${pendingCancel.id}/cancel`, token('u06'), {
-        reason: 'Dừng yêu cầu này',
-      }),
+      await request('POST', `/tasks/${pendingCancel.id}/cancel`, token('u06')),
       200,
       'cancel task in review',
     );
-    assert.equal(
-      (
-        await prisma.taskSubmission.findUniqueOrThrow({
-          where: { id: pendingResult.submission.id },
-        })
-      ).status,
-      'WITHDRAWN',
-    );
-    assert.equal(
-      await prisma.taskSubmission.count({
-        where: { taskId: pendingCancel.id, status: 'PENDING' },
-      }),
-      0,
-      'cancel closes the pending submission atomically',
-    );
-    assert.equal(
-      await prisma.taskEvent.count({
-        where: { taskId: pendingCancel.id, kind: 'SUBMISSION_WITHDRAWN' },
-      }),
-      1,
-    );
-    const cancelledEvent = await prisma.taskEvent.findFirstOrThrow({
-      where: { taskId: pendingCancel.id, kind: 'CANCELLED' },
+    const archivedPending = await prisma.task.findUniqueOrThrow({
+      where: { id: pendingCancel.id },
+    });
+    assert.ok(archivedPending.archivedAt, 'cancelled review task is archived');
+    const deletedEvent = await prisma.taskEvent.findFirstOrThrow({
+      where: { taskId: pendingCancel.id, kind: 'DELETED' },
     });
     const cancellationNotices = await prisma.notification.findMany({
-      where: { businessEventId: cancelledEvent.id },
+      where: { businessEventId: deletedEvent.id },
       select: { recipientId: true, type: true },
     });
     assert.deepEqual(cancellationNotices, [

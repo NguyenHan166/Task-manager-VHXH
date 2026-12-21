@@ -2,7 +2,7 @@ import 'dotenv/config';
 import 'reflect-metadata';
 import assert from 'node:assert/strict';
 import type { INestApplicationContext } from '@nestjs/common';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
   createServer,
   type IncomingMessage,
@@ -45,6 +45,8 @@ process.env.BACKUP_LOCAL_DIR = resolve(
   process.cwd(),
   '.phase08-acceptance-backups/files-check',
 );
+process.env.BACKUP_ENCRYPTION_KEY =
+  process.env.BACKUP_ENCRYPTION_KEY || randomBytes(32).toString('hex');
 const databaseUrl = process.env.DATABASE_URL;
 const demoPassword = process.env.DEMO_SEED_PASSWORD;
 const frontendOrigin = (process.env.FRONTEND_ORIGINS ?? '')

@@ -96,9 +96,9 @@ async function main(): Promise<void> {
       recurrenceRules: 2,
       recurrenceInstances: 1,
       recurrenceTaskLinks: 4,
-      chatRooms: 2,
-      chatMembers: 7,
-      chatMessages: 4,
+      chatRooms: 0,
+      chatMembers: 0,
+      chatMessages: 0,
     };
     for (const [key, value] of Object.entries(required)) {
       if (counts[key as keyof typeof counts] !== value) {

@@ -60,8 +60,8 @@ const fixture = JSON.parse(
     'utf8',
   ),
 ) as Fixture;
-const seeded = fixture.tasks.filter((task) =>
-  /^t(0[1-9]|1[0-3])$/.test(task.alias),
+const seeded = fixture.tasks.filter(
+  (task) => Number(task.alias.slice(1)) <= 17,
 );
 
 async function request(
@@ -202,8 +202,8 @@ async function main(): Promise<void> {
   assert.equal(detail.files.length, 0);
   assert.equal(detail.latestSubmission.fileIds.length, 0);
   assert.equal(detail.historyCounts.submissions, 1);
-  assert.ok(!('archivedAt' in detail.task));
-  assert.ok(!('objectKey' in detail.files[0]));
+  assert.equal(detail.task.archivedAt, null);
+  assert.ok(detail.files.every((file) => !('objectKey' in file)));
   const approvedDetail = expect<{
     files: unknown[];
     latestSubmission: { fileIds: string[] };
@@ -234,9 +234,20 @@ async function main(): Promise<void> {
     (await scoped('u01', `projectId=${byAlias.get('t01')!.projectId}`)).total,
     3,
   );
+  const u01PrimaryU02 = seeded.filter(
+    (task) => visibleTo('u01', task) && task.primaryAssignee === 'u02',
+  );
   assert.equal(
     (await scoped('u01', `primaryAssigneeId=${userId('u02')}`)).total,
-    3,
+    u01PrimaryU02.length,
+  );
+  const dueWindow = seeded.filter(
+    (task) =>
+      visibleTo('u01', task) &&
+      task.dueAt !== null &&
+      new Date(task.dueAt).getTime() >=
+        Date.parse('2026-10-29T00:00:00.000Z') &&
+      new Date(task.dueAt).getTime() <= Date.parse('2026-10-30T23:59:59.000Z'),
   );
   assert.equal(
     (
@@ -245,7 +256,7 @@ async function main(): Promise<void> {
         'dueFrom=2026-10-29T00%3A00%3A00.000Z&dueTo=2026-10-30T23%3A59%3A59.000Z',
       )
     ).total,
-    1,
+    dueWindow.length,
   );
   const overdue = seeded.filter(
     (task) =>
@@ -289,20 +300,12 @@ async function main(): Promise<void> {
     403,
     'staff create',
   );
-  for (const type of ['TEAM', 'PERSONAL']) {
-    expect(
-      await request('POST', '/tasks', token('u01'), { type, title: 'P1 gate' }),
-      400,
-      `${type} create`,
-    );
-  }
   for (const extra of [
     { status: 'TODO' },
     { createdById: userId('u02') },
     { dueAt: '2026-11-15T09:00:00.000Z', dueDate: '2026-11-15' },
     { collaboratorIds: [userId('u02')], watcherIds: [userId('u02')] },
     { primaryAssigneeId: userId('u02'), collaboratorIds: [userId('u02')] },
-    { projectId: byAlias.get('t01')!.projectId },
     { parentTaskId: taskId('t01') },
   ]) {
     expect(
@@ -414,11 +417,11 @@ async function main(): Promise<void> {
     'CANCELLED patch',
   );
   expect(
-    await request('PATCH', `/tasks/${taskId('t10')}`, token('u02'), {
+    await request('PATCH', `/tasks/${taskId('t10')}`, token('u03'), {
       title: 'No',
     }),
     403,
-    'TEAM patch gate',
+    'TEAM collaborator cannot patch',
   );
   const published = expect<Task>(
     await request('PATCH', `/tasks/${taskId('t01')}`, token('u06'), {
@@ -467,11 +470,11 @@ async function main(): Promise<void> {
     'DONE comment',
   );
   expect(
-    await request('POST', `/tasks/${taskId('t10')}/comments`, token('u02'), {
+    await request('POST', `/tasks/${taskId('t10')}/comments`, token('u05'), {
       body: 'No',
     }),
-    403,
-    'TEAM comment gate',
+    404,
+    'pending TEAM invitee cannot comment',
   );
   expect(
     await request('POST', `/tasks/${taskId('t12')}/comments`, token('u01'), {
@@ -579,9 +582,9 @@ async function main(): Promise<void> {
     'workflow command is enabled and validates current status',
   );
   expect(
-    await request('POST', `/tasks/${taskId('t10')}/complete`, token('u02'), {}),
-    404,
-    'Phase 09 gate',
+    await request('POST', `/tasks/${taskId('t10')}/complete`, token('u03'), {}),
+    403,
+    'only TEAM creator can complete',
   );
 
   process.stdout.write(

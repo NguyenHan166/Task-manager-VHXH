@@ -777,6 +777,27 @@ async function main(): Promise<void> {
   );
   assert.ok(changedPasswordLogin.token, 'new password can log in');
 
+  // Restore seeded manager u01 if concurrent demotion won so downstream CI scripts see baseline roles.
+  if (survivingManagerId !== manager.user.id) {
+    expectStatus(
+      await request('PATCH', `/users/${manager.user.id}`, {
+        token: survivingManagerAuth.token,
+        body: { role: 'MANAGER' },
+      }),
+      200,
+      'restore seeded manager role after concurrency check',
+    );
+    const restoredManager = await login(managerEmail, demoPassword);
+    expectStatus(
+      await request('PATCH', `/users/${managerB.user.id}`, {
+        token: restoredManager.token,
+        body: { status: 'LOCKED' },
+      }),
+      200,
+      'lock temporary concurrency manager after restoring u01',
+    );
+  }
+
   process.stdout.write(
     'PASS Phase 02 auth/session/RBAC/user management security matrix (localhost only).\n',
   );
