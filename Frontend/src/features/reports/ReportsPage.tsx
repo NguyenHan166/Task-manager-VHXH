@@ -106,6 +106,8 @@ export function ReportsPage() {
     const [filterPriority, setFilterPriority] = useState<string>("ALL");
     const [filterStatus, setFilterStatus] = useState<string>("ALL");
     const [includeTeam, setIncludeTeam] = useState<boolean>(false);
+    const [includeArchivedCompleted, setIncludeArchivedCompleted] =
+        useState<boolean>(true);
 
     // Tab & pagination for detail tables
     const [activeTab, setActiveTab] = useState<
@@ -226,6 +228,7 @@ export function ReportsPage() {
             ...(filterProjectId !== "ALL" ? { projectId: filterProjectId } : {}),
             ...(filterPriority !== "ALL" ? { priority: filterPriority } : {}),
             ...(filterStatus !== "ALL" ? { status: filterStatus } : {}),
+            includeArchivedCompleted,
         };
     }, [
         timeRange,
@@ -236,6 +239,7 @@ export function ReportsPage() {
         filterProjectId,
         filterPriority,
         filterStatus,
+        includeArchivedCompleted,
         timeBounds,
     ]);
 
@@ -365,6 +369,7 @@ export function ReportsPage() {
         const tabQuery: Record<string, string | number | boolean | undefined> = {
             ...reportFilters,
             type: "OFFICIAL",
+            ...(!isLeader ? { scope: "OWNED" } : {}),
             page: tabPage,
             pageSize: tabPageSize,
             ...(activeTab === "OVERDUE" ? { isOverdue: true } : {}),
@@ -400,6 +405,7 @@ export function ReportsPage() {
         activeTab,
         filterStatus,
         invalidDateRange,
+        isLeader,
         reloadTick,
         reportFilters,
         showToast,
@@ -421,21 +427,25 @@ export function ReportsPage() {
                 return false;
             }
 
+            // Rule 2b: Archived tasks (only completed OFFICIAL allowed when toggled on)
+            if (task.archivedAt) {
+                if (
+                    !includeArchivedCompleted ||
+                    task.type !== "OFFICIAL" ||
+                    task.status !== "DONE"
+                ) {
+                    return false;
+                }
+            }
+
             // Rule 3: Official vs Team
             if (task.type === "TEAM" && !includeTeam) {
                 return false;
             }
 
-            // Rule 4: Staff viewer isolation
+            // Rule 4: Staff viewer isolation (primary assignee only, matching KPI cards)
             if (!isLeader && currentUser) {
-                const isPrimary = task.primaryAssigneeId === currentUser.id;
-                const isCollab = participants.some(
-                    (p) =>
-                        p.taskId === task.id &&
-                        p.userId === currentUser.id &&
-                        p.invitationStatus === "ACCEPTED",
-                );
-                if (!isPrimary && !isCollab) return false;
+                if (task.primaryAssigneeId !== currentUser.id) return false;
             }
 
             // Project filter
@@ -520,9 +530,9 @@ export function ReportsPage() {
     }, [
         tasks,
         includeTeam,
+        includeArchivedCompleted,
         isLeader,
         currentUser,
-        participants,
         filterProjectId,
         filterAssigneeId,
         filterPriority,
@@ -565,6 +575,9 @@ export function ReportsPage() {
 
         const late = done - onTime;
         const onTimeRate = done > 0 ? Math.round((onTime / done) * 100) : 0;
+        const archivedCompleted = filteredTasks.filter(
+            (t) => Boolean(t.archivedAt) && t.status === "DONE",
+        ).length;
 
         const localStats = {
             total: filteredTasks.length,
@@ -572,6 +585,7 @@ export function ReportsPage() {
             inProgress,
             inReview,
             done,
+            archivedCompleted,
             overdue,
             onTime,
             late,
@@ -587,6 +601,7 @@ export function ReportsPage() {
             inProgress: Number(summary.inProgressCount ?? localStats.inProgress),
             inReview: Number(summary.inReviewCount ?? localStats.inReview),
             done: remoteDone,
+            archivedCompleted: Number(summary.archivedCompletedCount ?? 0),
             overdue: Number(summary.overdueCount ?? localStats.overdue),
             onTime: remoteOnTime,
             late: Math.max(remoteDone - remoteOnTime, 0),
@@ -893,7 +908,8 @@ export function ReportsPage() {
         (filterAssigneeId !== "ALL" ? 1 : 0) +
         (filterPriority !== "ALL" ? 1 : 0) +
         (filterStatus !== "ALL" ? 1 : 0) +
-        (includeTeam ? 1 : 0);
+        (includeTeam ? 1 : 0) +
+        (!includeArchivedCompleted ? 1 : 0);
 
     const resetFilters = () => {
         setTimeRange("ALL");
@@ -904,6 +920,16 @@ export function ReportsPage() {
         setFilterPriority("ALL");
         setFilterStatus("ALL");
         setIncludeTeam(false);
+        setIncludeArchivedCompleted(true);
+    };
+
+    const canOpenReportTask = (task: Task): boolean => {
+        if (!task.archivedAt) return true;
+        if (currentUser?.role === "MANAGER") return true;
+        return (
+            currentUser?.role === "DEPUTY_MANAGER" &&
+            task.createdById === currentUser.id
+        );
     };
 
     return (
@@ -951,10 +977,12 @@ export function ReportsPage() {
                                 Chế độ xem cá nhân dành cho Chuyên viên
                             </p>
                             <p className="mt-0.5 text-blue-800">
-                                Bạn đang xem dữ liệu thống kê khối lượng công
-                                việc và tỷ lệ hoàn thành của riêng bạn. Báo cáo
-                                phân bổ toàn phòng và chức năng xuất tệp tổng hợp
-                                chỉ dành cho Lãnh đạo phòng (Trưởng/Phó phòng).
+                                Bạn đang xem số liệu thống kê các nhiệm vụ chính
+                                thức (OFFICIAL) do bạn làm người chủ trì (số
+                                việc phối hợp được thống kê ở cột riêng). Báo
+                                cáo phân bổ toàn phòng và chức năng xuất tệp
+                                tổng hợp chỉ dành cho Lãnh đạo phòng (Trưởng/Phó
+                                phòng).
                             </p>
                         </div>
                     </div>
@@ -989,7 +1017,7 @@ export function ReportsPage() {
                             {/* Time Range */}
                             <div>
                                 <label className="block text-xs font-semibold text-text-secondary mb-1">
-                                    Kỳ thời gian
+                                    Kỳ theo hạn hoàn thành
                                 </label>
                                 <select
                                     value={timeRange}
@@ -1034,6 +1062,9 @@ export function ReportsPage() {
                                         {assignableUsers.map((u) => (
                                             <option key={u.id} value={u.id}>
                                                 {u.displayName} ({u.jobTitle})
+                                                {u.status === "LOCKED"
+                                                    ? " — Đã khóa"
+                                                    : ""}
                                             </option>
                                         ))}
                                     </select>
@@ -1113,7 +1144,7 @@ export function ReportsPage() {
                             <div className="flex flex-wrap items-center gap-3 pt-2 bg-slate-50 p-3 rounded-lg border border-slate-200 text-xs">
                                 <span className="font-medium text-text-secondary flex items-center gap-1.5">
                                     <Calendar className="w-4 h-4 text-brand-700" />
-                                    Khoảng ngày đánh giá:
+                                    Khoảng hạn hoàn thành:
                                 </span>
                                 <div className="flex items-center gap-2">
                                     <span>Từ ngày:</span>
@@ -1145,30 +1176,60 @@ export function ReportsPage() {
                             </div>
                         )}
 
-                        {/* Include Team Tasks Checkbox */}
-                        {isLeader && isMockMode && (
-                            <div className="flex items-center gap-2 pt-2 border-t border-border/60">
-                                <input
-                                    type="checkbox"
-                                    id="includeTeamTasks"
-                                    checked={includeTeam}
-                                    onChange={(e) =>
-                                        setIncludeTeam(e.target.checked)
-                                    }
-                                    className="rounded text-brand-700 focus:ring-brand-700 w-4 h-4 cursor-pointer"
-                                />
+                        {/* Archive & Scope Toggles + Time Filter Explanation */}
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-2 border-t border-border/60">
+                            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                                 <label
-                                    htmlFor="includeTeamTasks"
-                                    className="text-xs text-text-primary font-medium cursor-pointer flex items-center gap-1.5"
+                                    htmlFor="includeArchivedCompleted"
+                                    className="text-xs text-text-primary font-medium cursor-pointer flex items-center gap-2"
                                 >
-                                    Bao gồm nhiệm vụ nhóm (TEAM)
-                                    <span className="text-[11px] text-text-muted font-normal italic">
-                                        (Nhiệm vụ nhóm nằm ngoài chỉ tiêu KPI
-                                        chính thức của đơn vị)
+                                    <input
+                                        type="checkbox"
+                                        id="includeArchivedCompleted"
+                                        checked={includeArchivedCompleted}
+                                        onChange={(e) =>
+                                            setIncludeArchivedCompleted(
+                                                e.target.checked,
+                                            )
+                                        }
+                                        className="rounded text-brand-700 focus:ring-brand-700 w-4 h-4 cursor-pointer"
+                                    />
+                                    <span>
+                                        Bao gồm việc đã lưu trữ hoàn thành
+                                        <span className="text-[11px] text-text-muted font-normal italic ml-1">
+                                            (giữ số liệu việc đã duyệt và cất vào Kho lưu trữ)
+                                        </span>
                                     </span>
                                 </label>
+
+                                {isLeader && isMockMode && (
+                                    <label
+                                        htmlFor="includeTeamTasks"
+                                        className="text-xs text-text-primary font-medium cursor-pointer flex items-center gap-2"
+                                    >
+                                        <input
+                                            type="checkbox"
+                                            id="includeTeamTasks"
+                                            checked={includeTeam}
+                                            onChange={(e) =>
+                                                setIncludeTeam(e.target.checked)
+                                            }
+                                            className="rounded text-brand-700 focus:ring-brand-700 w-4 h-4 cursor-pointer"
+                                        />
+                                        <span>
+                                            Bao gồm nhiệm vụ nhóm (TEAM)
+                                            <span className="text-[11px] text-text-muted font-normal italic ml-1">
+                                                (ngoài chỉ tiêu KPI chính thức)
+                                            </span>
+                                        </span>
+                                    </label>
+                                )}
                             </div>
-                        )}
+                            <span className="text-[11px] text-text-muted flex items-center gap-1">
+                                <Info className="w-3.5 h-3.5 shrink-0" />
+                                Kỳ báo cáo lọc theo hạn hoàn thành (UTC+7); việc chưa đặt hạn chỉ hiện ở Toàn thời gian.
+                            </span>
+                        </div>
                     </div>
                 </Card>
 
@@ -1226,7 +1287,11 @@ export function ReportsPage() {
                             icon={
                                 <CheckCircle2 className="w-5 h-5 text-emerald-600" />
                             }
-                            description={`Đúng: ${stats.onTime} • Trễ: ${stats.late}`}
+                            description={
+                                stats.archivedCompleted > 0
+                                    ? `Đúng: ${stats.onTime} • Trễ: ${stats.late} • Lưu trữ: ${stats.archivedCompleted}`
+                                    : `Đúng: ${stats.onTime} • Trễ: ${stats.late}`
+                            }
                         />
                         <StatCard
                             label="Đang quá hạn"
@@ -1429,11 +1494,21 @@ export function ReportsPage() {
                                                                 showRoleBadge
                                                             />
                                                             <div>
-                                                                <div className="font-semibold text-text-primary">
-                                                                    {
-                                                                        row.user
-                                                                            .displayName
-                                                                    }
+                                                                <div className="font-semibold text-text-primary flex items-center gap-1.5">
+                                                                    <span>
+                                                                        {
+                                                                            row
+                                                                                .user
+                                                                                .displayName
+                                                                        }
+                                                                    </span>
+                                                                    {row.user
+                                                                        .status ===
+                                                                        "LOCKED" && (
+                                                                        <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200">
+                                                                            Đã khóa
+                                                                        </span>
+                                                                    )}
                                                                 </div>
                                                                 <div className="text-[11px] text-text-muted">
                                                                     {
@@ -1542,11 +1617,19 @@ export function ReportsPage() {
                                                         showRoleBadge
                                                     />
                                                     <div className="min-w-0">
-                                                        <div className="font-bold text-sm text-text-primary truncate">
-                                                            {
-                                                                row.user
-                                                                    .displayName
-                                                            }
+                                                        <div className="font-bold text-sm text-text-primary flex items-center gap-1.5 min-w-0">
+                                                            <span className="truncate">
+                                                                {
+                                                                    row.user
+                                                                        .displayName
+                                                                }
+                                                            </span>
+                                                            {row.user.status ===
+                                                                "LOCKED" && (
+                                                                <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
+                                                                    Đã khóa
+                                                                </span>
+                                                            )}
                                                         </div>
                                                         <div className="text-[11px] text-text-muted truncate">
                                                             {row.user.jobTitle}
@@ -1951,6 +2034,8 @@ export function ReportsPage() {
                                                         "text-danger font-semibold";
                                                 }
 
+                                                const openable =
+                                                    canOpenReportTask(t);
                                                 return (
                                                     <tr
                                                         key={t.id}
@@ -1960,12 +2045,21 @@ export function ReportsPage() {
                                                             {t.code}
                                                         </td>
                                                         <td className="py-2.5 px-3 font-medium text-text-primary max-w-xs">
-                                                            <Link
-                                                                to={`/tasks/${t.id}`}
-                                                                className="hover:underline"
-                                                            >
-                                                                {t.title}
-                                                            </Link>
+                                                            {openable ? (
+                                                                <Link
+                                                                    to={`/tasks/${t.id}`}
+                                                                    className="hover:underline"
+                                                                >
+                                                                    {t.title}
+                                                                </Link>
+                                                            ) : (
+                                                                <span
+                                                                    title="Công việc đã lưu trữ hoàn thành — hồ sơ lưu trữ chỉ mở bởi Lãnh đạo giao việc hoặc Trưởng phòng"
+                                                                    className="text-text-secondary"
+                                                                >
+                                                                    {t.title}
+                                                                </span>
+                                                            )}
                                                         </td>
                                                         <td className="py-2.5 px-3 text-text-secondary">
                                                             {assignee?.displayName ||
@@ -1979,11 +2073,18 @@ export function ReportsPage() {
                                                             />
                                                         </td>
                                                         <td className="py-2.5 px-3">
-                                                            <StatusBadge
-                                                                status={
-                                                                    t.status
-                                                                }
-                                                            />
+                                                            <div className="flex flex-wrap items-center gap-1">
+                                                                <StatusBadge
+                                                                    status={
+                                                                        t.status
+                                                                    }
+                                                                />
+                                                                {t.archivedAt && (
+                                                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                                                                        Đã lưu trữ
+                                                                    </span>
+                                                                )}
+                                                            </div>
                                                         </td>
                                                         <td className="py-2.5 px-3 text-text-secondary">
                                                             {formatDateVN(
@@ -2041,6 +2142,7 @@ export function ReportsPage() {
                                                 "bg-red-100 text-danger border-red-300";
                                         }
 
+                                        const openable = canOpenReportTask(t);
                                         return (
                                             <div
                                                 key={t.id}
@@ -2048,7 +2150,7 @@ export function ReportsPage() {
                                             >
                                                 {/* Top: Code & Badges */}
                                                 <div className="flex items-center justify-between gap-2">
-                                                    <div className="flex items-center gap-1.5 min-w-0">
+                                                    <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                                                         <span className="font-mono font-bold text-xs bg-slate-100 text-brand-800 px-2 py-0.5 rounded">
                                                             {t.code}
                                                         </span>
@@ -2057,6 +2159,11 @@ export function ReportsPage() {
                                                                 t.priority
                                                             }
                                                         />
+                                                        {t.archivedAt && (
+                                                            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                                                                Đã lưu trữ
+                                                            </span>
+                                                        )}
                                                         {onTimeLabel !==
                                                             "—" && (
                                                             <span
@@ -2072,12 +2179,18 @@ export function ReportsPage() {
                                                 </div>
 
                                                 {/* Title */}
-                                                <Link
-                                                    to={`/tasks/${t.id}`}
-                                                    className="font-bold text-sm text-text-primary hover:text-brand-700 block leading-snug"
-                                                >
-                                                    {t.title}
-                                                </Link>
+                                                {openable ? (
+                                                    <Link
+                                                        to={`/tasks/${t.id}`}
+                                                        className="font-bold text-sm text-text-primary hover:text-brand-700 block leading-snug"
+                                                    >
+                                                        {t.title}
+                                                    </Link>
+                                                ) : (
+                                                    <div className="font-bold text-sm text-text-secondary block leading-snug">
+                                                        {t.title}
+                                                    </div>
+                                                )}
 
                                                 {/* Detail rows */}
                                                 <div className="text-xs bg-slate-50 p-2.5 rounded-lg border border-slate-200/70 space-y-1.5">

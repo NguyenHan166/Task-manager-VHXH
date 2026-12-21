@@ -13,6 +13,7 @@ import {
   TaskStatus,
   TaskType,
   UserRole,
+  UserStatus,
   type User,
 } from '@prisma/client';
 import type { AuthenticatedUser } from '../../common/auth/auth.types';
@@ -45,6 +46,30 @@ const PUBLISHED_STATUSES = [
   TaskStatus.IN_REVIEW,
   TaskStatus.DONE,
 ];
+const ARCHIVED_COMPLETED_OFFICIAL: Prisma.TaskWhereInput = {
+  archivedAt: { not: null },
+  type: TaskType.OFFICIAL,
+  status: TaskStatus.DONE,
+  approvedAt: { not: null },
+  approvedById: { not: null },
+};
+
+const archiveVisibilityWhere = (
+  includeArchivedCompleted?: boolean,
+): Prisma.TaskWhereInput =>
+  includeArchivedCompleted
+    ? {
+        OR: [{ archivedAt: null }, ARCHIVED_COMPLETED_OFFICIAL],
+      }
+    : { archivedAt: null };
+
+const archiveVisibilitySql = (
+  includeArchivedCompleted: boolean | undefined,
+  column: (name: string) => Prisma.Sql,
+): Prisma.Sql =>
+  includeArchivedCompleted
+    ? Prisma.sql`(${column('archived_at')} IS NULL OR (${column('type')} = 'OFFICIAL'::"TaskType" AND ${column('status')} = 'DONE'::"TaskStatus" AND ${column('approved_at')} IS NOT NULL AND ${column('approved_by_id')} IS NOT NULL))`
+    : Prisma.sql`${column('archived_at')} IS NULL`;
 
 const invalid = (message: string): BadRequestException =>
   new BadRequestException({ code: 'VALIDATION', message });
@@ -126,12 +151,23 @@ export class DashboardService {
         this.sidebarCounts(actor),
         this.priorityBreakdown(filters),
       ]);
-    const workloads = await this.workloads(
+    const rawWorkloads = await this.workloads(
       filters,
       users.map((user) => user.id),
       true,
       users,
     );
+    const workloads = rawWorkloads.filter((row) => {
+      const rowUser = row.user as { id?: string; status?: string };
+      if (
+        filters.primaryAssigneeId &&
+        rowUser.id === filters.primaryAssigneeId
+      ) {
+        return true;
+      }
+      if (rowUser.status === UserStatus.ACTIVE) return true;
+      return row.primaryCount > 0 || row.collabCount > 0;
+    });
     return {
       scope: 'DEPT' as const,
       serverNow: this.clock.now().toISOString(),
@@ -227,6 +263,13 @@ export class DashboardService {
       this.rawFilters(filters, TaskType.OFFICIAL),
       Prisma.sql`"status" = 'DONE'::"TaskStatus" AND "completed_at" IS NOT NULL AND "completion_due_at_snapshot" IS NOT NULL AND "completed_at" <= "completion_due_at_snapshot"`,
     );
+    const archivedCompletedCount = filters.includeArchivedCompleted
+      ? await this.prisma.task.count({
+          where: {
+            AND: [where, ARCHIVED_COMPLETED_OFFICIAL],
+          },
+        })
+      : 0;
     const todoCount = counts.get(TaskStatus.TODO) ?? 0;
     const inProgressCount = counts.get(TaskStatus.IN_PROGRESS) ?? 0;
     const inReviewCount = counts.get(TaskStatus.IN_REVIEW) ?? 0;
@@ -238,10 +281,12 @@ export class DashboardService {
       inProgressCount,
       inReviewCount,
       doneCount,
+      archivedCompletedCount,
       overdueCount: await this.prisma.task.count({
         where: {
           AND: [
             where,
+            { archivedAt: null },
             { status: this.filteredStatuses(filters, ACTIVE_STATUSES) },
             { dueAt: { lt: this.clock.now() } },
           ],
@@ -282,10 +327,14 @@ export class DashboardService {
   private async staffStats(userId: string, filters: ReportFiltersDto) {
     const common = this.taskWhere(filters);
     const ownWhere: Prisma.TaskWhereInput = {
-      ...common,
-      OR: [
-        { type: TaskType.OFFICIAL, primaryAssigneeId: userId },
-        { type: TaskType.PERSONAL, createdById: userId },
+      AND: [
+        common,
+        {
+          OR: [
+            { type: TaskType.OFFICIAL, primaryAssigneeId: userId },
+            { type: TaskType.PERSONAL, createdById: userId, archivedAt: null },
+          ],
+        },
       ],
     };
     const groups = await this.prisma.task.groupBy({
@@ -297,13 +346,19 @@ export class DashboardService {
       groups.map((group) => [group.status, group._count._all]),
     );
     const personalWhere: Prisma.TaskWhereInput = {
-      ...common,
-      type: TaskType.PERSONAL,
-      createdById: userId,
+      AND: [
+        common,
+        {
+          type: TaskType.PERSONAL,
+          createdById: userId,
+          archivedAt: null,
+        },
+      ],
     };
     const ownedDueWhere: Prisma.TaskWhereInput = {
       AND: [
         ownWhere,
+        { archivedAt: null },
         { status: this.filteredStatuses(filters, ACTIVE_STATUSES) },
       ],
     };
@@ -345,6 +400,7 @@ export class DashboardService {
       collaboratingCount,
       personalCount,
       completedOnTimeCount,
+      archivedCompletedCount,
     ] = await Promise.all([
       this.prisma.task.count({
         where: { ...ownedDueWhere, dueAt: { lt: now } },
@@ -358,6 +414,13 @@ export class DashboardService {
       this.prisma.taskParticipant.count({ where: collaboratingWhere }),
       this.prisma.task.count({ where: personalWhere }),
       this.rawCount(staffOnTimeFilters, Prisma.sql`true`),
+      filters.includeArchivedCompleted
+        ? this.prisma.task.count({
+            where: {
+              AND: [ownWhere, ARCHIVED_COMPLETED_OFFICIAL],
+            },
+          })
+        : Promise.resolve(0),
     ]);
     const todoCount = counts.get(TaskStatus.TODO) ?? 0;
     const inProgressCount = counts.get(TaskStatus.IN_PROGRESS) ?? 0;
@@ -372,6 +435,7 @@ export class DashboardService {
       inProgressCount,
       inReviewCount,
       doneCount,
+      archivedCompletedCount,
       completedOnTimeCount,
       onTimeRate:
         doneCount > 0
@@ -379,6 +443,7 @@ export class DashboardService {
           : 0,
       overdueCount,
       dueSoonCount,
+      dueSoonHours,
       collaboratingCount,
       personalCount,
     };
@@ -428,6 +493,7 @@ export class DashboardService {
         where: {
           AND: [
             primaryWhere,
+            { archivedAt: null },
             { status: this.filteredStatuses(filters, ACTIVE_STATUSES) },
             { dueAt: { lt: this.clock.now() } },
           ],
@@ -515,36 +581,46 @@ export class DashboardService {
     extra: Prisma.TaskWhereInput = {},
   ): Prisma.TaskWhereInput {
     return {
-      archivedAt: null,
-      parentTaskId: null,
-      ...(filters.fromDate || filters.toDate
-        ? {
-            createdAt: {
-              ...(filters.fromDate ? { gte: new Date(filters.fromDate) } : {}),
-              ...(filters.toDate ? { lte: new Date(filters.toDate) } : {}),
-            },
-          }
-        : {}),
-      ...(filters.dueFrom || filters.dueTo
-        ? {
-            dueAt: {
-              ...(filters.dueFrom ? { gte: new Date(filters.dueFrom) } : {}),
-              ...(filters.dueTo ? { lte: new Date(filters.dueTo) } : {}),
-            },
-          }
-        : {}),
-      ...(filters.type && filters.type !== 'ALL' ? { type: filters.type } : {}),
-      ...(filters.projectId ? { projectId: filters.projectId } : {}),
-      ...(filters.primaryAssigneeId
-        ? { primaryAssigneeId: filters.primaryAssigneeId }
-        : {}),
-      ...(filters.priority && filters.priority !== 'ALL'
-        ? { priority: filters.priority }
-        : {}),
-      ...(filters.status && filters.status !== 'ALL'
-        ? { status: filters.status }
-        : {}),
-      ...extra,
+      AND: [
+        archiveVisibilityWhere(filters.includeArchivedCompleted),
+        {
+          parentTaskId: null,
+          ...(filters.fromDate || filters.toDate
+            ? {
+                createdAt: {
+                  ...(filters.fromDate
+                    ? { gte: new Date(filters.fromDate) }
+                    : {}),
+                  ...(filters.toDate ? { lte: new Date(filters.toDate) } : {}),
+                },
+              }
+            : {}),
+          ...(filters.dueFrom || filters.dueTo
+            ? {
+                dueAt: {
+                  ...(filters.dueFrom
+                    ? { gte: new Date(filters.dueFrom) }
+                    : {}),
+                  ...(filters.dueTo ? { lte: new Date(filters.dueTo) } : {}),
+                },
+              }
+            : {}),
+          ...(filters.type && filters.type !== 'ALL'
+            ? { type: filters.type }
+            : {}),
+          ...(filters.projectId ? { projectId: filters.projectId } : {}),
+          ...(filters.primaryAssigneeId
+            ? { primaryAssigneeId: filters.primaryAssigneeId }
+            : {}),
+          ...(filters.priority && filters.priority !== 'ALL'
+            ? { priority: filters.priority }
+            : {}),
+          ...(filters.status && filters.status !== 'ALL'
+            ? { status: filters.status }
+            : {}),
+          ...extra,
+        },
+      ],
     };
   }
 
@@ -557,7 +633,7 @@ export class DashboardService {
       Prisma.raw(alias ? `${alias}."${name}"` : `"${name}"`);
     const clauses: Prisma.Sql[] = [
       Prisma.sql`${column('parent_task_id')} IS NULL`,
-      Prisma.sql`${column('archived_at')} IS NULL`,
+      archiveVisibilitySql(filters.includeArchivedCompleted, column),
     ];
     if (type) clauses.push(Prisma.sql`${column('type')} = ${type}::"TaskType"`);
     if (filters.fromDate)

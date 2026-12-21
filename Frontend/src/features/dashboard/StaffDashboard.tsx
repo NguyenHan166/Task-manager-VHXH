@@ -178,6 +178,8 @@ export function StaffDashboard() {
     );
   }
 
+  const dueSoonHours = staffStats.dueSoonHours ?? 24;
+
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* 1. Header with dynamic greeting based on current session */}
@@ -233,7 +235,7 @@ export function StaffDashboard() {
         <StatCard
           label="Sắp đến hạn"
           value={String(staffStats.dueSoonCount).padStart(2, "0")}
-          description="Trong 48 giờ tới"
+          description={`Trong ${dueSoonHours} giờ tới`}
           variant="warning"
           icon={<Clock className="w-5 h-5" />}
           onClick={() => navigate("/tasks")}
@@ -288,7 +290,7 @@ export function StaffDashboard() {
                   {todoList.slice(0, 5).map((t) => {
                     const isAssignee = t.primaryAssigneeId === currentUser.id;
                     const overdue = isTaskOverdue(t, now);
-                    const dueSoon = !overdue && isTaskDueSoon(t, 48, now);
+                    const dueSoon = !overdue && isTaskDueSoon(t, dueSoonHours, now);
 
                     return (
                       <Link

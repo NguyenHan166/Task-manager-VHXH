@@ -50,6 +50,13 @@ export class CommonReportFiltersDto {
   @ValidateIf(optional)
   @IsIn([...Object.values(TaskType), 'ALL'])
   type?: TaskType | 'ALL';
+
+  @ValidateIf(optional)
+  @Transform(({ value }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsIn([true, false])
+  includeArchivedCompleted?: boolean;
 }
 
 export class ReportFiltersDto extends CommonReportFiltersDto {

@@ -55,6 +55,7 @@ export interface StaffDashboardStats {
   doneCount: number;
   overdueCount: number;
   dueSoonCount: number;
+  dueSoonHours?: number;
   /**
    * Count of tasks where the staff is an accepted collaborator (not primary assignee).
    */
@@ -232,7 +233,7 @@ export function getStaffDashboardStats(
 
     if (isTaskOverdue(t, now)) {
       overdueCount++;
-    } else if (isTaskDueSoon(t, 48, now)) {
+    } else if (isTaskDueSoon(t, 24, now)) {
       dueSoonCount++;
     }
   });
