@@ -198,7 +198,7 @@ export interface ApprovalQueuePage extends Omit<Page<never>, "items"> {
   submissions?: PendingReport[];
   deadlines?: (TaskDeadlineRequest & { task: ApprovalTaskPreview; requester: ApprovalPerson })[];
   assignees?: (TaskAssigneeRequest & { task: ApprovalTaskPreview; requester: ApprovalPerson; proposedAssignee: ApprovalPerson })[];
-  history?: (TaskApproval & { decider: ApprovalPerson })[];
+  history?: (TaskApproval & { task: ApprovalTaskPreview; decider: ApprovalPerson })[];
 }
 
 export interface ReviewDossier {

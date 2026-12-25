@@ -754,25 +754,25 @@ export function ApprovalsPage() {
             ) : (
               <div className="bg-surface rounded-card border border-border divide-y divide-border">
                 {history.map((app) => {
-                  const { decider } = app;
+                  const { decider, task } = app;
                   return (
                     <div key={app.id} className="p-4 flex items-start justify-between gap-4">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
+                      <div className="space-y-1 min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
                           {app.decision === "APPROVED" ? (
-                            <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1">
+                            <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1 shrink-0">
                               <CheckCircle2 className="w-3 h-3" /> Đã duyệt hoàn thành
                             </span>
                           ) : (
-                            <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300 flex items-center gap-1">
+                            <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300 flex items-center gap-1 shrink-0">
                               <RotateCcw className="w-3 h-3" /> Đã trả lại yêu cầu bổ sung
                             </span>
                           )}
                           <Link
                             to={`/tasks/${app.taskId}`}
-                            className="font-mono text-xs font-semibold text-brand-700 hover:underline"
+                            className="text-sm font-semibold text-text-primary hover:text-brand-700 hover:underline"
                           >
-                            Xem chi tiết công việc
+                            {task?.title || "Xem chi tiết công việc"}
                           </Link>
                         </div>
                         {app.reason && (
@@ -816,7 +816,8 @@ export function ApprovalsPage() {
                 ? "Xác nhận trả lại hồ sơ"
                 : "Đóng"
             }
-            cancelText={decisionMode !== "NONE" ? "Quay lại" : "Đóng"}
+            cancelText="Quay lại"
+            hideCancel={decisionMode === "NONE"}
             variant={decisionMode === "RETURN" ? "danger" : "primary"}
             isLoading={isSubmittingDecision}
             onCancel={() => {

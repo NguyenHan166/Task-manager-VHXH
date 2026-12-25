@@ -200,7 +200,10 @@ export class ApprovalQueueService {
             const [items, total] = await Promise.all([
               tx.taskApproval.findMany({
                 where,
-                include: { decider: { select: person } },
+                include: {
+                  task: { select: taskPreview },
+                  decider: { select: person },
+                },
                 orderBy: [{ decidedAt: 'desc' }, { id: 'desc' }],
                 ...window,
               }),

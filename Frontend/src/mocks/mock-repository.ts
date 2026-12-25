@@ -2018,7 +2018,7 @@ export class MockRepository {
                 const rows = history.filter((row) =>
                     taskMatches(tasks.get(row.taskId)!) || matches(row.reason, row.decision, ...Object.values(person(row.decidedById))));
                 return { ...result, total: rows.length, history: paginate(rows, (row) => row.decidedAt).map((row) => ({
-                    ...row, decider: person(row.decidedById),
+                    ...row, task: preview(tasks.get(row.taskId)!), decider: person(row.decidedById),
                 })) };
             }
         }
